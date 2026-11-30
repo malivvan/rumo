@@ -93,7 +93,7 @@ go test ./...                 # default build
 make test                     # gotestsum + race + coverage + e2e CLI run
 make lint                     # go vet ./...
 make stdlib                   # regenerate stdlib.go + std/*/README.md
-make js                       # GOOS=js GOARCH=wasm build + web bundle
+make wasm                     # GOOS=js GOARCH=wasm build + web bundle
 GOOS=js GOARCH=wasm go vet ./cmd   # quick wasm-target compile check
 ```
 

@@ -2416,8 +2416,8 @@ make install    # install build/test tools
 make build      # build for current platform
 make release    # build for all platforms
 make stdlib     # regenerate stdlib.go and std/*/README.md
-make js         # build the js/wasm runtime + browser bundle into build/web/
-make serve/js   # build and serve the js/wasm runtime at http://localhost:8080
+make wasm       # build the js/wasm runtime + browser bundle into build/web/
+make serve      # build and serve the js/wasm runtime at http://localhost:8080
 make lint       # run go vet
 ```
 
