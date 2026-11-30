@@ -160,7 +160,7 @@ the following Script functions.
 
 SetImports sets the import modules with corresponding names. Script **does not**
 include any modules by default. You can use this function to include the
-[Standard Library](INDEX.md#std-library).
+[standard library](../README.md#standard-library).
 
 ```golang
 s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(`math := import("math"); a := math.abs(-19.84)`) }), "main.rumo")
