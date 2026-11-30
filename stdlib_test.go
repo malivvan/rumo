@@ -15,57 +15,6 @@ func TestAllModuleNames(t *testing.T) {
 		len(names))
 }
 
-// TODO
-//func TestModulesRun(t *testing.T) {
-//	// os.File
-//	expect(t, `
-//os := import("os")
-//out := ""
-//
-//write_file := func(filename, data) {
-//	file := os.create(filename)
-//	if !file { return file }
-//
-//	if res := file.write(bytes(data)); is_error(res) {
-//		return res
-//	}
-//
-//	return file.close()
-//}
-//
-//read_file := func(filename) {
-//	file := os.open(filename)
-//	if !file { return file }
-//
-//	data := bytes(100)
-//	cnt := file.read(data)
-//	if  is_error(cnt) {
-//		return cnt
-//	}
-//
-//	file.close()
-//	return data[:cnt]
-//}
-//
-//if write_file("./temp", "foobar") {
-//	out = string(read_file("./temp"))
-//}
-//
-//os.remove("./temp")
-//`, "foobar")
-//
-//	// exec.command
-//	expect(t, `
-//out := ""
-//os := import("os")
-//cmd := os.exec("echo", "foo", "bar")
-//if !is_error(cmd) {
-//	out = cmd.output()
-//}
-//`, []byte("foo bar\n"))
-//
-//}
-
 // Issue #11: Eager init of Modules/Exports forces all stdlib into every binary.
 // Package-level `var Modules = GetModuleMap(AllModuleNames()...)` triggers init()
 // in all stdlib packages at import time, causing unnecessary binary size, startup
