@@ -320,6 +320,7 @@ fmt.println("result:", job.result())
 
         async function init() {
             try {
+                await window.rumoIsolationReady;
                 rumo = await Rumo.connect("worker.js");
                 const v = await rumo.version();
                 const c = await rumo.commit();

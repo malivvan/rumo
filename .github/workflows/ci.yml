@@ -475,9 +475,6 @@ jobs:
       - name: Build the documentation bundle
         run: make docs
 
-      - name: Build the browser playground
-        run: make wasm
-
       - name: Assemble the release notes
         shell: bash
         run: |
@@ -509,6 +506,23 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" build/rumo_* build/checksums.txt --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
+  pages-build:
+    name: Build playground
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    needs: [test, wasm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Build the playground
+        run: make wasm
       - name: Upload the playground for GitHub Pages
         uses: actions/upload-pages-artifact@v4
         with:
@@ -516,7 +530,7 @@ jobs:
 
   pages:
     name: Deploy playground
-    needs: [release]
+    needs: [pages-build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

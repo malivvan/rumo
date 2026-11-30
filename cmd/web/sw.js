@@ -2,27 +2,43 @@
 /*! mini-coi - Andrea Giammarchi and contributors, licensed under MIT */
 (() => {
     if (typeof document !== "undefined") {
-        if (window.crossOriginIsolated) return;
+        if (window.crossOriginIsolated) {
+            window.rumoIsolationReady = Promise.resolve();
+            return;
+        }
         if (!("serviceWorker" in navigator)) {
-            console.warn("Cross-origin isolation requires service worker support and a secure context.");
+            window.rumoIsolationReady = Promise.reject(new Error(
+                "Cross-origin isolation requires service worker support and a secure context."
+            ));
             return;
         }
 
         const script = document.currentScript;
-        let reloading = false;
-        const reload = () => {
-            if (!reloading && !window.crossOriginIsolated) {
-                reloading = true;
-                location.reload();
+        window.rumoIsolationReady = new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error(
+                "Cross-origin isolation timed out while starting the service worker."
+            )), 15000);
+            let reloading = false;
+            const reload = () => {
+                if (!reloading) {
+                    reloading = true;
+                    location.reload();
+                }
+            };
+            if (navigator.serviceWorker.controller) {
+                clearTimeout(timeout);
+                reject(new Error("Service worker controls the page but cross-origin isolation is unavailable."));
+                return;
             }
-        };
-        navigator.serviceWorker.addEventListener("controllerchange", reload);
-        navigator.serviceWorker.register(script.src, {
-            scope: script.getAttribute("scope") || ".",
-        }).then((registration) => {
-            if (registration.active && !navigator.serviceWorker.controller) reload();
-        }).catch((err) => {
-            console.error("Failed to enable cross-origin isolation:", err);
+            navigator.serviceWorker.addEventListener("controllerchange", reload, { once: true });
+            navigator.serviceWorker.register(script.src, {
+                scope: script.getAttribute("scope") || ".",
+            }).then((registration) => {
+                if (registration.active && !navigator.serviceWorker.controller) reload();
+            }).catch((err) => {
+                clearTimeout(timeout);
+                reject(new Error("Failed to enable cross-origin isolation: " + err.message));
+            });
         });
         return;
     }
