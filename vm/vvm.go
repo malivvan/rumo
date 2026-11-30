@@ -18,6 +18,9 @@ type Permissions struct {
 	AllowExec bool
 	// AllowExit permits os.exit to terminate the host process.
 	AllowExit bool
+	// AllowEnvRead permits reading the host environment (environ, getenv,
+	// lookup_env, expand_env).
+	AllowEnvRead bool
 	// AllowEnvWrite permits os.setenv, os.unsetenv, and os.clearenv to mutate
 	// the host process's environment.
 	AllowEnvWrite bool
@@ -26,8 +29,10 @@ type Permissions struct {
 	// AllowFileRead permits os.read_file and read-only os.open to read files.
 	AllowFileRead bool
 	// AllowFileWrite permits os.create and write-mode os.open_file to create
-	// or write files.
+	// or write files, and metadata mutations (chmod/chown/link/rename/...).
 	AllowFileWrite bool
+	// AllowFileStat permits reading file metadata via os.stat.
+	AllowFileStat bool
 }
 
 // UnrestrictedPermissions returns a Permissions value that allows every
@@ -38,10 +43,12 @@ func UnrestrictedPermissions() Permissions {
 	return Permissions{
 		AllowExec:      true,
 		AllowExit:      true,
+		AllowEnvRead:   true,
 		AllowEnvWrite:  true,
 		AllowChdir:     true,
 		AllowFileRead:  true,
 		AllowFileWrite: true,
+		AllowFileStat:  true,
 	}
 }
 
@@ -50,6 +57,9 @@ func (p Permissions) WithDenyExec() Permissions { p.AllowExec = false; return p 
 
 // WithDenyExit returns a copy of p with AllowExit set to false.
 func (p Permissions) WithDenyExit() Permissions { p.AllowExit = false; return p }
+
+// WithDenyEnvRead returns a copy of p with AllowEnvRead set to false.
+func (p Permissions) WithDenyEnvRead() Permissions { p.AllowEnvRead = false; return p }
 
 // WithDenyEnvWrite returns a copy of p with AllowEnvWrite set to false.
 func (p Permissions) WithDenyEnvWrite() Permissions { p.AllowEnvWrite = false; return p }
@@ -62,6 +72,29 @@ func (p Permissions) WithDenyFileRead() Permissions { p.AllowFileRead = false; r
 
 // WithDenyFileWrite returns a copy of p with AllowFileWrite set to false.
 func (p Permissions) WithDenyFileWrite() Permissions { p.AllowFileWrite = false; return p }
+
+// WithDenyFileStat returns a copy of p with AllowFileStat set to false.
+func (p Permissions) WithDenyFileStat() Permissions { p.AllowFileStat = false; return p }
+
+// PermissionsFromContext returns the running VM's permissions, or the zero
+// (deny-all) value when no VM is present.
+func PermissionsFromContext(ctx context.Context) Permissions {
+	if v, ok := VMFromContext(ctx); ok {
+		return v.Permissions()
+	}
+	return Permissions{}
+}
+
+// ContextWithPermissions returns a context suitable for invoking builtins
+// directly in tests and host integrations. It installs a minimal VM carrying
+// the supplied permissions.
+func ContextWithPermissions(ctx context.Context, perms Permissions) context.Context {
+	if v, ok := VMFromContext(ctx); ok {
+		return v.Context()
+	}
+	v := NewVM(ctx, &Bytecode{MainFunction: &CompiledFunction{}}, nil, &Config{Permissions: perms})
+	return v.Context()
+}
 
 // Config holds the VM limits. Pass a *Config to NewVM to override the
 // defaults. Passing nil selects DefaultConfig. Zero values in a non-nil

@@ -423,6 +423,7 @@ func runExpandEnvTest(t *testing.T, template string, maxStringLen int) error {
 	t.Helper()
 	s := newInlineScript(`os := import("os"); out := os.expand_env("` + template + `")`)
 	s.SetImports(rumo.GetModuleMap("os"))
+	s.SetPermissions(vm.Permissions{AllowEnvRead: true})
 	s.SetMaxStringLen(maxStringLen)
 	_, err := s.Run()
 	return err

@@ -131,6 +131,12 @@ func (v *VM) Permissions() Permissions {
 	return v.config.Permissions
 }
 
+// Context returns the context that carries this VM, for direct builtin
+// invocation by hosts and tests.
+func (v *VM) Context() context.Context {
+	return v.ctx
+}
+
 // Config returns a copy of the VM's configuration.
 func (v *VM) Config() Config {
 	return *v.config
@@ -958,7 +964,8 @@ func (v *VM) run() {
 				v.framesIndex++
 				v.sp = v.sp - numArgs + callee.NumLocals
 			} else {
-				ret, e := value.Call(v.ctx, v.stack[v.sp-numArgs:v.sp]...)
+				callArgs := v.stack[v.sp-numArgs : v.sp]
+				ret, e := value.Call(v.ctx, callArgs...)
 				v.sp -= numArgs + 1
 
 				// runtime error
@@ -984,10 +991,22 @@ func (v *VM) run() {
 				if ret == nil {
 					ret = UndefinedValue
 				}
-				v.allocs--
-				if v.allocs == 0 {
-					v.err = ErrObjectAllocLimit
-					return
+				// Charge aggregate values built inside a builtin, not just one
+				// object per call. Subtract allocations already reachable from
+				// the arguments so identity/pass-through results stay cheap.
+				n := AggregateCost(ret)
+				for _, a := range callArgs {
+					n -= AggregateCost(a)
+				}
+				if n < 1 {
+					n = 1
+				}
+				if v.allocs > 0 {
+					v.allocs -= n
+					if v.allocs <= 0 {
+						v.err = ErrObjectAllocLimit
+						return
+					}
 				}
 				v.stack[v.sp] = ret
 				v.sp++

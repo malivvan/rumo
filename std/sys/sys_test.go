@@ -5,6 +5,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/malivvan/rumo/vm"
 	"github.com/malivvan/rumo/vm/require"
 )
 
@@ -28,11 +29,18 @@ func TestSysProcess(t *testing.T) {
 }
 
 func TestSysEnv(t *testing.T) {
-	require.Module(t, "sys").Call("setenv", "RUMO_SYS_TEST", "hello").ExpectNoError()
-	require.Module(t, "sys").Call("getenv", "RUMO_SYS_TEST").Expect("hello")
-	require.Module(t, "sys").Call("expand_env", "value=$RUMO_SYS_TEST").Expect("value=hello")
-	require.Module(t, "sys").Call("unsetenv", "RUMO_SYS_TEST").ExpectNoError()
-	require.Module(t, "sys").Call("getenv", "RUMO_SYS_TEST").Expect("")
+	call := func(name string, args ...interface{}) require.CallRes {
+		return require.Module(t, "sys").CallWithPermissions(vm.UnrestrictedPermissions(), name, args...)
+	}
+	call("setenv", "RUMO_SYS_TEST", "hello").ExpectNoError()
+	call("getenv", "RUMO_SYS_TEST").Expect("hello")
+	call("expand_env", "value=$RUMO_SYS_TEST").Expect("value=hello")
+	call("unsetenv", "RUMO_SYS_TEST").ExpectNoError()
+	call("getenv", "RUMO_SYS_TEST").Expect("")
+
+	// Deny-all callers cannot read or write the environment.
+	require.Module(t, "sys").Call("getenv", "RUMO_SYS_TEST").ExpectError()
+	require.Module(t, "sys").Call("setenv", "RUMO_SYS_TEST", "x").ExpectError()
 }
 
 func TestSysErrno(t *testing.T) {

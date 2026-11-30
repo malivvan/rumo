@@ -546,10 +546,10 @@ func (o *Bytes) BinaryOp(op token.Token, rhs Object) (Object, error) {
 	case token.Add:
 		switch rhs := rhs.(type) {
 		case *Bytes:
-			if len(o.Value)+len(rhs.Value) > DefaultConfig.MaxBytesLen {
-				return nil, ErrBytesLimit
-			}
-			return &Bytes{Value: append(o.Value, rhs.Value...)}, nil
+			res := make([]byte, 0, len(o.Value)+len(rhs.Value))
+			res = append(res, o.Value...)
+			res = append(res, rhs.Value...)
+			return &Bytes{Value: res}, nil
 		}
 	}
 	return nil, ErrInvalidOperator

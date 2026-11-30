@@ -364,13 +364,26 @@ func funcARF(fn func() float64) vm.CallableFunc {
 
 // funcARSs transform a function of 'func() []string' signature into
 // CallableFunc type.
+// checkAggregateLen bounds the number of elements a wrapper may allocate.
+func checkAggregateLen(ctx context.Context, n int) error {
+	cfg := vm.ConfigFromContext(ctx)
+	if cfg.MaxAllocs > 0 && int64(n) > cfg.MaxAllocs {
+		return vm.ErrObjectAllocLimit
+	}
+	return nil
+}
+
 func funcARSs(fn func() []string) vm.CallableFunc {
 	return func(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
 		if len(args) != 0 {
 			return nil, vm.ErrWrongNumArguments
 		}
+		res := fn()
+		if err := checkAggregateLen(ctx, len(res)); err != nil {
+			return nil, err
+		}
 		arr := &vm.Array{}
-		for _, elem := range fn() {
+		for _, elem := range res {
 			if len(elem) > vm.ConfigFromContext(ctx).MaxStringLen {
 				return nil, vm.ErrStringLimit
 			}
@@ -390,6 +403,9 @@ func funcARIsE(fn func() ([]int, error)) vm.CallableFunc {
 		res, err := fn()
 		if err != nil {
 			return wrapError(err), nil
+		}
+		if err := checkAggregateLen(ctx, len(res)); err != nil {
+			return nil, err
 		}
 		arr := &vm.Array{}
 		for _, v := range res {
@@ -672,6 +688,9 @@ func funcASRSs(fn func(string) []string) vm.CallableFunc {
 			}
 		}
 		res := fn(s1)
+		if err := checkAggregateLen(ctx, len(res)); err != nil {
+			return nil, err
+		}
 		arr := &vm.Array{}
 		for _, elem := range res {
 			if len(elem) > vm.ConfigFromContext(ctx).MaxStringLen {
@@ -776,13 +795,17 @@ func funcASSRSs(fn func(string, string) []string) vm.CallableFunc {
 		s2, ok := vm.ToString(args[1])
 		if !ok {
 			return nil, vm.ErrInvalidArgumentType{
-				Name:     "first",
+				Name:     "second",
 				Expected: "string(compatible)",
 				Found:    args[1].TypeName(),
 			}
 		}
+		res := fn(s1, s2)
+		if err := checkAggregateLen(ctx, len(res)); err != nil {
+			return nil, err
+		}
 		arr := &vm.Array{}
-		for _, res := range fn(s1, s2) {
+		for _, res := range res {
 			if len(res) > vm.ConfigFromContext(ctx).MaxStringLen {
 				return nil, vm.ErrStringLimit
 			}
@@ -823,8 +846,12 @@ func funcASSIRSs(fn func(string, string, int) []string) vm.CallableFunc {
 				Found:    args[2].TypeName(),
 			}
 		}
+		res := fn(s1, s2, i3)
+		if err := checkAggregateLen(ctx, len(res)); err != nil {
+			return nil, err
+		}
 		arr := &vm.Array{}
-		for _, res := range fn(s1, s2, i3) {
+		for _, res := range res {
 			if len(res) > vm.ConfigFromContext(ctx).MaxStringLen {
 				return nil, vm.ErrStringLimit
 			}
@@ -854,7 +881,7 @@ func funcASSRI(fn func(string, string) int) vm.CallableFunc {
 			return nil, vm.ErrInvalidArgumentType{
 				Name:     "second",
 				Expected: "string(compatible)",
-				Found:    args[0].TypeName(),
+				Found:    args[1].TypeName(),
 			}
 		}
 		return &vm.Int{Value: int64(fn(s1, s2))}, nil
@@ -1125,6 +1152,9 @@ func funcAYRS(fn func([]byte) string) vm.CallableFunc {
 			}
 		}
 		res := fn(y1)
+		if len(res) > vm.ConfigFromContext(ctx).MaxStringLen {
+			return nil, vm.ErrStringLimit
+		}
 		return &vm.String{Value: res}, nil
 	}
 }
@@ -1196,6 +1226,9 @@ func funcAIRSsE(fn func(int) ([]string, error)) vm.CallableFunc {
 		res, err := fn(i1)
 		if err != nil {
 			return wrapError(err), nil
+		}
+		if err := checkAggregateLen(ctx, len(res)); err != nil {
+			return nil, err
 		}
 		arr := &vm.Array{}
 		for _, r := range res {

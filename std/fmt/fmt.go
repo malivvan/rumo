@@ -30,7 +30,7 @@ func fmtPrint(ctx context.Context, args ...vm.Object) (ret vm.Object, err error)
 	if err != nil {
 		return nil, err
 	}
-	printArgs, err := getPrintArgs(args...)
+	printArgs, err := getPrintArgs(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +57,9 @@ func fmtPrintf(ctx context.Context, args ...vm.Object) (ret vm.Object, err error
 		}
 	}
 	if numArgs == 1 {
+		if len(format.Value) > vm.ConfigFromContext(ctx).MaxStringLen {
+			return nil, vm.ErrStringLimit
+		}
 		// Print the raw format text, not the quoted String representation.
 		_, err = w.Write([]byte(format.Value))
 		return nil, err
@@ -76,7 +79,7 @@ func fmtPrintln(ctx context.Context, args ...vm.Object) (ret vm.Object, err erro
 	if err != nil {
 		return nil, err
 	}
-	printArgs, err := getPrintArgs(args...)
+	printArgs, err := getPrintArgs(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,14 +124,15 @@ func vmConfig(ctx context.Context) *vm.Config {
 	return vm.DefaultConfig
 }
 
-func getPrintArgs(args ...vm.Object) ([]interface{}, error) {
+func getPrintArgs(ctx context.Context, args ...vm.Object) ([]interface{}, error) {
 	var printArgs []interface{}
 	l := 0
+	maxLen := vm.ConfigFromContext(ctx).MaxStringLen
 	for _, arg := range args {
 		s, _ := vm.ToString(arg)
 		slen := len(s)
 		// make sure length does not exceed the limit
-		if l+slen > vm.DefaultConfig.MaxStringLen {
+		if l+slen > maxLen {
 			return nil, vm.ErrStringLimit
 		}
 		l += slen

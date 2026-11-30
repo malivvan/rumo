@@ -491,7 +491,6 @@ func runSource(ctx context.Context, source []byte, path string, args []string, s
 
 	s := rumo.NewScript(snap, path)
 	s.SetImports(rumo.Modules())
-	s.SetPermissions(vm.UnrestrictedPermissions())
 	prog, err := s.Compile()
 	if err != nil {
 		return err
@@ -535,7 +534,6 @@ func compileSource(source []byte, path string) ([]byte, error) {
 
 	s := rumo.NewScript(snap, path)
 	s.SetImports(rumo.Modules())
-	s.SetPermissions(vm.UnrestrictedPermissions())
 	prog, err := s.Compile()
 	if err != nil {
 		return nil, err
@@ -962,13 +960,15 @@ func workerSelfName() string {
 // `runCompiled`) message and listens for output/done events.
 //
 // Messages from page → vm-host:
-//   { id, op:"runVM",          source, args, stdin, fs }
-//   { id, op:"runVMCompiled",  bytecode, args, stdin }
-//   { id, op:"cancel" }
+//
+//	{ id, op:"runVM",          source, args, stdin, fs }
+//	{ id, op:"runVMCompiled",  bytecode, args, stdin }
+//	{ id, op:"cancel" }
 //
 // Messages from vm-host → page:
-//   { type:"output", chunk }
-//   { type:"done",   error|null, output }
+//
+//	{ type:"output", chunk }
+//	{ type:"done",   error|null, output }
 func installVMHostBridge() {
 	if !inSharedWorker() {
 		return
@@ -1499,7 +1499,7 @@ func jsValueStringArray(v js.Value) []string {
 //   - "rumo-vm-*"          → vm-host (runs exactly one VM and streams it)
 //   - "rumo-coordinator"   → coordinator (FS, monitor, registry only)
 //   - <anything else>      → standalone (legacy all-in-one for tests / direct
-//                            page loads with no SharedWorker)
+//     page loads with no SharedWorker)
 //
 // Each `rumo.run` / `rumo.runCompiled` / `rumo.spawn` call from the page
 // creates its own dedicated `rumo-vm-<id>` SharedWorker and reports lifecycle
@@ -1519,4 +1519,3 @@ func main() {
 	// every registered js.Func would become invalid.
 	select {}
 }
-

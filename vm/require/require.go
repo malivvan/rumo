@@ -129,7 +129,20 @@ type CallRes struct {
 }
 
 // Call calls a function on the result of a previous call and returns a new CallRes for chaining.
+// It uses a context with no VM, so privileged builtins are denied.
 func (c CallRes) Call(funcName string, args ...interface{}) CallRes {
+	return c.CallWithContext(context.Background(), funcName, args...)
+}
+
+// CallWithPermissions calls a function with an explicit permission set. Use
+// this for privileged builtins in tests instead of granting permissions to
+// every Call.
+func (c CallRes) CallWithPermissions(perms vm.Permissions, funcName string, args ...interface{}) CallRes {
+	return c.CallWithContext(vm.ContextWithPermissions(context.Background(), perms), funcName, args...)
+}
+
+// CallWithContext calls a function using ctx.
+func (c CallRes) CallWithContext(ctx context.Context, funcName string, args ...interface{}) CallRes {
 	if c.E != nil {
 		return c
 	}
@@ -153,10 +166,10 @@ func (c CallRes) Call(funcName string, args ...interface{}) CallRes {
 				"non-callable: %s", funcName)}
 		}
 
-		res, err := f.Value(context.Background(), oargs...)
+		res, err := f.Value(ctx, oargs...)
 		return CallRes{T: c.T, O: res, E: err}
 	case *vm.BuiltinFunction:
-		res, err := o.Value(context.Background(), oargs...)
+		res, err := o.Value(ctx, oargs...)
 		return CallRes{T: c.T, O: res, E: err}
 	case *vm.Map:
 		m, ok := o.Value[funcName]
@@ -169,7 +182,7 @@ func (c CallRes) Call(funcName string, args ...interface{}) CallRes {
 			return CallRes{T: c.T, E: fmt.Errorf("non-callable: %s", funcName)}
 		}
 
-		res, err := f.Value(context.Background(), oargs...)
+		res, err := f.Value(ctx, oargs...)
 		return CallRes{T: c.T, O: res, E: err}
 	default:
 		panic(fmt.Errorf("unexpected object: %v (%T)", o, o))

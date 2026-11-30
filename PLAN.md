@@ -24,6 +24,14 @@
   panic-free source metadata, deterministic sorted map serialization, and
   canonical dedup hashing that keeps frozen and mutable maps distinct. New
   verifier/determinism/fuzz tests pass; `go test -race ./vm/...` passes.
+- **Gate C (sandbox/permissions) — complete.** Added `AllowEnvRead` and
+  `AllowFileStat`, a shared deny-by-default `PermissionsFromContext` and
+  `ContextWithPermissions`, gated all privileged `std/os`/`std/sys` operations
+  (including file-handle methods, open flags, and metadata), made direct
+  builtin calls deny by default (`require.CallWithPermissions` for tests),
+  removed unrestricted defaults from the js runtime, switched bytes/fmt/
+  base64/hex/read_file/exec limits to the per-VM config, and added aggregate
+  allocation accounting/limits. New os permission tests pass.
 
 ---
 

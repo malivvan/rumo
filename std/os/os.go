@@ -1,6 +1,7 @@
 package os
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -56,14 +57,14 @@ var Module = module.NewBuiltin().
 	Const("seek_end int", int64(io.SeekEnd)).
 	Func("args() (args []string)", osArgs).
 	Func("chdir(dir string) error", osChdir).
-	Func("chmod(name string, mode int) error", func(s string, i int64) error { return os.Chmod(s, os.FileMode(i)) }).
-	Func("chown(name string, uid int, gid int) error", os.Chown).
+	Func("chmod(name string, mode int) error", osChmod).
+	Func("chown(name string, uid int, gid int) error", osChown).
 	Func("clearenv()", osClearenv).
-	Func("environ() (env []string)", os.Environ).
+	Func("environ() (env []string)", osEnviron).
 	Func("exit(code int)", osExit).
 	Func("expand_env(s string) (result string)", osExpandEnv).
 	Func("getegid() (egid int)", os.Getegid).
-	Func("getenv(s string) (value string)", os.Getenv).
+	Func("getenv(s string) (value string)", osGetenv).
 	Func("geteuid() (euid int)", os.Geteuid).
 	Func("getgid() (gid int)", os.Getgid).
 	Func("getpagesize() (size int)", os.Getpagesize).
@@ -72,19 +73,19 @@ var Module = module.NewBuiltin().
 	Func("getuid() (uid int)", os.Getuid).
 	Func("getwd() (dir string)", os.Getwd).
 	Func("hostname() (name string)", os.Hostname).
-	Func("lchown(name string, uid int, gid int) error", os.Lchown).
-	Func("link(oldname string, newname string) error", os.Link).
+	Func("lchown(name string, uid int, gid int) error", osLchown).
+	Func("link(oldname string, newname string) error", osLink).
 	Func("lookup_env(key string) (value string, found bool)", osLookupEnv).
-	Func("mkdir(name string, perm int) error", func(s string, i int64) error { return os.Mkdir(s, os.FileMode(i)) }).
-	Func("mkdir_all(name string, perm int) error", func(s string, i int64) error { return os.MkdirAll(s, os.FileMode(i)) }).
-	Func("readlink(name string) (result string)", os.Readlink).
-	Func("remove(name string) error", os.Remove).
-	Func("remove_all(name string) error", os.RemoveAll).
-	Func("rename(oldpath string, newpath string) error", os.Rename).
+	Func("mkdir(name string, perm int) error", osMkdir).
+	Func("mkdir_all(name string, perm int) error", osMkdirAll).
+	Func("readlink(name string) (result string)", osReadlink).
+	Func("remove(name string) error", osRemove).
+	Func("remove_all(name string) error", osRemoveAll).
+	Func("rename(oldpath string, newpath string) error", osRename).
 	Func("setenv(key string, value string) error", osSetenv).
-	Func("symlink(oldname string, newname string) error", os.Symlink).
+	Func("symlink(oldname string, newname string) error", osSymlink).
 	Func("temp_dir() (dir string)", os.TempDir).
-	Func("truncate(name string, size int) error", os.Truncate).
+	Func("truncate(name string, size int) error", osTruncate).
 	Func("unsetenv(key string) error", osUnsetenv).
 	Func("create(name string) (file imap(file))", osCreate).
 	Func("open(name string) (file imap(file))", osOpen).
@@ -96,20 +97,8 @@ var Module = module.NewBuiltin().
 	Func("stat(name string) (fileinfo imap(fileinfo))", osStat).
 	Func("read_file(name string) (content bytes)", osReadFile)
 
-// permsFromCtx extracts the VM's Permissions from the execution context.
-// Returns zero-value Permissions (all allowed) when no VM is present.
-func permsFromCtx(ctx context.Context) vm.Permissions {
-	v, ok := vm.VMFromContext(ctx)
-	if !ok {
-		// No VM in context (e.g. direct builtin calls in tests). Return
-		// unrestricted so that non-VM callers are not accidentally blocked.
-		return vm.UnrestrictedPermissions()
-	}
-	return v.Permissions()
-}
-
 func osExit(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowExit {
+	if !vm.PermissionsFromContext(ctx).AllowExit {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -124,7 +113,7 @@ func osExit(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osChdir(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowChdir {
+	if !vm.PermissionsFromContext(ctx).AllowChdir {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -138,7 +127,7 @@ func osChdir(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osSetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowEnvWrite {
+	if !vm.PermissionsFromContext(ctx).AllowEnvWrite {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 2 {
@@ -156,7 +145,7 @@ func osSetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osUnsetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowEnvWrite {
+	if !vm.PermissionsFromContext(ctx).AllowEnvWrite {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -170,7 +159,7 @@ func osUnsetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osClearenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowEnvWrite {
+	if !vm.PermissionsFromContext(ctx).AllowEnvWrite {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 0 {
@@ -180,8 +169,264 @@ func osClearenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 	return vm.UndefinedValue, nil
 }
 
+func osChmod(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	mode, ok := vm.ToInt64(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "int(compatible)", Found: args[1].TypeName()}
+	}
+	return module.WrapError(os.Chmod(name, os.FileMode(mode))), nil
+}
+
+func osChown(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 3 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	uid, ok := vm.ToInt(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "int(compatible)", Found: args[1].TypeName()}
+	}
+	gid, ok := vm.ToInt(args[2])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "third", Expected: "int(compatible)", Found: args[2].TypeName()}
+	}
+	return module.WrapError(os.Chown(name, uid, gid)), nil
+}
+
+func osLchown(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 3 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	uid, ok := vm.ToInt(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "int(compatible)", Found: args[1].TypeName()}
+	}
+	gid, ok := vm.ToInt(args[2])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "third", Expected: "int(compatible)", Found: args[2].TypeName()}
+	}
+	return module.WrapError(os.Lchown(name, uid, gid)), nil
+}
+
+func osLink(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	oldname, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	newname, ok := vm.ToString(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "string(compatible)", Found: args[1].TypeName()}
+	}
+	return module.WrapError(os.Link(oldname, newname)), nil
+}
+
+func osSymlink(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	oldname, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	newname, ok := vm.ToString(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "string(compatible)", Found: args[1].TypeName()}
+	}
+	return module.WrapError(os.Symlink(oldname, newname)), nil
+}
+
+func osRename(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	oldpath, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	newpath, ok := vm.ToString(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "string(compatible)", Found: args[1].TypeName()}
+	}
+	return module.WrapError(os.Rename(oldpath, newpath)), nil
+}
+
+func osMkdir(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	perm, ok := vm.ToInt64(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "int(compatible)", Found: args[1].TypeName()}
+	}
+	return module.WrapError(os.Mkdir(name, os.FileMode(perm))), nil
+}
+
+func osMkdirAll(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	perm, ok := vm.ToInt64(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "int(compatible)", Found: args[1].TypeName()}
+	}
+	return module.WrapError(os.MkdirAll(name, os.FileMode(perm))), nil
+}
+
+func osRemove(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 1 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	return module.WrapError(os.Remove(name)), nil
+}
+
+func osRemoveAll(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 1 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	return module.WrapError(os.RemoveAll(name)), nil
+}
+
+func osTruncate(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	size, ok := vm.ToInt64(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "int(compatible)", Found: args[1].TypeName()}
+	}
+	return module.WrapError(os.Truncate(name, size)), nil
+}
+
+func osReadlink(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileRead {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 1 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	res, err := os.Readlink(name)
+	if err != nil {
+		return module.WrapError(err), nil
+	}
+	if len(res) > vm.ConfigFromContext(ctx).MaxStringLen {
+		return nil, vm.ErrStringLimit
+	}
+	return &vm.String{Value: res}, nil
+}
+
+func osEnviron(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowEnvRead {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 0 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	env := os.Environ()
+	maxLen := vm.ConfigFromContext(ctx).MaxStringLen
+	arr := &vm.Array{Value: make([]vm.Object, 0, len(env))}
+	for _, entry := range env {
+		if len(entry) > maxLen {
+			return nil, vm.ErrStringLimit
+		}
+		arr.Value = append(arr.Value, &vm.String{Value: entry})
+	}
+	return arr, nil
+}
+
+func osGetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowEnvRead {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 1 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	key, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	value := os.Getenv(key)
+	if len(value) > vm.ConfigFromContext(ctx).MaxStringLen {
+		return nil, vm.ErrStringLimit
+	}
+	return &vm.String{Value: value}, nil
+}
+
 func osReadFile(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
-	if !permsFromCtx(ctx).AllowFileRead {
+	if !vm.PermissionsFromContext(ctx).AllowFileRead {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -191,17 +436,32 @@ func osReadFile(ctx context.Context, args ...vm.Object) (ret vm.Object, err erro
 	if !ok {
 		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
 	}
-	bytes, err := os.ReadFile(fname)
+	f, err := os.Open(fname)
 	if err != nil {
 		return module.WrapError(err), nil
 	}
-	if len(bytes) > vm.ConfigFromContext(ctx).MaxBytesLen {
-		return nil, vm.ErrBytesLimit
+	defer f.Close()
+
+	limit := vm.ConfigFromContext(ctx).MaxBytesLen
+	var bytes []byte
+	if limit > 0 {
+		bytes, err = io.ReadAll(io.LimitReader(f, int64(limit)+1))
+		if err == nil && len(bytes) > limit {
+			return nil, vm.ErrBytesLimit
+		}
+	} else {
+		bytes, err = io.ReadAll(f)
+	}
+	if err != nil {
+		return module.WrapError(err), nil
 	}
 	return &vm.Bytes{Value: bytes}, nil
 }
 
 func osStat(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileStat {
+		return nil, vm.ErrNotPermitted
+	}
 	if len(args) != 1 {
 		return nil, vm.ErrWrongNumArguments
 	}
@@ -223,7 +483,7 @@ func osStat(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
 }
 
 func osCreate(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowFileWrite {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -233,7 +493,7 @@ func osCreate(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 	if !ok {
 		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
 	}
-	res, err := os.Create(s1)
+	res, err := os.OpenFile(s1, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 	if err != nil {
 		return module.WrapError(err), nil
 	}
@@ -241,7 +501,7 @@ func osCreate(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osOpen(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowFileRead {
+	if !vm.PermissionsFromContext(ctx).AllowFileRead {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -274,16 +534,16 @@ func osOpenFile(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 	if !ok {
 		return nil, vm.ErrInvalidArgumentType{Name: "third", Expected: "int(compatible)", Found: args[2].TypeName()}
 	}
-	const writeFlags = os.O_WRONLY | os.O_RDWR | os.O_CREATE | os.O_TRUNC | os.O_EXCL | os.O_APPEND
-	perms := permsFromCtx(ctx)
-	if i2&writeFlags != 0 {
-		if !perms.AllowFileWrite {
-			return nil, vm.ErrNotPermitted
-		}
-	} else {
-		if !perms.AllowFileRead {
-			return nil, vm.ErrNotPermitted
-		}
+	perms := vm.PermissionsFromContext(ctx)
+	// O_RDONLY is zero, so a handle is readable unless O_WRONLY is set.
+	readable := i2&os.O_WRONLY == 0
+	// Any write intent, including creation/truncation, requires AllowFileWrite.
+	writable := i2&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND|os.O_EXCL) != 0
+	if readable && !perms.AllowFileRead {
+		return nil, vm.ErrNotPermitted
+	}
+	if writable && !perms.AllowFileWrite {
+		return nil, vm.ErrNotPermitted
 	}
 	res, err := os.OpenFile(s1, i2, os.FileMode(i3))
 	if err != nil {
@@ -313,6 +573,9 @@ func osArgs(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osLookupEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowEnvRead {
+		return nil, vm.ErrNotPermitted
+	}
 	if len(args) != 1 {
 		return nil, vm.ErrWrongNumArguments
 	}
@@ -335,6 +598,9 @@ func osLookupEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osExpandEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowEnvRead {
+		return nil, vm.ErrNotPermitted
+	}
 	if len(args) != 1 {
 		return nil, vm.ErrWrongNumArguments
 	}
@@ -380,7 +646,7 @@ func osExpandEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osExec(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowExec {
+	if !vm.PermissionsFromContext(ctx).AllowExec {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) == 0 {
@@ -406,11 +672,11 @@ func osExec(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 		}
 		execArgs = append(execArgs, execArg)
 	}
-	return makeOSExecCommand(exec.Command(name, execArgs...)), nil
+	return makeOSExecCommand(exec.CommandContext(ctx, name, execArgs...)), nil
 }
 
 func osFindProcess(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowExec {
+	if !vm.PermissionsFromContext(ctx).AllowExec {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -432,7 +698,7 @@ func osFindProcess(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osStartProcess(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowExec {
+	if !vm.PermissionsFromContext(ctx).AllowExec {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 4 {
@@ -512,13 +778,64 @@ func stringArray(arr []vm.Object, argName string) ([]string, error) {
 	return sarr, nil
 }
 
+// limitedBuffer is a Writer that fails once it would exceed the configured
+// byte limit. It lets command output be bounded while the process is running.
+type limitedBuffer struct {
+	buf      bytes.Buffer
+	limit    int
+	exceeded bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if b.limit > 0 && b.buf.Len()+len(p) > b.limit {
+		b.exceeded = true
+		return 0, vm.ErrBytesLimit
+	}
+	return b.buf.Write(p)
+}
+
+func execOutput(ctx context.Context, cmd *exec.Cmd, combined bool) (vm.Object, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, vm.ErrVMAborted
+	}
+	limit := vm.ConfigFromContext(ctx).MaxBytesLen
+	out := &limitedBuffer{limit: limit}
+	if combined {
+		cmd.Stdout = out
+		cmd.Stderr = out
+	} else {
+		cmd.Stdout = out
+	}
+	err := cmd.Run()
+	if out.exceeded {
+		return nil, vm.ErrBytesLimit
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, vm.ErrVMAborted
+		}
+		return module.WrapError(err), nil
+	}
+	return &vm.Bytes{Value: out.buf.Bytes()}, nil
+}
+
 func makeOSExecCommand(cmd *exec.Cmd) *vm.Map {
 	return &vm.Map{Frozen: true,
 		Value: map[string]vm.Object{
 			// combined_output() => bytes/error
-			"combined_output": &vm.BuiltinFunction{Name: "combined_output", Value: module.Func(cmd.CombinedOutput)},
+			"combined_output": &vm.BuiltinFunction{Name: "combined_output", Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+				if len(args) != 0 {
+					return nil, vm.ErrWrongNumArguments
+				}
+				return execOutput(ctx, cmd, true)
+			}},
 			// output() => bytes/error
-			"output": &vm.BuiltinFunction{Name: "output", Value: module.Func(cmd.Output)}, //
+			"output": &vm.BuiltinFunction{Name: "output", Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+				if len(args) != 0 {
+					return nil, vm.ErrWrongNumArguments
+				}
+				return execOutput(ctx, cmd, false)
+			}}, //
 			// run() => error
 			"run": &vm.BuiltinFunction{Name: "run", Value: module.Func(cmd.Run)}, //
 			// start() => error
@@ -608,25 +925,71 @@ var makeOSFile = func(file *os.File) *vm.Map {
 	return &vm.Map{Frozen: true,
 		Value: map[string]vm.Object{
 			// chdir() => true/error
-			"chdir": &vm.BuiltinFunction{Name: "chdir", Value: module.Func(file.Chdir)}, //
+			"chdir": &vm.BuiltinFunction{
+				Name: "chdir",
+				Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+					if !vm.PermissionsFromContext(ctx).AllowChdir {
+						return nil, vm.ErrNotPermitted
+					}
+					if len(args) != 0 {
+						return nil, vm.ErrWrongNumArguments
+					}
+					return module.WrapError(file.Chdir()), nil
+				},
+			},
 			// close() => error
 			"close": &vm.BuiltinFunction{Name: "close", Value: module.Func(file.Close)}, //
 			// name() => string
 			"name": &vm.BuiltinFunction{Name: "name", Value: module.Func(file.Name)}, //
 			// readdirnames(n int) => array(string)/error
-			"readdirnames": &vm.BuiltinFunction{Name: "readdirnames", Value: module.Func(file.Readdirnames)}, //
+			"readdirnames": &vm.BuiltinFunction{
+				Name: "readdirnames",
+				Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+					if !vm.PermissionsFromContext(ctx).AllowFileRead {
+						return nil, vm.ErrNotPermitted
+					}
+					return module.Func(file.Readdirnames)(ctx, args...)
+				},
+			},
 			// sync() => error
 			"sync": &vm.BuiltinFunction{Name: "sync", Value: module.Func(file.Sync)}, //
 			// write(bytes) => int/error
-			"write": &vm.BuiltinFunction{Name: "write", Value: module.Func(file.Write)}, //
+			"write": &vm.BuiltinFunction{
+				Name: "write",
+				Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+					if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+						return nil, vm.ErrNotPermitted
+					}
+					return module.Func(file.Write)(ctx, args...)
+				},
+			},
 			// write(string) => int/error
-			"write_string": &vm.BuiltinFunction{Name: "write_string", Value: module.Func(file.WriteString)}, //
+			"write_string": &vm.BuiltinFunction{
+				Name: "write_string",
+				Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+					if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+						return nil, vm.ErrNotPermitted
+					}
+					return module.Func(file.WriteString)(ctx, args...)
+				},
+			},
 			// read(bytes) => int/error
-			"read": &vm.BuiltinFunction{Name: "read", Value: module.Func(file.Read)}, //
+			"read": &vm.BuiltinFunction{
+				Name: "read",
+				Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+					if !vm.PermissionsFromContext(ctx).AllowFileRead {
+						return nil, vm.ErrNotPermitted
+					}
+					return module.Func(file.Read)(ctx, args...)
+				},
+			},
 			// chmod(mode int) => error
 			"chmod": &vm.BuiltinFunction{
 				Name: "chmod",
 				Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+					if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+						return nil, vm.ErrNotPermitted
+					}
 					if len(args) != 1 {
 						return nil, vm.ErrWrongNumArguments
 					}

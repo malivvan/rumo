@@ -50,7 +50,7 @@ var Module = module.NewBuiltin().
 	Func("setenv(key string, value string) error                set an env var", osSetenv).
 	Func("unsetenv(key string) error                            remove an env var", osUnsetenv).
 	Func("clearenv()                                            remove every env var", osClearenv).
-	Func("environ() (env []string)                              all 'KEY=VAL' env entries", os.Environ).
+	Func("environ() (env []string)                              all 'KEY=VAL' env entries", osEnviron).
 	Func("lookup_env(key string) (value string, found bool)     env var with explicit presence flag", osLookupEnv).
 	Func("expand_env(s string) (result string)                  ${var}/$var substitution against the current env", osExpandEnv).
 
@@ -130,20 +130,31 @@ var Module = module.NewBuiltin().
 	Const("SIGTERM int", int64(15)).
 	Func("kill(pid int, sig int) error  send a signal to a process", sysKill)
 
-// permsFromCtx mirrors std/os: extract the VM permissions from the call
-// context, falling back to unrestricted when no VM is present (direct calls
-// from tests etc.).
-func permsFromCtx(ctx context.Context) vm.Permissions {
-	v, ok := vm.VMFromContext(ctx)
-	if !ok {
-		return vm.UnrestrictedPermissions()
-	}
-	return v.Permissions()
-}
-
 // ----- env wrappers (permission-aware) ------------------------------------
 
+func osEnviron(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowEnvRead {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 0 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	env := os.Environ()
+	maxLen := vm.ConfigFromContext(ctx).MaxStringLen
+	arr := &vm.Array{Value: make([]vm.Object, 0, len(env))}
+	for _, entry := range env {
+		if len(entry) > maxLen {
+			return nil, vm.ErrStringLimit
+		}
+		arr.Value = append(arr.Value, &vm.String{Value: entry})
+	}
+	return arr, nil
+}
+
 func osGetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowEnvRead {
+		return nil, vm.ErrNotPermitted
+	}
 	if len(args) != 1 {
 		return nil, vm.ErrWrongNumArguments
 	}
@@ -159,6 +170,9 @@ func osGetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osLookupEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowEnvRead {
+		return nil, vm.ErrNotPermitted
+	}
 	if len(args) != 1 {
 		return nil, vm.ErrWrongNumArguments
 	}
@@ -177,7 +191,7 @@ func osLookupEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osSetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowEnvWrite {
+	if !vm.PermissionsFromContext(ctx).AllowEnvWrite {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 2 {
@@ -195,7 +209,7 @@ func osSetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osUnsetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowEnvWrite {
+	if !vm.PermissionsFromContext(ctx).AllowEnvWrite {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -209,7 +223,7 @@ func osUnsetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osClearenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowEnvWrite {
+	if !vm.PermissionsFromContext(ctx).AllowEnvWrite {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 0 {
@@ -220,6 +234,9 @@ func osClearenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 }
 
 func osExpandEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowEnvRead {
+		return nil, vm.ErrNotPermitted
+	}
 	if len(args) != 1 {
 		return nil, vm.ErrWrongNumArguments
 	}
@@ -250,7 +267,7 @@ func osExpandEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 
 // osExit terminates the host process. Permission-gated, mirroring std/os.exit.
 func osExit(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowExit {
+	if !vm.PermissionsFromContext(ctx).AllowExit {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 1 {
@@ -285,7 +302,7 @@ func sysErrnoStr(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 // signals are not supported (notably js/wasm) the underlying call returns an
 // error which is surfaced unchanged.
 func sysKill(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-	if !permsFromCtx(ctx).AllowExec {
+	if !vm.PermissionsFromContext(ctx).AllowExec {
 		return nil, vm.ErrNotPermitted
 	}
 	if len(args) != 2 {
