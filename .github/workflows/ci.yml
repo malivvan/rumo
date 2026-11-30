@@ -4,28 +4,20 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  # The nightly run fuzzes longer and re-runs the full cross-target sweep; see
-  # the fuzz and cross jobs.
   schedule:
     - cron: "17 4 * * *"
 
 permissions:
   contents: read
 
-env:
-  # The release matrix. The Makefile declares the same list in
-  # RELEASE_TARGETS, and the targets job fails when the two drift apart.
-  # `make cross` is what proves the targets Go also supports but this module
-  # does not ship still compile.
-  RELEASE_TARGETS: "linux/386 linux/amd64 linux/arm linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/386 windows/arm64 wasip1/wasm"
-
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  test:
-    name: Test (linux)
+  # Tests: exercise the interpreter on supported host platforms.
+  test-linux:
+    name: Test · Linux (race and coverage)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -42,25 +34,11 @@ jobs:
       - name: Check module files
         run: make deps-check
 
-      - name: Check formatting
-        run: make fmt-check
-
-      - name: Vet
-        run: make vet
-
-      # The race run below repeats these tests with the detector on; this plain
-      # run keeps the result readable and its output short.
-      - name: Test
-        run: go test ./...
-
       - name: Test with the race detector and coverage
         run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
 
       - name: CLI end-to-end
         run: go run ./cmd vm/testing/cli/test.rumo
-
-      - name: Build every package
-        run: go build ./...
 
       # A pull request from a fork has no access to the Codecov token, so the
       # upload only happens on a push.
@@ -73,14 +51,10 @@ jobs:
           flags: unittests
           fail_ci_if_error: false
 
-  # The runtime is pure Go and is expected to behave the same on every desktop
-  # OS; these legs run the suite on the other two.
-  test-os:
-    name: Test (${{ matrix.os }})
+  test-desktop:
+    name: Test · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # Windows runners default to PowerShell; bash keeps the recipes and any
-    # `VAR=value cmd` prefix working the same everywhere.
     defaults:
       run:
         shell: bash
@@ -107,12 +81,9 @@ jobs:
       - name: Test
         run: go test ./...
 
-  # The race detector needs 64-bit; this leg exercises the 32-bit build, where
-  # int is 32 bits wide, pointer sizes differ and 64-bit atomics need 8-byte
-  # alignment. That combination has already caught a truncated conversion and
-  # an unaligned atomic, so it runs the whole suite rather than a subset.
+  # Exercise 32-bit pointer sizes, int conversions, and atomic alignment.
   test-386:
-    name: Test (386)
+    name: Test · Linux 386
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -131,11 +102,9 @@ jobs:
       - name: Test
         run: go test ./...
 
-  # The browser runtime and the wasip1 command are shipped artifacts, so they
-  # must keep compiling on every run. The full cross-target sweep is `make
-  # cross`, in the cross job below.
+  # Builds: check the shipped WebAssembly targets and cross-compile packages.
   wasm:
-    name: Build (js/wasm, wasip1)
+    name: Build · WebAssembly
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -161,20 +130,23 @@ jobs:
       - name: Build for wasip1
         run: GOOS=wasip1 GOARCH=wasm go build ./...
 
-  # Render the cross-build matrix from the Makefile, keeping its exclusions
-  # authoritative and allowing independent targets to build in parallel.
   cross-targets:
-    name: Cross-build matrix
+    name: Prepare cross-build matrix
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       targets: ${{ steps.render.outputs.targets }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
       - name: Render included targets
         id: render
         shell: bash
@@ -189,7 +161,7 @@ jobs:
           echo "targets=[$json]" >> "$GITHUB_OUTPUT"
 
   cross:
-    name: Build Cross (Go targets)
+    name: Build Cross (Go targets) · ${{ matrix.target }}
     needs: [cross-targets]
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -213,10 +185,9 @@ jobs:
           CROSS_TARGET: ${{ matrix.target }}
         run: make cross-build
 
-  # The release matrix is declared once, in RELEASE_TARGETS above. This job
-  # checks that copy against the Makefile and renders it for the build job.
-  targets:
-    name: Release
+  # The Makefile is the source of truth for release targets.
+  release-targets:
+    name: Prepare release matrix
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -225,36 +196,28 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v7
 
-      - name: Check the matrix matches the Makefile
-        shell: bash
-        run: |
-          set -euo pipefail
-          makefile_targets="$(make -s targets | tr '\n' ' ' | sed 's/ *$//')"
-          if [ "$makefile_targets" != "$RELEASE_TARGETS" ]; then
-            echo "::error::the workflow RELEASE_TARGETS and the Makefile RELEASE_TARGETS differ"
-            printf 'makefile: %s\nworkflow: %s\n' "$makefile_targets" "$RELEASE_TARGETS"
-            exit 1
-          fi
-
       - name: Render the matrix
         id: render
         shell: bash
         run: |
           set -euo pipefail
-          json="$(printf '%s\n' $RELEASE_TARGETS | sed 's|.*|"&"|' | paste -sd, -)"
+          targets="$(make -s targets)"
+          if [ -z "$targets" ]; then
+            echo "::error::no release targets found"
+            exit 1
+          fi
+          json="$(printf '%s\n' "$targets" | sed 's|.*|"&"|' | paste -sd, -)"
           echo "targets=[$json]" >> "$GITHUB_OUTPUT"
 
-  # Builds every package for each release target, so the library and the CLI
-  # both compile for the platforms that ship.
-  build:
-    name: Build (${{ matrix.target }})
-    needs: [targets]
+  release-build:
+    name: Build release target · ${{ matrix.target }}
+    needs: [release-targets]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(needs.targets.outputs.targets) }}
+        target: ${{ fromJSON(needs.release-targets.outputs.targets) }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -274,6 +237,7 @@ jobs:
           set -euo pipefail
           GOOS="${TARGET%%/*}" GOARCH="${TARGET#*/}" CGO_ENABLED=0 go build ./...
 
+  # Quality: static analysis, generated files, fuzzing, and benchmarks.
   lint:
     name: GolangCI Lint
     runs-on: ubuntu-latest
@@ -298,8 +262,6 @@ jobs:
       - name: Run gofmt, go vet and golangci-lint
         run: make lint
 
-  # stdlib.go and the per-module READMEs are generated from the Go sources; a
-  # change that forgets to regenerate them fails here.
   generated:
     name: Generate
     runs-on: ubuntu-latest
@@ -316,12 +278,18 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: Regenerate and check for drift
+        shell: bash
         run: |
+          set -euo pipefail
           make stdlib
           git diff --exit-code
+          if [ -n "$(git ls-files --others --exclude-standard -- stdlib.go 'std/*/README.md')" ]; then
+            echo "::error::untracked generated files found"
+            git ls-files --others --exclude-standard -- stdlib.go 'std/*/README.md'
+            exit 1
+          fi
 
-  # Bytecode decoding is the untrusted-input boundary. A push gets a short run;
-  # the nightly schedule explores new inputs for longer.
+  # Bytecode decoding is an untrusted-input boundary; nightly runs fuzz longer.
   fuzz:
     name: Fuzz (FuzzBytecodeUnmarshal)
     runs-on: ubuntu-latest
@@ -355,10 +323,6 @@ jobs:
           path: vm/testdata/fuzz
           if-no-files-found: ignore
 
-  # The benchmarks exist to be compared against tengo and the other Go
-  # interpreters, so they run on every push and their table is written to the
-  # job summary. The release job re-runs them and puts the same table in the
-  # release body.
   bench:
     name: Benchmarks
     runs-on: ubuntu-latest
@@ -399,11 +363,11 @@ jobs:
             bench.md
           if-no-files-found: error
 
-  # The release runs only for version tags, and only when every check passed.
+  # Publication: release assets must upload successfully before Pages is built.
   release:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, test-os, test-386, wasm, cross, build, lint, generated]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [test-linux, test-desktop, test-386, wasm, cross, release-build, lint, generated]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -438,9 +402,6 @@ jobs:
           sudo apt-get install -y uuid-runtime
           make install/build
 
-      # The benchmark table goes into every release body, so a release always
-      # states what it costs to run. The workload definitions are in
-      # bench_test.go, next to the numbers they produce.
       - name: Run benchmarks and render the table
         shell: bash
         run: |
@@ -491,7 +452,7 @@ jobs:
             echo '```'
           } > build/release-notes.md
 
-      - name: Publish the release
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -503,7 +464,19 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
               --notes-file build/release-notes.md
           fi
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
           gh release upload "$GITHUB_REF_NAME" build/rumo_* build/checksums.txt --clobber
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
   pages-build:
@@ -517,21 +490,25 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
       - name: Build the playground
         run: make wasm
+
       - name: Upload the playground for GitHub Pages
         uses: actions/upload-pages-artifact@v4
         with:
           path: ./build/web
 
-  pages:
+  pages-deploy:
     name: Deploy Pages
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     needs: [pages-build]
     runs-on: ubuntu-latest
     timeout-minutes: 10

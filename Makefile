@@ -152,8 +152,7 @@ build: clean ## Build the project for the current platform
 preview: clean ## Build the project for the current platform with optimizations
 	$(call build,$(shell go env GOOS),$(shell go env GOARCH),-s -w,,rumo$(if $(filter windows,$(shell go env GOOS)),.exe))
 
-# Single source for the release matrix. The CI workflow mirrors this list and
-# fails when the two drift apart; `make targets` prints it for rendering.
+# Single source for the release matrix; CI renders it with `make targets`.
 #
 # There is no windows/arm entry: go tool dist list has not shipped that pair
 # since Go 1.27, so any build of it fails. Use `make cross` to check that the
