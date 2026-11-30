@@ -306,7 +306,7 @@ func testBytecodeSerialization(t *testing.T, b *vm.Bytecode) {
 }
 
 // TestBuiltinFunctionRoundTrip verifies that a BuiltinFunction serialized into
-// bytecode constants is fully restored after unmarshal — including its callable
+// bytecode constants is fully restored after unmarshal - including its callable
 // Value field.  Before the fix, UnmarshalObject only restored the Name; the Go
 // function pointer (Value) was left nil, causing a nil-pointer panic on the
 // first Call.
@@ -388,7 +388,7 @@ func TestFrozenMap_ModuleNameNotSpoofable(t *testing.T) {
 	})
 
 	// Build a fake ImmutableMap that only has __module_name__ in its Value map
-	// — exactly what user script code or crafted bytecode can produce.
+	// - exactly what user script code or crafted bytecode can produce.
 	fakeMap := &vm.Map{Frozen: true,
 		Value: map[string]vm.Object{
 			"__module_name__": &vm.String{Value: modName},
@@ -588,7 +588,7 @@ func TestUserTypeRoundTrip(t *testing.T) {
 		bc := c.Bytecode()
 		bc.RemoveDuplicates()
 
-		// Marshal then unmarshal — this is where the panic used to occur.
+		// Marshal then unmarshal - this is where the panic used to occur.
 		data, err := bc.Marshal()
 		require.NoError(t, err, "Marshal must not panic or error for UserType constants")
 

@@ -64,7 +64,7 @@ func TestProgramMarshalUnmarshalRoundTripWithCustomModules(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 
-	// Unmarshal without the custom module map — must fail.
+	// Unmarshal without the custom module map - must fail.
 	// Program.Unmarshal hardcodes the global Modules() which does not contain
 	// "mymod", so the BuiltinFunction for "answer" cannot be restored.
 	p2 := &rumo.Program{}
@@ -76,7 +76,7 @@ func TestProgramMarshalUnmarshalRoundTripWithCustomModules(t *testing.T) {
 		t.Fatal("expected Unmarshal/Run to fail without custom modules, but succeeded")
 	}
 
-	// Unmarshal with the custom module map — must succeed and yield correct result.
+	// Unmarshal with the custom module map - must succeed and yield correct result.
 	p3 := &rumo.Program{}
 	if err := p3.UnmarshalWithModules(data, customModules); err != nil {
 		t.Fatalf("UnmarshalWithModules: %v", err)
@@ -281,7 +281,7 @@ func TestScriptFileImportAllowsSymlinkWithinRoot(t *testing.T) {
 // environment mutation, working-directory change, file I/O) with no mechanism for
 // embedders to deny individual capabilities. A script that calls os.setenv will mutate
 // the host's environment, os.exec will spawn subprocesses, and os.exit will terminate
-// the host process — with no way to prevent any of this.
+// the host process - with no way to prevent any of this.
 //
 // The fix adds a vm.Permissions struct to vm.Config (and wires it through Script and
 // Program). The zero value of Permissions (all Allow* fields false) denies all operations
@@ -373,7 +373,7 @@ func TestOSPermissionDenyFileWrite(t *testing.T) {
 }
 
 // TestOSPermissionUnrestrictedAllowsAll verifies that vm.UnrestrictedPermissions()
-// allows all os module operations — this is the explicit opt-in to the old allow-all
+// allows all os module operations - this is the explicit opt-in to the old allow-all
 // behaviour that was previously the (unsafe) default.
 func TestOSPermissionUnrestrictedAllowsAll(t *testing.T) {
 	const key = "RUMO_PERM_TEST_UNRESTRICTED"
@@ -399,7 +399,7 @@ func TestOSPermissionDenyExit(t *testing.T) {
 		vm.UnrestrictedPermissions().WithDenyExit(),
 	)
 	if err == nil {
-		t.Fatal("expected error when AllowExit=false, got nil — host process would have been terminated")
+		t.Fatal("expected error when AllowExit=false, got nil - host process would have been terminated")
 	}
 }
 
@@ -476,7 +476,7 @@ func TestExpandEnvBelowLimitSucceeds(t *testing.T) {
 	}
 }
 
-// VM defaults Args to os.Args — leaks host binary arguments into sandboxed scripts.
+// VM defaults Args to os.Args - leaks host binary arguments into sandboxed scripts.
 // When Program.SetArgs is not called, the script should see an empty argument list,
 // not the host process's os.Args. When SetArgs is called the script must see exactly
 // the provided list. RunREPL must also forward its custom In/Out writers to per-line

@@ -116,7 +116,7 @@ func (t *UserType) Equals(x Object) bool {
 	return ok && other == t
 }
 
-// IsFalsy — a type is never falsy.
+// IsFalsy - a type is never falsy.
 func (t *UserType) IsFalsy() bool { return false }
 
 // CanCall allows the VM to dispatch to this object via OpCall.
@@ -306,7 +306,7 @@ func (t *UserType) callValue(ctx context.Context, args []Object) (Object, error)
 
 // valueTypeConverter resolves a named underlying type to its built-in
 // conversion function. The returned callable has the same semantics as the
-// homonymous builtin — `int`, `float`, `string`, etc.
+// homonymous builtin - `int`, `float`, `string`, etc.
 func valueTypeConverter(name string) (CallableFunc, bool) {
 	switch name {
 	case "int":
@@ -370,7 +370,7 @@ func coerceToDeclared(label, typeName string, v Object) (Object, error) {
 
 // isOfType returns true if v's runtime type matches the named declared type.
 // Unknown type names (including user-defined types not yet resolvable) are
-// treated permissively — anything goes.
+// treated permissively - anything goes.
 func isOfType(typeName string, v Object) bool {
 	switch typeName {
 	case "":
@@ -439,7 +439,7 @@ func isOfType(typeName string, v Object) bool {
 			return true
 		}
 	}
-	// Otherwise be permissive — we don't enforce unknown type names at runtime.
+	// Otherwise be permissive - we don't enforce unknown type names at runtime.
 	return true
 }
 

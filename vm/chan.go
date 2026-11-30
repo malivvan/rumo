@@ -27,7 +27,7 @@ type Chan struct {
 }
 
 // ChanCore is the abstract backing for a Chan. LocalChanCore is the only
-// implementation; ctx is the caller's VM context — used to abort the call if
+// implementation; ctx is the caller's VM context - used to abort the call if
 // the VM is being torn down.
 type ChanCore interface {
 	Send(ctx context.Context, val Object) error
@@ -166,12 +166,12 @@ func (l *LocalChanCore) Close() error {
 //
 // Arguments:
 //
-//	args[0] — *Array of *Array case descriptors.  Each descriptor is a 3-tuple
+//	args[0] - *Array of *Array case descriptors.  Each descriptor is a 3-tuple
 //	          [op:Int, chan:*Chan, val:Object].  op == 0 means recv, op == 1
 //	          means send (val is the value to send; ignored for recv).
-//	args[1] — *Bool: true if the source select had a `default:` clause.
+//	args[1] - *Bool: true if the source select had a `default:` clause.
 //
-// Return value: *Array of length 3 — [chosenIdx:Int, recvValue:Object,
+// Return value: *Array of length 3 - [chosenIdx:Int, recvValue:Object,
 // recvOk:Bool].  chosenIdx is the position of the case that fired, or
 // len(cases) when the default clause was selected.  recvValue / recvOk are
 // only meaningful for receive cases; for sends and the default clause they

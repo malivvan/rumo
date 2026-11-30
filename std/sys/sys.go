@@ -1,6 +1,6 @@
 // Package sys exposes a cross-platform subset of operating-system /
 // system-call functionality to rumo scripts. The same surface compiles for
-// every target Go supports — including js/wasm — because it relies on the
+// every target Go supports - including js/wasm - because it relies on the
 // portable os and runtime packages plus a curated subset of the syscall
 // package's Errno and Signal constants whose values are stable across
 // linux, darwin, *bsd, windows and js/wasm.
@@ -112,7 +112,7 @@ var Module = module.NewBuiltin().
 
 	// ----- signals ----------------------------------------------------
 	// POSIX signal *numbers*, hard-coded so the same constants are
-	// available on every target — including js/wasm and windows where
+	// available on every target - including js/wasm and windows where
 	// only a tiny subset of syscall.SIGxxx is defined. Sending a signal
 	// that the host kernel does not understand is an error at runtime,
 	// not at compile time.

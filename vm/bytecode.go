@@ -648,7 +648,7 @@ func fixDecodedObject(
 			o.Value[i] = fv
 		}
 	case *Map:
-		// Frozen map with a module name — restore the live module proxy.
+		// Frozen map with a module name - restore the live module proxy.
 		if o.IsFrozen() && o.moduleName != "" {
 			if mod := modules.GetBuiltinModule(o.moduleName); mod != nil {
 				return mod.AsFrozenMap(o.moduleName), nil

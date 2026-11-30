@@ -113,7 +113,7 @@ func (s *fsStore) clear() {
 var sharedFS = newFSStore()
 
 // ---------------------------------------------------------------------------
-// routine registry — JS-level routines
+// routine registry - JS-level routines
 // ---------------------------------------------------------------------------
 
 // At the script level, `routine.start(fn)` keeps using Go goroutines through
@@ -313,7 +313,7 @@ func (r *routineRegistry) prune() int {
 var routines = &routineRegistry{}
 
 // ---------------------------------------------------------------------------
-// monitor bus — pushes lifecycle events to subscribed JS callbacks and ports
+// monitor bus - pushes lifecycle events to subscribed JS callbacks and ports
 // ---------------------------------------------------------------------------
 
 // monitorBus delivers `routine:spawned` / `routine:done` lifecycle messages
@@ -428,7 +428,7 @@ func newPromise(work func(resolve, reject func(any))) js.Value {
 		}()
 		return nil
 	})
-	// note: executor is intentionally not Released — the Promise constructor
+	// note: executor is intentionally not Released - the Promise constructor
 	// invokes it once and we let the GC handle cleanup along with the func.
 	p := jsPromise.New(executor)
 	executor.Release() // safe: New() has already called the executor synchronously
@@ -1504,7 +1504,7 @@ func jsValueStringArray(v js.Value) []string {
 //
 // Each `rumo.run` / `rumo.runCompiled` / `rumo.spawn` call from the page
 // creates its own dedicated `rumo-vm-<id>` SharedWorker and reports lifecycle
-// to the coordinator's monitor — so every running VM appears as a distinct
+// to the coordinator's monitor - so every running VM appears as a distinct
 // worker in the browser's DevTools and as a row in the live monitor table.
 func main() {
 	name := workerSelfName()
@@ -1516,7 +1516,7 @@ func main() {
 		installAPI(js.Global())
 		installSharedWorkerBridge()
 	}
-	// Keep the runtime alive — without this the Go program would exit and
+	// Keep the runtime alive - without this the Go program would exit and
 	// every registered js.Func would become invalid.
 	select {}
 }

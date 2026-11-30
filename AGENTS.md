@@ -43,7 +43,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 6. **No platform limitations.** Do not impose constraints like wazero's
    "usable speed on 64-bit only". The VM is pure Go and runs everywhere Go
    runs, including `js/wasm` and 32-bit platforms. The `js/wasm` build is
-   an ordinary Go wasm binary: it behaves like `GOMAXPROCS=1` — routines
+   an ordinary Go wasm binary: it behaves like `GOMAXPROCS=1` - routines
    are in-process goroutines; do **not** reintroduce webworker-based
    concurrency or worker-specific IPC into the VM core.
 
@@ -65,26 +65,26 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 
 ## Repository layout
 
-- `rumo.go`, `script.go`, `stdlib.go`, `variable.go`, `info.go` — public
+- `rumo.go`, `script.go`, `stdlib.go`, `variable.go`, `info.go` - public
   host API (`Script`, `Program`, `Modules`, REPL).
-- `vm/` — the interpreter: `parser/` (lexer/parser/AST), `compiler*.go`,
+- `vm/` - the interpreter: `parser/` (lexer/parser/AST), `compiler*.go`,
   `bytecode.go` (marshalling/dedup), `verify.go` (bytecode verifier),
   `vm.go` (run loop), `objects.go` / `types.go` (value types), `encoding.go`
   (object codecs), `builtins.go` (builtin table), `routine.go` + `chan.go`
   (concurrency), `module/` (Go-module helpers). Bytecode/object encoding uses
   `github.com/malivvan/binco`.
-- `std/` — standard library modules. `stdlib.go` at the repo root is
+- `std/` - standard library modules. `stdlib.go` at the repo root is
   **generated**: run `go run ./std` (or `make stdlib`) after adding a
   module under `std/<name>/`; `Func("name(params) (ret) description")`
   strings feed the generated `std/<name>/README.md`.
-- `cmd/` — CLI (`main.go`) and the js/wasm runtime (`main_js.go`, build
+- `cmd/` - CLI (`main.go`) and the js/wasm runtime (`main_js.go`, build
   tag `js && wasm`, plus `cmd/web/` glue: `index.html`, `rumo.js`,
   `worker.js`).
-- `README.md` — the user guide: language reference, types, operators,
+- `README.md` - the user guide: language reference, types, operators,
   builtins, standard library. The logo is embedded in it as a base64 data
   URI (light and dark variants), so no image files are kept in the tree.
-- `cmd/README.md` — CLI reference (bundled into the docs bundle as CLI.md).
-- `vm/testing/` — `.rumo` fixtures used by tests.
+- `cmd/README.md` - CLI reference (bundled into the docs bundle as CLI.md).
+- `vm/testing/` - `.rumo` fixtures used by tests.
 
 ## Build & test
 
@@ -119,7 +119,7 @@ touching anything used by `cmd/`. Concurrency work must pass
   any new privileged stdlib function needs a permission gate.
 - **Cycle-safe container operations**: `Equals`/`Copy`/`String` on
   `Array`/`Map`/`StructInstance` must use the visited-set helpers; never
-  key visited sets with `uintptr(unsafe.Pointer(...))` — use typed object
+  key visited sets with `uintptr(unsafe.Pointer(...))` - use typed object
   keys.
 - **Untrusted bytecode is verified before it runs**: `vm.VerifyBytecode`
   (`vm/verify.go`) checks instruction widths, operand/index ranges, jump
@@ -129,7 +129,7 @@ touching anything used by `cmd/`. Concurrency work must pass
 - **Channels are typed `*Chan`** wrapping a local Go channel; script
   syntax `c.send(v)` / `c.recv()` / `c.close()` is the compatibility
   surface.
-- **Docs are generated for std modules** — edit the `Func(...)` signature
+- **Docs are generated for std modules** - edit the `Func(...)` signature
   strings in the Go source, not `std/*/README.md` directly.
 - **The version is a Go constant** in `rumo.go`; bump it before tagging a
   release. There is no VERSION file and no `-X` version ldflag.

@@ -1,8 +1,8 @@
-// rumo.js — page-side wrapper. Each top-level VM runs in its own dedicated
+// rumo.js - page-side wrapper. Each top-level VM runs in its own dedicated
 // SharedWorker (named "rumo-vm-<id>") so that every active rumo VM appears
 // as a separate worker in DevTools and as a distinct row in the live monitor.
 // A separate "rumo-coordinator" SharedWorker holds the in-memory filesystem,
-// the routine registry, and the lifecycle bus — making them shared across
+// the routine registry, and the lifecycle bus - making them shared across
 // every page tab connected to the same origin.
 //
 // Architecture
@@ -30,7 +30,7 @@
     const COORD_NAME = "rumo-coordinator";
 
     // -----------------------------------------------------------------------
-    // PortClient — request/response over a SharedWorker MessagePort
+    // PortClient - request/response over a SharedWorker MessagePort
     // -----------------------------------------------------------------------
     class PortClient {
         constructor(port) {

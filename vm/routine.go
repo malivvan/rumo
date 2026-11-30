@@ -250,7 +250,7 @@ func (gvm *routineVM) getRet(ctx context.Context, args ...Object) (Object, error
 // A cross-function seen map is still threaded through the recursion when
 // needed: if a Free cell holds an inner CompiledFunction whose own Free
 // cells overlap with the outer function's cells, seen ensures they map to
-// the same new *ObjectPtr—preserving intra-routine variable identity while
+// the same new *ObjectPtr-preserving intra-routine variable identity while
 // isolating inter-routine access.
 func isolateClosureFree(fn *CompiledFunction) *CompiledFunction {
 	if len(fn.Free) == 0 {

@@ -726,7 +726,7 @@ func TestIssue9_GetDuringRun(t *testing.T) {
 	// Give the VM a moment to start running.
 	time.Sleep(50 * time.Millisecond)
 
-	// Attempt Get() — this must NOT block for the entire script duration.
+	// Attempt Get() - this must NOT block for the entire script duration.
 	getCh := make(chan *rumo.Variable, 1)
 	go func() {
 		getCh <- program.Get("x")
@@ -734,14 +734,14 @@ func TestIssue9_GetDuringRun(t *testing.T) {
 
 	select {
 	case v := <-getCh:
-		// Get() returned — the lock is not held during execution.
+		// Get() returned - the lock is not held during execution.
 		_ = v // value may be the pre-run snapshot; that's acceptable.
 	case <-time.After(1 * time.Second):
 		cancel() // unblock the script
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Logf("Issue #9: run error after cancel: %v", err)
 		}
-		t.Fatal("Issue #9: Get() blocked for >5s — write lock held during execution")
+		t.Fatal("Issue #9: Get() blocked for >5s - write lock held during execution")
 	}
 
 	cancel()
@@ -769,7 +769,7 @@ func TestIssue9_SetDuringRun(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond)
 
-	// Attempt Set() — must NOT block for the full execution.
+	// Attempt Set() - must NOT block for the full execution.
 	setCh := make(chan error, 1)
 	go func() {
 		setCh <- program.Set("x", 42)
@@ -785,7 +785,7 @@ func TestIssue9_SetDuringRun(t *testing.T) {
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Logf("Issue #9: run error after cancel: %v", err)
 		}
-		t.Fatal("Issue #9: Set() blocked for >5s — write lock held during execution")
+		t.Fatal("Issue #9: Set() blocked for >5s - write lock held during execution")
 	}
 
 	cancel()
@@ -817,7 +817,7 @@ func TestIssue10_CloneDeepCopiesGlobals(t *testing.T) {
 
 	clone := program.Clone()
 
-	// Run the clone — it modifies m["key"].
+	// Run the clone - it modifies m["key"].
 	if err := clone.Run(); err != nil {
 		t.Fatal(err)
 	}
@@ -838,7 +838,7 @@ func TestIssue10_CloneDeepCopiesGlobals(t *testing.T) {
 		t.Fatalf("Issue #10: expected *vm.String, got %T", val)
 	}
 	if s.Value != "original" {
-		t.Fatalf("Issue #10: Clone() shares mutable globals — original map was mutated to %q", s.Value)
+		t.Fatalf("Issue #10: Clone() shares mutable globals - original map was mutated to %q", s.Value)
 	}
 }
 
@@ -877,7 +877,7 @@ func TestEqualsLocksBothPrograms(t *testing.T) {
 		var wg sync.WaitGroup
 		wg.Add(2)
 
-		// Goroutine 1: repeatedly read b via Equals — must hold b's lock.
+		// Goroutine 1: repeatedly read b via Equals - must hold b's lock.
 		go func() {
 			defer wg.Done()
 			for i := 0; i < iterations; i++ {
@@ -885,7 +885,7 @@ func TestEqualsLocksBothPrograms(t *testing.T) {
 			}
 		}()
 
-		// Goroutine 2: repeatedly write b via Set — holds b's write lock.
+		// Goroutine 2: repeatedly write b via Set - holds b's write lock.
 		// Without Equals locking b, the race detector flags this.
 		go func() {
 			defer wg.Done()
@@ -944,8 +944,8 @@ func TestEqualsLocksBothPrograms(t *testing.T) {
 // Program.Marshal() holds p.lock.RLock() while reading p.bytecode.Constants
 // and p.bytecode.MainFunction.Instructions. Program.Bytecode() returns a live
 // *vm.Bytecode pointer (also under RLock). External code that receives this
-// pointer can call RemoveDuplicates() — which mutates Constants and
-// Instructions — concurrently with Marshal(), causing a data race. The fix adds
+// pointer can call RemoveDuplicates() - which mutates Constants and
+// Instructions - concurrently with Marshal(), causing a data race. The fix adds
 // a sync.RWMutex to Bytecode: RemoveDuplicates() acquires the write lock and
 // Bytecode.Marshal() acquires the read lock, preventing concurrent
 // read/write access.
@@ -976,7 +976,7 @@ func TestBytecodeRemoveDuplicatesMarshalRace(t *testing.T) {
 // NewScript exposes file I/O, environment mutation, process execution, and
 // working-directory changes to untrusted scripts without any restrictions. An
 // embedder that does nothing more than rumo.NewScript(src).Run() gives the
-// script full access to privileged os-module operations — the zero-value
+// script full access to privileged os-module operations - the zero-value
 // Permissions struct (all Deny* fields false) permits everything. The fix makes
 // the zero-value Permissions struct deny-by-default, and adds
 // vm.UnrestrictedPermissions() as an explicit opt-in for embedders that need
@@ -992,7 +992,7 @@ func TestDefaultPermissionsDenyAll(t *testing.T) {
 
 	s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(`os := import("os"); os.setenv("` + envKey + `", "mutated")`)}), "main.rumo")
 	s.SetImports(rumo.GetModuleMap("os"))
-	// No SetPermissions call — should default to deny-all.
+	// No SetPermissions call - should default to deny-all.
 	_, err := s.Run()
 	if err == nil {
 		t.Fatal("NewScript default permissions should deny os.setenv, but got nil error")
@@ -1045,7 +1045,7 @@ func TestUnrestrictedPermissionsAllowsAll(t *testing.T) {
 // unlimited object allocations. Combined with MaxStringLen and MaxBytesLen set
 // to math.MaxInt32, an embedder that does nothing more than
 // rumo.NewScript(src).Run() exposes the host process to denial-of-service
-// attacks — a loop that allocates objects or builds large strings can exhaust
+// attacks - a loop that allocates objects or builds large strings can exhaust
 // available memory with no guard. The fix ships safe defaults (10 M allocs,
 // 16 MiB strings/bytes) and adds vm.UnlimitedConfig() for embedders that
 // knowingly need the old unbounded behaviour.
@@ -1059,7 +1059,7 @@ func TestDefaultAllocsNotUnbounded(t *testing.T) {
 	s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(src)}), "main.rumo")
 	_, err := s.Run()
 	if err == nil {
-		t.Fatal("expected allocation-limit error — default MaxAllocs must be bounded, not unlimited")
+		t.Fatal("expected allocation-limit error - default MaxAllocs must be bounded, not unlimited")
 	}
 }
 
@@ -1071,7 +1071,7 @@ func TestDefaultStringLenBounded(t *testing.T) {
 	// loop; instead, write a large temp file and read it back.
 	dir := t.TempDir()
 	bigFile := filepath.Join(dir, "big.bin")
-	// 20 MiB of zeros — exceeds the 16 MiB default MaxStringLen.
+	// 20 MiB of zeros - exceeds the 16 MiB default MaxStringLen.
 	if err := os.WriteFile(bigFile, make([]byte, 20*1024*1024), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1081,7 +1081,7 @@ func TestDefaultStringLenBounded(t *testing.T) {
 	s.SetPermissions(vm.UnrestrictedPermissions()) // allow file reads; test is about size limit only
 	_, err := s.Run()
 	if err == nil {
-		t.Fatal("expected string-length-limit error — default MaxStringLen must be bounded, not unlimited")
+		t.Fatal("expected string-length-limit error - default MaxStringLen must be bounded, not unlimited")
 	}
 }
 

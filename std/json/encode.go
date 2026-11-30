@@ -128,7 +128,7 @@ var safeSet = [utf8.RuneSelf]bool{
 var hex = "0123456789abcdef"
 
 // encoder tracks encode state for a single Encode call. The visited set
-// detects cyclic *Array/*Map/*StructInstance graphs — keyed on the typed
+// detects cyclic *Array/*Map/*StructInstance graphs - keyed on the typed
 // pointer, which is comparable and needs no unsafe tricks.
 type encoder struct {
 	visited map[vm.Object]struct{}

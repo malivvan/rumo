@@ -18,7 +18,7 @@ import (
 
 // Permissions controls which privileged operations in the os standard-library
 // module are available to scripts. The zero value (all fields false) denies
-// every operation — this is the safe, deny-by-default posture. Set individual
+// every operation - this is the safe, deny-by-default posture. Set individual
 // Allow* fields to true to grant the corresponding capability. Use
 // UnrestrictedPermissions() to enable all capabilities at once (opt-in to the
 // old allow-all behaviour).
@@ -152,9 +152,9 @@ type Config struct {
 // ConfigFromContext inside builtin functions to honour per-VM overrides.
 //
 // Safe defaults:
-//   - MaxAllocs: 10 000 000 objects — prevents runaway allocation loops.
-//   - MaxStringLen: 16 MiB — prevents huge string construction.
-//   - MaxBytesLen: 16 MiB — prevents huge bytes construction.
+//   - MaxAllocs: 10 000 000 objects - prevents runaway allocation loops.
+//   - MaxStringLen: 16 MiB - prevents huge string construction.
+//   - MaxBytesLen: 16 MiB - prevents huge bytes construction.
 //
 // Use vm.UnlimitedConfig() or Script.SetMaxAllocs(-1) / Script.SetMaxStringLen
 // when the script is trusted and needs to handle larger data.
@@ -1005,7 +1005,7 @@ func (v *VM) RunCompiled(fn *CompiledFunction, args ...Object) (val Object, err 
 		err = v.postRun()
 		// Only extract the return value from the stack when there was no
 		// error.  A stack-overflow (or any other run-time error) can leave
-		// v.sp pointing beyond len(v.stack) — accessing v.stack[v.sp-1] in
+		// v.sp pointing beyond len(v.stack) - accessing v.stack[v.sp-1] in
 		// that state panics with an index-out-of-range error, masking the
 		// real ErrStackOverflow.
 		if fn != nil && atomic.LoadInt64(&v.aborting) == 0 && v.err == nil {
@@ -2218,7 +2218,7 @@ func (v *VM) handleReturn(retVal *Object) bool {
 		v.sp = v.frames[v.framesIndex].basePointer
 
 		// In abort-unwind mode, also run defers on frames that weren't
-		// yet in defer mode — they had their body interrupted by abort.
+		// yet in defer mode - they had their body interrupted by abort.
 		if unwinding && !v.curFrame.inDefer && len(v.curFrame.defers) > 0 {
 			v.curFrame.deferRetVal = *retVal
 			v.curFrame.inDefer = true

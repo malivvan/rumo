@@ -5,7 +5,7 @@ import (
 )
 
 // StructField is a single struct field declaration. All listed Names share
-// the same Type — `x, y int` parses into one StructField with two names.
+// the same Type - `x, y int` parses into one StructField with two names.
 type StructField struct {
 	Names []*Ident
 	Type  Expr // never nil

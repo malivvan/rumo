@@ -51,11 +51,11 @@ func TestRunShortInputDoesNotPanic(t *testing.T) {
 	}
 }
 
-// Issue #12: No signal handling — Ctrl-C kills without cleanup.
+// Issue #12: No signal handling - Ctrl-C kills without cleanup.
 //
 // The CLI's execute() function passes context.Background() with no
 // SIGINT/SIGTERM handler. When a signal arrives, the Go runtime's default
-// handler terminates the process immediately — bypassing all deferred
+// handler terminates the process immediately - bypassing all deferred
 // cleanup. The fix is to use signal.NotifyContext so that signals cancel
 // the context, allowing the VM to abort gracefully and run deferred cleanup.
 func TestSignalCausesGracefulShutdown(t *testing.T) {
@@ -98,7 +98,7 @@ func TestSignalCausesGracefulShutdown(t *testing.T) {
 		t.Fatalf("start subprocess: %v", err)
 	}
 
-	// Wait for the "started" line from inside the VM — this guarantees the
+	// Wait for the "started" line from inside the VM - this guarantees the
 	// signal handler is registered AND the VM loop is actively running.
 	ready := make(chan struct{})
 	go func() {
@@ -126,10 +126,10 @@ func TestSignalCausesGracefulShutdown(t *testing.T) {
 	select {
 	case <-time.After(5 * time.Second):
 		_ = cmd.Process.Kill()
-		t.Fatal("process did not exit within 5s after SIGINT — no signal handling")
+		t.Fatal("process did not exit within 5s after SIGINT - no signal handling")
 	case err := <-done:
 		if err == nil {
-			// Process exited with code 0 — graceful.
+			// Process exited with code 0 - graceful.
 			return
 		}
 		var exitErr *exec.ExitError
@@ -142,7 +142,7 @@ func TestSignalCausesGracefulShutdown(t *testing.T) {
 			t.Fatalf("process was killed by signal (no graceful shutdown): %v", err)
 		}
 		// Process exited with a non-zero code (e.g. 1 for context
-		// cancellation) — that's a graceful exit, test passes.
+		// cancellation) - that's a graceful exit, test passes.
 	}
 }
 
@@ -178,7 +178,7 @@ func TestRunRespectsContextCancellation(t *testing.T) {
 }
 
 // TestSIGTERMCausesGracefulShutdown is the SIGTERM counterpart of
-// TestSignalCausesGracefulShutdown — both signals must be handled.
+// TestSignalCausesGracefulShutdown - both signals must be handled.
 func TestSIGTERMCausesGracefulShutdown(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("signal delivery to a subprocess is not supported on windows")
@@ -195,7 +195,7 @@ func TestSIGTERMCausesGracefulShutdown(t *testing.T) {
 	tempDir := t.TempDir()
 	inputFile := filepath.Join(tempDir, "loop.rumo")
 	// The script prints "started" from inside the VM before entering the
-	// infinite loop — see TestSignalCausesGracefulShutdown for rationale.
+	// infinite loop - see TestSignalCausesGracefulShutdown for rationale.
 	src := `fmt := import("fmt"); fmt.println("started"); for { }`
 	if err := os.WriteFile(inputFile, []byte(src), 0o644); err != nil {
 		t.Fatalf("write script: %v", err)
@@ -215,7 +215,7 @@ func TestSIGTERMCausesGracefulShutdown(t *testing.T) {
 		t.Fatalf("start subprocess: %v", err)
 	}
 
-	// Wait for the "started" line from inside the VM — this guarantees the
+	// Wait for the "started" line from inside the VM - this guarantees the
 	// signal handler is registered AND the VM loop is actively running.
 	ready := make(chan struct{})
 	go func() {
@@ -242,7 +242,7 @@ func TestSIGTERMCausesGracefulShutdown(t *testing.T) {
 	select {
 	case <-time.After(5 * time.Second):
 		_ = cmd.Process.Kill()
-		t.Fatal("process did not exit within 5s after SIGTERM — no signal handling")
+		t.Fatal("process did not exit within 5s after SIGTERM - no signal handling")
 	case err := <-done:
 		if err == nil {
 			return

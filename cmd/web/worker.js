@@ -20,7 +20,7 @@ function instantiateWasm() {
 
 const wasmReady = instantiateWasm()
     .then((res) => {
-        // go.run never resolves under normal use — main() calls select{}.
+        // go.run never resolves under normal use - main() calls select{}.
         // We deliberately don't await it; the Go side will wire onconnect
         // synchronously during startup.
         go.run(res.instance);

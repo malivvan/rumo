@@ -6,7 +6,7 @@ import (
 	"github.com/malivvan/rumo/vm"
 )
 
-// Issue #13: JSON decoder panics on malformed internal state — no recovery.
+// Issue #13: JSON decoder panics on malformed internal state - no recovery.
 //
 // Seven panic(phasePanicMsg) calls in decode.go (across value(), array(),
 // object(), and literal()) with zero recover() anywhere. A scanner state
@@ -17,7 +17,7 @@ import (
 // TestDecodePanicRecovery verifies that the Decode() function recovers
 // internal panics and returns them as errors instead of crashing the
 // process. We simulate a scanner state-machine bug by constructing a
-// decodeState with a corrupted opcode — the exact scenario that the seven
+// decodeState with a corrupted opcode - the exact scenario that the seven
 // panic(phasePanicMsg) calls are meant to guard against.
 //
 // Before the fix: panics propagate out of Decode() and crash the process.
@@ -85,7 +85,7 @@ func decodeRaw(data []byte) (ret vm.Object, err error) {
 }
 
 // TestDecodePublicAPINeverPanics verifies that the public Decode() function
-// never panics on any input — it must always return an error instead.
+// never panics on any input - it must always return an error instead.
 // This is the primary regression test for Issue #13.
 func TestDecodePublicAPINeverPanics(t *testing.T) {
 	inputs := []string{

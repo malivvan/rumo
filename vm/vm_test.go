@@ -4189,7 +4189,7 @@ func TestSelectDefault(t *testing.T) {
 }
 
 func TestSelectMultiCase(t *testing.T) {
-	// Two recv cases — only one is ready, so it must fire.
+	// Two recv cases - only one is ready, so it must fire.
 	expectRun(t, `
 	a := chan(1)
 	b := chan(1)
@@ -4203,7 +4203,7 @@ func TestSelectMultiCase(t *testing.T) {
 	}
 	`, nil, 102)
 
-	// Mixed send/recv — only the send is ready.
+	// Mixed send/recv - only the send is ready.
 	expectRun(t, `
 	a := chan(0)
 	b := chan(1)

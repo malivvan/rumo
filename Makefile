@@ -83,7 +83,7 @@ wasm: ## Build the js/wasm runtime + web bundle into build/web/
 	@install -m 0644 cmd/web/index.html build/web/index.html
 	@install -m 0644 cmd/web/rumo.js build/web/rumo.js
 	@install -m 0644 cmd/web/worker.js build/web/worker.js
-	@echo "build/web/ ready ($$(du -h build/web/rumo.wasm | cut -f1) wasm) — run 'make serve' to launch a local server"
+	@echo "build/web/ ready ($$(du -h build/web/rumo.wasm | cut -f1) wasm) - run 'make serve' to launch a local server"
 
 JS_SERVE_PORT ?= 8080
 

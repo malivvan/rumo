@@ -21,7 +21,7 @@ type compilationScope struct {
 	hasDefer     bool // true if this scope emitted at least one OpDefer
 	// fnName is the name the enclosing function literal was assigned to
 	// ("" for anonymous literals). selfCall is set when the body calls a
-	// function by that name — used to narrow the defer/TCO warning to
+	// function by that name - used to narrow the defer/TCO warning to
 	// plausible self-recursion.
 	fnName       string
 	selfCall     bool

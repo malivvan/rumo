@@ -747,12 +747,12 @@ func boolValue(b bool) vm.Object {
 // When an integer division (/) or modulo (%) operation is performed with a
 // zero right-hand operand, the Go runtime would normally panic with
 // "runtime error: integer divide by zero". That panic is caught by the VM's
-// top-level recover(), which converts it into an ErrPanic — a confusing
+// top-level recover(), which converts it into an ErrPanic - a confusing
 // multi-line message containing a full goroutine stack trace rather than a
 // clean, actionable error.
 //
 // The fix checks for zero divisor in Int.BinaryOp (for both token.Quo and
-// token.Rem) and returns vm.ErrDivisionByZero — a sentinel error that callers
+// token.Rem) and returns vm.ErrDivisionByZero - a sentinel error that callers
 // can match with errors.Is and that produces a clear "division by zero"
 // message without any stack trace noise.
 

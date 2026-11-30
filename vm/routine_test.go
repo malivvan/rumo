@@ -16,7 +16,7 @@ import (
 //
 // ShallowClone() used to copy just the pointer to the same []Object globals
 // slice. Parent and child VMs then read/write globals (OpSetGlobal/OpGetGlobal)
-// without synchronisation—a textbook data race.
+// without synchronisation-a textbook data race.
 //
 // The fix copies the globals slice in ShallowClone so each child VM gets its
 // own independent snapshot. Writes to globals in a child routine do not
@@ -246,7 +246,7 @@ out = r.result()
 //
 // context.WithValue(v.ctx, ContextKey("vm"), v) stored the **parent** VM
 // pointer instead of the clone. This caused builtins in the child VM
-// (e.g. stop(), go) to operate on the wrong VM — breaking stop
+// (e.g. stop(), go) to operate on the wrong VM - breaking stop
 // propagation and child tracking. For example, calling stop() from a
 // child routine would stop the parent instead of the child, and
 // go inside a child would register grandchildren on the parent
@@ -258,7 +258,7 @@ out = r.result()
 // TestIssue3_CancelFromChildCancelsChild verifies that calling stop()
 // from within a child routine cancels that child, not the parent.
 // Before the fix, the child's context stored the parent VM, so
-// stop() would stop the parent — leaving the parent's output
+// stop() would stop the parent - leaving the parent's output
 // unset or causing it to terminate prematurely.
 func TestIssue3_CancelFromChildCancelsChild(t *testing.T) {
 	// The child calls stop() which should only stop itself.
@@ -304,7 +304,7 @@ ch := chan()
 r := go func() {
 	gc := go func() {
 		for {
-			// infinite loop — only stop can stop this
+			// infinite loop - only stop can stop this
 			x := 1 + 1
 		}
 	}()
@@ -357,7 +357,7 @@ out = r.result()
 // gvm.Abort(), but the goroutine's deferred cleanup sets gvm.VM = nil
 // without any synchronisation. If stop() is called while the goroutine
 // is completing, the nil check passes but gvm.VM is nilled before
-// Abort() executes — causing a nil-pointer dereference crash.
+// Abort() executes - causing a nil-pointer dereference crash.
 
 // TestIssue4_CancelRacesWithCompletion triggers the data race between
 // routineVM.stop() reading gvm.VM and the goroutine's deferred cleanup
@@ -405,7 +405,7 @@ out = "ok"
 // panic or race.
 func TestIssue4_ConcurrentCancelCalls(t *testing.T) {
 	// This script launches a long-running routine and then
-	// immediately cancels it — the parent calls stop() which
+	// immediately cancels it - the parent calls stop() which
 	// races with the routine's own natural completion.
 	for i := 0; i < 50; i++ {
 		expectRun(t, `
@@ -458,12 +458,12 @@ out = "ok"
 	wg.Wait()
 }
 
-// Issue #5: wait() channel is one-shot — concurrent callers deadlock
+// Issue #5: wait() channel is one-shot - concurrent callers deadlock
 //
 // waitChan has capacity 1. The goroutine sends exactly one ret value when
 // the routine completes. If two concurrent callers (e.g. two routines both
 // calling wait() or result() on the same handle) both see done == 0 and
-// enter the select, only one receives the value — the other blocks forever.
+// enter the select, only one receives the value - the other blocks forever.
 //
 // The fix replaces the single-value waitChan with a close()-based broadcast
 // channel (chan struct{}). Closing a channel unblocks ALL receivers. The
@@ -472,7 +472,7 @@ out = "ok"
 
 // TestIssue5_ConcurrentWaitDeadlock verifies that two concurrent routines
 // calling wait() on the same routine handle do NOT deadlock.
-// Before the fix, waitChan was a single-value buffered channel — only one
+// Before the fix, waitChan was a single-value buffered channel - only one
 // of the two waiters would receive, and the other would block forever.
 func TestIssue5_ConcurrentWaitDeadlock(t *testing.T) {
 	done := make(chan struct{})
@@ -498,7 +498,7 @@ out = [w1.result(), w2.result()]
 	select {
 	case <-done:
 	case <-time.After(15 * time.Second):
-		t.Fatal("TestIssue5_ConcurrentWaitDeadlock: timed out — likely deadlock")
+		t.Fatal("TestIssue5_ConcurrentWaitDeadlock: timed out - likely deadlock")
 	}
 }
 
@@ -535,7 +535,7 @@ out = [r1.result(), r2.result()]
 	select {
 	case <-done:
 	case <-time.After(15 * time.Second):
-		t.Fatal("TestIssue5_ConcurrentResultDeadlock: timed out — likely deadlock")
+		t.Fatal("TestIssue5_ConcurrentResultDeadlock: timed out - likely deadlock")
 	}
 }
 
@@ -601,7 +601,7 @@ out = [w1.result(), w2.result(), w3.result()]
 	select {
 	case <-done:
 	case <-time.After(60 * time.Second):
-		t.Fatal("TestIssue5_ConcurrentWaitStress: timed out — likely deadlock")
+		t.Fatal("TestIssue5_ConcurrentWaitStress: timed out - likely deadlock")
 	}
 }
 
@@ -609,8 +609,8 @@ out = [w1.result(), w2.result(), w3.result()]
 //
 // Double-close or send-on-closed-channel `panic`s the goroutine. The
 // objchan.close() method calls Go's close() on the underlying channel
-// without any guard — a second close panics. Similarly, objchan.send()
-// sends on the channel without checking if it's been closed — panicing
+// without any guard - a second close panics. Similarly, objchan.send()
+// sends on the channel without checking if it's been closed - panicing
 // the goroutine. In both cases the panic is either unrecoverable or
 // produces a confusing "Runtime Panic" message instead of a clean
 // runtime error. Additionally, the builtinStart defer's `callers == nil`
@@ -734,7 +734,7 @@ ch.send(1)
 
 // TestIssue6_ConcurrentCloseStress runs many iterations of concurrent
 // close to ensure no panics under stress. One of the two routines will
-// always get the "already closed" error — the test verifies this is a
+// always get the "already closed" error - the test verifies this is a
 // clean error, not an unrecoverable panic.
 func TestIssue6_ConcurrentCloseStress(t *testing.T) {
 	for i := 0; i < 50; i++ {
@@ -752,12 +752,12 @@ r2.wait()
 	}
 }
 
-// Issue #7: Non-compiled callables use parent context — not cancellable
+// Issue #7: Non-compiled callables use parent context - not cancellable
 //
 // Non-compiled callables (e.g. BuiltinFunction) passed to go receive
 // the parent VM's context and have no independent stop(). The routineVM
-// stores gvm.VM = nil for non-compiled callables, so gvm.stop() — which
-// checks gvm.VM != nil — is a complete no-op. There is no way to
+// stores gvm.VM = nil for non-compiled callables, so gvm.stop() - which
+// checks gvm.VM != nil - is a complete no-op. There is no way to
 // independently stop a non-compiled callable routine; it only stops when
 // the parent's context is cancelled.
 //
@@ -800,7 +800,7 @@ out = v
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("TestIssue7_NonCompiledCallableCancel: timed out — stop was a no-op for non-compiled callable")
+		t.Fatal("TestIssue7_NonCompiledCallableCancel: timed out - stop was a no-op for non-compiled callable")
 	}
 }
 
@@ -1031,7 +1031,7 @@ func TestBytesIterateIsSnapshot(t *testing.T) {
 	b := &vm.Bytes{Value: []byte{10, 20, 30}}
 	iter := b.Iterate()
 
-	// Mutate the underlying slice after creating the iterator —
+	// Mutate the underlying slice after creating the iterator -
 	// simulating a host write or a concurrent BinaryOp result
 	// that reuses the same backing array.
 	b.Value[0] = 99

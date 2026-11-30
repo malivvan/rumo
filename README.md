@@ -124,9 +124,9 @@ it at run time.
 | `array(x)` | `array` | `[]Object` | |
 | `map(x)` | `map` | `map[string]Object` | Keys are always strings. |
 | `error(x)` | `error` | wrapped value | Payload available as `err.value`. |
-| — | `chan` | channel object | Created with `chan([size])`. |
-| — | `compiled-function` | script function | Functions and closures. |
-| — | `builtin-function:<name>` | Go function | Builtins exposed to scripts. |
+| - | `chan` | channel object | Created with `chan([size])`. |
+| - | `compiled-function` | script function | Functions and closures. |
+| - | `builtin-function:<name>` | Go function | Builtins exposed to scripts. |
 | `undefined` | `undefined` | singleton | Also returned by functions with no result. |
 
 Conversions never fail hard: an impossible conversion yields `undefined`, or the
@@ -349,27 +349,27 @@ a multi-file match for a single-file placeholder are compile-time errors.
 
 rumo deliberately borrows Go's syntax without copying its semantics. It adds
 structs, routines (`go`), channels and `select`, `switch`, `goto`, `defer`,
-tuple assignment and variadics — to the extent described above — but has no
+tuple assignment and variadics - to the extent described above - but has no
 declaration syntax, imaginary values, Go pointers, `panic`, or type assertions.
 
 ## Standard library
 
 Each module ships with its own reference next to the code:
 
-- [`os`](std/os/README.md) — files, processes, environment
-- [`text`](std/text/README.md) — regular expressions and string helpers
-- [`math`](std/math/README.md) — constants and mathematical functions
-- [`time`](std/time/README.md) — clocks, durations and formatting
-- [`rand`](std/rand/README.md) — fast pseudo-random numbers
-- [`crand`](std/crand/README.md) — cryptographically secure randomness
-- [`fmt`](std/fmt/README.md) — printing and formatting
-- [`json`](std/json/README.md) — JSON encoding and decoding
-- [`enum`](std/enum/README.md) — iterable helpers (`each`, `map`, `filter`, ...)
-- [`hex`](std/hex/README.md), [`base64`](std/base64/README.md) — encodings
-- [`sort`](std/sort/README.md) — sorting and binary search
-- [`hash`](std/hash/README.md) — digests and HMAC
-- [`url`](std/url/README.md), [`path`](std/path/README.md) — escaping and paths
-- [`sys`](std/sys/README.md) — OS and runtime information
+- [`os`](std/os/README.md) - files, processes, environment
+- [`text`](std/text/README.md) - regular expressions and string helpers
+- [`math`](std/math/README.md) - constants and mathematical functions
+- [`time`](std/time/README.md) - clocks, durations and formatting
+- [`rand`](std/rand/README.md) - fast pseudo-random numbers
+- [`crand`](std/crand/README.md) - cryptographically secure randomness
+- [`fmt`](std/fmt/README.md) - printing and formatting
+- [`json`](std/json/README.md) - JSON encoding and decoding
+- [`enum`](std/enum/README.md) - iterable helpers (`each`, `map`, `filter`, ...)
+- [`hex`](std/hex/README.md), [`base64`](std/base64/README.md) - encodings
+- [`sort`](std/sort/README.md) - sorting and binary search
+- [`hash`](std/hash/README.md) - digests and HMAC
+- [`url`](std/url/README.md), [`path`](std/path/README.md) - escaping and paths
+- [`sys`](std/sys/README.md) - OS and runtime information
 
 Only the modules a host imports are linked in; pass a module map to
 `Script.SetImports` or `rumo.GetModuleMap(...)`.
@@ -393,8 +393,8 @@ Scripts are untrusted until the host says otherwise:
 ## Documentation
 
 - [CLI reference](cmd/README.md)
-- [Standard library](#standard-library) — one `README.md` per module under `std/`
-- [Developer guide](AGENTS.md) — host embedding API, custom object types, sandbox
+- [Standard library](#standard-library) - one `README.md` per module under `std/`
+- [Developer guide](AGENTS.md) - host embedding API, custom object types, sandbox
   matrix, internal layout and conventions
 
 ## Building

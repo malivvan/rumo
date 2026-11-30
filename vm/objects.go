@@ -480,7 +480,7 @@ func (o *BuiltinFunction) Copy() Object {
 // Equals compares builtin functions by name. This is deliberate: builtins
 // are marshalled by name (a deserialised builtin is re-bound to the
 // same-named entry in the builtin table), so equality must survive a
-// bytecode round-trip. Consequence: the builtin name space is global —
+// bytecode round-trip. Consequence: the builtin name space is global -
 // a host-injected BuiltinFunction{Name: "len"} compares equal to the
 // stdlib len. Hosts must therefore use unique names for their own
 // callables and never reuse the name of an existing builtin.
@@ -514,7 +514,7 @@ func (m *BuiltinModule) Import(moduleName string) (interface{}, error) {
 
 // AsFrozenMap converts builtin module into a Frozen *Map carrying the
 // given module name. The name "AsFrozenMap" is preserved for API
-// compatibility — the returned map is now an ordinary *Map with its Frozen
+// compatibility - the returned map is now an ordinary *Map with its Frozen
 // flag set.
 func (m *BuiltinModule) AsFrozenMap(moduleName string) *Map {
 	attrs := make(map[string]Object, len(m.Attrs))
@@ -1527,8 +1527,8 @@ func (o *ObjectPtr) TypeName() string {
 }
 
 // Copy returns a new ObjectPtr cell whose contents are a deep copy of the
-// original. Returning o (the same pointer) would cause two callers — e.g.
-// two VMs importing the same BuiltinModule — to share a single mutable cell,
+// original. Returning o (the same pointer) would cause two callers - e.g.
+// two VMs importing the same BuiltinModule - to share a single mutable cell,
 // making a write through one caller visible in the other.
 func (o *ObjectPtr) Copy() Object {
 	if o.Value == nil {

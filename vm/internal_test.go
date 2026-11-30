@@ -13,7 +13,7 @@ import (
 	"github.com/malivvan/rumo/vm/parser"
 )
 
-// addChild with nil VM — non-compiled routines unkillable
+// addChild with nil VM - non-compiled routines unkillable
 //
 // Non-compiled routines (e.g. BuiltinFunction passed to start()) call
 // addChild(nil), which increments the WaitGroup but stores nothing in
@@ -91,11 +91,11 @@ func TestAbortDoesNotCancelNonCompiledRoutine(t *testing.T) {
 
 	select {
 	case <-routineDone:
-		// The routine was cancelled — Abort() handled it correctly.
+		// The routine was cancelled - Abort() handled it correctly.
 	case <-time.After(3 * time.Second):
 		routineCancel() // unblock the goroutine for cleanup
 		<-routineDone
-		t.Fatal("Issue #8: Abort() did not stop non-compiled routine — " +
+		t.Fatal("Issue #8: Abort() did not stop non-compiled routine - " +
 			"it is unkillable because its stop function is not tracked in vmChildCtl")
 	}
 
@@ -170,7 +170,7 @@ func TestDelChildCleansUpCancelFn(t *testing.T) {
 	v.delChild(nil, tok)
 
 	// Abort after delChild must not panic even though routineCancel was
-	// already called — stop functions are idempotent.
+	// already called - stop functions are idempotent.
 	v.Abort()
 }
 
@@ -255,7 +255,7 @@ func TestAddChildAfterAbortReturnsError(t *testing.T) {
 // check and both proceed toward the lock. The first goroutine acquires the
 // lock, stores aborting=1, calls stop(), iterates children, then unlocks.
 // The second goroutine has already passed the check with aborting==0, so it
-// acquires the lock next and repeats the entire body — calling stop() and
+// acquires the lock next and repeats the entire body - calling stop() and
 // every child Abort() a second time.
 //
 // The fix replaces the load+check+store sequence with an atomic.CompareAndSwap,
@@ -266,8 +266,8 @@ func TestAddChildAfterAbortReturnsError(t *testing.T) {
 //
 // We hold childCtl.Lock() before launching two Abort() goroutines. Both
 // goroutines execute the atomic check (aborting==0, passes) and then block
-// on Lock(). After a brief sleep — during which both goroutines are provably
-// blocked on Lock() — we release the lock. Both goroutines now run the abort
+// on Lock(). After a brief sleep - during which both goroutines are provably
+// blocked on Lock() - we release the lock. Both goroutines now run the abort
 // body in sequence: with the bug, the tracked cancelFn is called twice
 // (callCount==2); with the CAS fix, only the first goroutine succeeds and the
 // cancelFn is called exactly once (callCount==1).
@@ -284,7 +284,7 @@ func TestAbortConcurrentTOCTOU(t *testing.T) {
 
 	// Hold the mutex BEFORE launching the goroutines.
 	// Both goroutines will execute the atomic.Load check (seeing aborting==0),
-	// pass the check, and then block at v.childCtl.Lock() — because we hold it.
+	// pass the check, and then block at v.childCtl.Lock() - because we hold it.
 	v.childCtl.Lock()
 
 	var wg sync.WaitGroup
@@ -304,13 +304,13 @@ func TestAbortConcurrentTOCTOU(t *testing.T) {
 	// Without the fix: goroutine 1 runs the body (callCount=1), unlocks;
 	// goroutine 2 runs the body again (callCount=2), unlocks.
 	// With the fix (CAS): goroutine 1 sets aborting=1 and calls cancelFn;
-	// goroutine 2's CAS fails, it returns immediately — callCount stays 1.
+	// goroutine 2's CAS fails, it returns immediately - callCount stays 1.
 	v.childCtl.Unlock()
 	wg.Wait()
 
 	got := atomic.LoadInt64(&callCount)
 	if got != 1 {
-		t.Fatalf("TOCTOU bug: Abort() called cancelFn %d times, expected exactly 1 — "+
+		t.Fatalf("TOCTOU bug: Abort() called cancelFn %d times, expected exactly 1 - "+
 			"both goroutines passed the atomic.Load check before the lock was released, "+
 			"then both ran the abort body sequentially", got)
 	}
@@ -538,7 +538,7 @@ func TestStackOverflowFromLargeNumLocalsIsIdempotent(t *testing.T) {
 // without growing frames) so that each call genuinely pushes a new frame.
 //
 // Unlike the large-NumLocals tests above, this test does NOT panic before
-// the fix — when MaxFrames fires, sp is still within len(v.stack).  It is
+// the fix - when MaxFrames fires, sp is still within len(v.stack).  It is
 // included as a regression guard to ensure clean error handling for deep
 // legitimate recursion.
 func TestStackOverflowFromDeepRecursionDoesNotPanic(t *testing.T) {
@@ -666,7 +666,7 @@ func TestUnmarshalSliceLengthBombDoesNotAllocate(t *testing.T) {
 	n++
 
 	// Build a 1+n byte payload: type tag _array + the length varint.
-	// No actual element bytes follow — the buffer is intentionally too small.
+	// No actual element bytes follow - the buffer is intentionally too small.
 	arrayPayload := make([]byte, 1+n)
 	arrayPayload[0] = _array // type tag for an Array constant
 	copy(arrayPayload[1:], rawBuf[:n])
@@ -692,7 +692,7 @@ func TestUnmarshalSliceLengthBombDoesNotAllocate(t *testing.T) {
 	const maxAllowedAlloc = 1 << 16 // 64 KB generous upper bound
 	if allocatedBytes > maxAllowedAlloc {
 		t.Errorf(
-			"UnmarshalSlice allocated %d bytes for a buffer claiming %d elements — "+
+			"UnmarshalSlice allocated %d bytes for a buffer claiming %d elements - "+
 				"length cap missing: should reject s > len(b) without allocating",
 			allocatedBytes, claimedLen,
 		)
@@ -755,8 +755,8 @@ func TestArraySizeOfObjectRace(t *testing.T) {
 // addChild appends every non-nil stop function to a flat slice; delChild
 // calls the functions for prompt resource release but never removes the
 // entries. After N add/del pairs the slice still holds N dead entries.
-// Abort() then iterates all N entries on every invocation — O(N) wasted
-// work — and the memory is never reclaimed. The fix tracks stop functions
+// Abort() then iterates all N entries on every invocation - O(N) wasted
+// work - and the memory is never reclaimed. The fix tracks stop functions
 // in a map keyed by a monotonic sequence token; delChild removes the entry,
 // keeping the collection bounded.
 

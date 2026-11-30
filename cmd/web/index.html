@@ -239,7 +239,7 @@ fmt.println("done.")
                 $("cancel").disabled = false;
                 append(`[spawned routine #${activeRoutine.id}]\n`);
                 activeRoutine.done.then((d) => {
-                    append(`\n[routine #${activeRoutine.id} done${d.error ? " — " + d.error : ""}]\n`);
+                    append(`\n[routine #${activeRoutine.id} done${d.error ? " - " + d.error : ""}]\n`);
                     $("cancel").disabled = true;
                 });
             } catch (err) {
@@ -309,7 +309,7 @@ fmt.println("done.")
             }
             body.innerHTML = list.map(r => {
                 const dur = r.endedAtMs ? r.durationMs + "ms" : fmtAge(r.durationMs);
-                const worker = r.workerName ? escapeHTML(r.workerName) : "<span class=\"small\">—</span>";
+                const worker = r.workerName ? escapeHTML(r.workerName) : "<span class=\"small\">-</span>";
                 return `<tr class="r-${r.state}">
                     <td>${r.id}</td>
                     <td>${escapeHTML(r.kind)}</td>

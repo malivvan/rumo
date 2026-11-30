@@ -1487,7 +1487,7 @@ func (p *Parser) parseTypeStmt() Stmt {
 	case token.Ident:
 		// Named/alias value type. We accept a qualified or selector chain,
 		// e.g. `type MyInt int` or `type Time time.Time`, but no calls or
-		// indices — those are not type expressions.
+		// indices - those are not type expressions.
 		underlying = p.parseTypeName()
 	default:
 		p.errorExpected(p.pos, "type expression (struct, func, or identifier)")
@@ -1611,10 +1611,10 @@ func (p *Parser) parseTypedFuncType() *TypedFuncType {
 // parseTypedParamList parses a comma-separated list of typed function params.
 // Grammar accepted (per entry):
 //
-//	name Type           — named parameter
-//	Type                — unnamed (positional-only) parameter
-//	name ...Type        — named varargs (must be last)
-//	...Type             — unnamed varargs (must be last)
+//	name Type           - named parameter
+//	Type                - unnamed (positional-only) parameter
+//	name ...Type        - named varargs (must be last)
+//	...Type             - unnamed varargs (must be last)
 //
 // Go allows `a, b int` (grouped names share a type); because this is
 // ambiguous without two-token lookahead in a dynamically-typed surface, we
@@ -1625,7 +1625,7 @@ func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 	varArgs := false
 
 	for {
-		// `...T` — unnamed varargs.
+		// `...T` - unnamed varargs.
 		if p.token == token.Ellipsis {
 			p.next()
 			typ := p.parseTypeExpr()
@@ -1655,7 +1655,7 @@ func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 			typ := p.parseTypeExpr()
 			params = append(params, &FuncParam{Name: first, Type: typ})
 		default:
-			// No type follows — `first` itself was the (unnamed) type.
+			// No type follows - `first` itself was the (unnamed) type.
 			params = append(params, &FuncParam{Type: first})
 		}
 
@@ -1673,7 +1673,7 @@ func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 //   - Identifier chain: `int`, `pkg.Type`
 //
 // Composite types like maps, arrays and function types inside signatures are
-// not yet supported — keep the surface small and predictable.
+// not yet supported - keep the surface small and predictable.
 func (p *Parser) parseTypeExpr() Expr {
 	if p.token != token.Ident {
 		p.errorExpected(p.pos, "type name")
