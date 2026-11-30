@@ -2,183 +2,111 @@
 title: operators
 ---
 
-## Int
+Operators are defined per type. An unsupported combination is a runtime error
+(`invalid operation: int + string`), never a host panic.
 
-### Equality
+## Equality
 
-- `(int) == (int) = (bool)`: equality
-- `(int) != (int) = (bool)`: inequality
+`==` and `!=` compare values within a type. There is no cross-type coercion, so
+values of different types are simply unequal:
 
-### Arithmetic Operators
+```golang
+1 == 1.0      // false
+'a' == 97     // false
+"1" == 1      // false
+```
 
-- `(int) + (int) = (int)`: sum
-- `(int) - (int) = (int)`: difference
-- `(int) * (int) = (int)`: product
-- `(int) / (int) = (int)`: quotient
-- `(int) % (int) = (int)`: remainder
-- `(int) + (float) = (float)`: sum
-- `(int) - (float) = (float)`: difference
-- `(int) * (float) = (float)`: product
-- `(int) / (float) = (float)`: quotient
-- `(int) + (char) = (char)`: sum
-- `(int) - (char) = (char)`: difference
+- numeric types: value equality, within the same width
+- `char`: code point equality
+- `string`: byte equality
+- `bytes`, `array`, `map`: deep structural equality (cycle-safe), so
+  `[1] == [1]` and `{k: 1} == {k: 1}` are `true`
+- `bool`: value equality
+- `error` and `undefined`: `undefined == undefined` is `true`; two separately
+  constructed errors are not equal
 
-### Bitwise Operators
+## Numeric Arithmetic
 
-- `(int) & (int) = (int)`: bitwise AND
-- `(int) | (int) = (int)`: bitwise OR
-- `(int) ^ (int) = (int)`: bitwise XOR
-- `(int) &^ (int) = (int)`: bitclear (AND NOT)
-- `(int) << (int) = (int)`: left shift
-- `(int) >> (int) = (int)`: right shift
+| Operators | Types | Result |
+|:--|:--|:--|
+| `+` `-` `*` `/` | every integer width | the same width (wraps) |
+| `%` | every integer width | the same width |
+| `+` `-` `*` `/` | `float32`, `float64` | the same float width (`%` is an error) |
+| `+` `-` `*` `/` | `int` mixed with a float | `float64` |
+| `&` `\|` `^` `&^` `<<` `>>` | every integer width | the same width |
 
-### Comparison Operators
+- Operands are **not** implicitly converted between integer widths:
+  `int(1) + int8(2)` is an error.
+- Integer arithmetic wraps within the width, e.g. `uint8(1) - uint8(2)` is
+  `255`.
+- Division and modulo by zero are runtime errors.
+- Unary minus is undefined for the unsigned types.
+- Shift counts are converted to `int`; a negative count yields `0`.
 
-- `(int) < (int) = (bool)`: less than
-- `(int) > (int) = (bool)`: greater than
-- `(int) <= (int) = (bool)`: less than or equal to
-- `(int) >= (int) = (bool)`: greater than or equal to
-- `(int) < (float) = (bool)`: less than
-- `(int) > (float) = (bool)`: greater than
-- `(int) <= (float) = (bool)`: less than or equal to
-- `(int) >= (float) = (bool)`: greater than or equal to
-- `(int) < (char) = (bool)`: less than
-- `(int) > (char) = (bool)`: greater than
-- `(int) <= (char) = (bool)`: less than or equal to
-- `(int) >= (char) = (bool)`: greater than or equal to
+## Comparisons
 
-## Float
+`<`, `<=`, `>`, `>=` are defined within a type. Unlike equality, ordering does
+coerce compatible numeric kinds:
 
-### Equality
+- integer with integer of the same width, float with float
+- `int` with a float (`1 < 1.5` is `true`)
+- `char` with an integer (`'a' < 98` is `true`)
+- `string` with `string`, lexicographically
 
-- `(float) == (float) = (bool)`: equality
-- `(float) != (float) = (bool)`: inequality
-
-### Arithmetic Operators
-
-- `(float) + (float) = (float)`: sum
-- `(float) - (float) = (float)`: difference
-- `(float) * (float) = (float)`: product
-- `(float) / (float) = (float)`: quotient
-- `(float) + (int) = (int)`: sum
-- `(float) - (int) = (int)`: difference
-- `(float) * (int) = (int)`: product
-- `(float) / (int) = (int)`: quotient
-
-### Comparison Operators
-
-- `(float) < (float) = (bool)`: less than
-- `(float) > (float) = (bool)`: greater than
-- `(float) <= (float) = (bool)`: less than or equal to
-- `(float) >= (float) = (bool)`: greater than or equal to
-- `(float) < (int) = (bool)`: less than
-- `(float) > (int) = (bool)`: greater than
-- `(float) <= (int) = (bool)`: less than or equal to
-- `(float) >= (int) = (bool)`: greater than or equal to
-
-## String
-
-### Equality
-
-- `(string) == (string) = (bool)`: equality
-- `(string) != (string) = (bool)`: inequality
-
-### Concatenation
-
-- `(string) + (string) = (string)`: concatenation
-- `(string) + (other types) = (string)`: concatenation (after string-converted)
-
-### Comparison Operators
-
-- `(string) < (string) = (bool)`: less than
-- `(string) > (string) = (bool)`: greater than
-- `(string) <= (string) = (bool)`: less than or equal to
-- `(string) >= (string) = (bool)`: greater than or equal to
+`array`, `map`, `bytes` and `bool` are not orderable.
 
 ## Char
 
-### Equality
+```golang
+'a' + 'b'   // char
+'a' + 1     // char
+1 + 'a'     // char ('b')
+'a' - 1     // char ('`')
+```
 
-- `(char) == (char) = (bool)`: equality
-- `(char) != (char) = (bool)`: inequality
+## String
 
-### Arithmetic Operators
+`+` concatenates two strings. Mixing a string with a non-string is an error;
+convert explicitly with `string(x)`.
 
-- `(char) + (char) = (char)`: sum
-- `(char) - (char) = (char)`: difference
-- `(char) + (int) = (char)`: sum
-- `(char) - (int) = (char)`: difference
-
-### Comparison Operators
-
-- `(char) < (char) = (bool)`: less than
-- `(char) > (char) = (bool)`: greater than
-- `(char) <= (char) = (bool)`: less than or equal to
-- `(char) >= (char) = (bool)`: greater than or equal to
-- `(char) < (int) = (bool)`: less than
-- `(char) > (int) = (bool)`: greater than
-- `(char) <= (int) = (bool)`: less than or equal to
-- `(char) >= (int) = (bool)`: greater than or equal to
-
-## Bool
-
-### Equality
-
-- `(bool) == (bool) = (bool)`: equality
-- `(bool) != (bool) = (bool)`: inequality
+```golang
+"a" + "b"   // "ab"
+"a" + 1     // runtime error: invalid operation: string + int
+```
 
 ## Bytes
 
-### Equality
-
-Test whether two byte array contain the same data. Uses
-[bytes.Compare](https://golang.org/pkg/bytes/#Compare) internally.
-
-- `(bytes) == (bytes) = (bool)`: equality
-- `(bytes) != (bytes) = (bool)`: inequality
-
-## Time
-
-### Equality
-
-Tests whether two times represent the same time instance. Uses
-[Time.Equal](https://golang.org/pkg/time/#Time.Equal) internally.
-
-- `(time) == (time) = (bool)`: equality
-- `(time) != (time) = (bool)`: inequality
-
-### Arithmetic Operators
-
-- `(time) - (time) = (int)`: difference in nanoseconds (duration)
-- `(time) + (int) = (time)`: time + duration (nanoseconds)
-- `(time) - (int) = (time)`: time - duration (nanoseconds)
-
-### Comparison Operators
-
-- `(time) < (time) = (bool)`: less than
-- `(time) > (time) = (bool)`: greater than
-- `(time) <= (time) = (bool)`: less than or equal to
-- `(time) >= (time) = (bool)`: greater than or equal to
+Only equality is defined, comparing the contents.
 
 ## Array
 
-### Equality
+`+` concatenates two arrays and returns a new array.
 
-Tests whether two arrays contain the same objects.
-
-- `(array) == (array) = (bool)`: equality
-- `(array) != (array) = (bool)`: inequality
-
-### Concatenation
-
-- `(array) + (array)`: return a concatenated array  
+```golang
+[1] + [2]   // [1, 2]
+```
 
 ## Map
 
-### Equality
+Only equality is defined, comparing keys and values structurally.
 
-Tests whether two maps contain the same key-objects.
+## Bool
 
-- `(map) == (map) = (bool)`: equality
-- `(map) != (map) = (bool)`: inequality
+Only equality is defined.
 
+## Time
+
+Values produced by the `time` module are ordinary maps, so they support `==`
+and `!=` (structural equality) but no arithmetic or ordering. Use the module
+helpers instead: `time.add`, `time.sub`, `time.after`, `time.before`.
+
+```golang
+time := import("time")
+
+t := time.now()
+time.add(t, time.second)   // t + 1s
+time.after(t, time.now())  // false
+```
+
+See [TYPES.md](TYPES.md) for the full type model and [BUILTINS.md](BUILTINS.md)
+for the conversion and predicate builtins.

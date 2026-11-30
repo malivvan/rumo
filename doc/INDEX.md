@@ -260,8 +260,8 @@ _In rumo, all values can be either
 | `!=` | not equal | all types |
 | `&&` | logical AND | all types |
 | `\|\|` | logical OR | all types |
-| `+`   | add/concat | int, float, string, char, time, array |
-| `-`   | subtract | int, float, char, time |
+| `+`   | add/concat | int, float, string, char, array |
+| `-`   | subtract | int, float, char |
 | `*`   | multiply | int, float |
 | `/`   | divide | int, float |
 | `&`   | bitwise AND | int |
@@ -270,10 +270,10 @@ _In rumo, all values can be either
 | `&^`   | bitclear (AND NOT) | int |
 | `<<`   | shift left | int |
 | `>>`   | shift right | int |
-| `<`   | less than | int, float, char, time, string |
-| `<=`   | less than or equal to | int, float, char, time, string |
-| `>`   | greater than | int, float, char, time, string |
-| `>=`   | greater than or equal to | int, float, char, time, string |
+| `<`   | less than | int, float, char, string |
+| `<=`   | less than or equal to | int, float, char, string |
+| `>`   | greater than | int, float, char, string |
+| `>=`   | greater than or equal to | int, float, char, string |
 
 _See [Operators](OPERATORS.md)
 for more details._
