@@ -33,21 +33,42 @@
     // PortClient - request/response over a SharedWorker MessagePort
     // -----------------------------------------------------------------------
     class PortClient {
-        constructor(port) {
+        constructor(port, worker) {
             this.port = port;
             this._next = 1;
             this._pending = new Map();
             this._listeners = [];
             this._readyResolve = null;
-            this.ready = new Promise((res) => { this._readyResolve = res; });
+            this._readyReject = null;
+            this._error = null;
+            this.ready = new Promise((resolve, reject) => {
+                this._readyResolve = resolve;
+                this._readyReject = reject;
+            });
             port.onmessage = (e) => this._dispatch(e.data);
-            port.onmessageerror = (e) => console.error("rumo: messageerror", e);
+            port.onmessageerror = () => this._fail(new Error("rumo: worker message could not be decoded"));
+            worker.addEventListener("error", (e) => this._fail(new Error(e.message || "rumo: worker failed")));
             port.start();
+        }
+        _fail(err) {
+            if (this._error) return;
+            this._error = err;
+            if (this._readyReject) this._readyReject(err);
+            this._readyResolve = this._readyReject = null;
+            for (const p of this._pending.values()) p.reject(err);
+            this._pending.clear();
         }
         _dispatch(msg) {
             if (!msg) return;
+            if (msg.type === "startup-error") {
+                this._fail(new Error(msg.error));
+                return;
+            }
             if (msg.type === "ready") {
-                if (this._readyResolve) { this._readyResolve(msg); this._readyResolve = null; }
+                if (this._readyResolve) {
+                    this._readyResolve(msg);
+                    this._readyResolve = this._readyReject = null;
+                }
                 return;
             }
             if (msg.id !== undefined && this._pending.has(msg.id)) {
@@ -68,9 +89,15 @@
         }; }
         call(op, payload) {
             return new Promise((resolve, reject) => {
+                if (this._error) return reject(this._error);
                 const id = this._next++;
                 this._pending.set(id, { resolve, reject });
-                this.port.postMessage(Object.assign({ id, op }, payload || {}));
+                try {
+                    this.port.postMessage(Object.assign({ id, op }, payload || {}));
+                } catch (err) {
+                    this._pending.delete(id);
+                    reject(err);
+                }
             });
         }
         post(msg) { this.port.postMessage(msg); }
@@ -92,7 +119,7 @@
             this._workerURL = workerURL || "./worker.js";
             const coord = new SharedWorker(this._workerURL, COORD_NAME);
             this._coordSW = coord;
-            this._coord = new PortClient(coord.port);
+            this._coord = new PortClient(coord.port, coord);
             this.ready = this._coord.ready;
 
             this._monitorSubs = [];
@@ -125,17 +152,23 @@
                 name: opts.path || opts.name || (kind + ".rumo"),
                 workerName,
             });
-            // 2) snapshot shared FS so the per-VM worker can resolve imports
-            const fsSnap = await this._coord.call("fs.snapshot");
-            // 3) spin up the dedicated VM SharedWorker
-            const sw = new SharedWorker(this._workerURL, workerName);
-            const vm = new PortClient(sw.port);
+            let fsSnap, sw, vm;
             try {
+                // Snapshot the shared FS and start a dedicated VM worker.
+                fsSnap = await this._coord.call("fs.snapshot");
+                sw = new SharedWorker(this._workerURL, workerName);
+                vm = new PortClient(sw.port, sw);
                 await vm.ready;
             } catch (err) {
-                await this._coord.call("routine.done", {
-                    routineId, error: "vm-host failed to start: " + err.message,
-                });
+                try {
+                    await this._coord.call("routine.done", {
+                        routineId, error: "vm-host failed to start: " + err.message,
+                    });
+                } catch (reportErr) {
+                    console.error("rumo: failed to report worker startup failure", reportErr);
+                } finally {
+                    if (sw) sw.port.close();
+                }
                 throw err;
             }
 
@@ -148,7 +181,8 @@
                         try { opts.onOutput(msg.chunk); } catch (e) { console.error(e); }
                     }
                     // best-effort byte-count update; intentionally not awaited
-                    this._coord.call("routine.update", { routineId, bytes }).catch(() => {});
+                    this._coord.call("routine.update", { routineId, bytes })
+                        .catch((err) => console.error("rumo: routine update failed", err));
                 }
             });
 
@@ -173,7 +207,7 @@
                 this._coord.call("routine.done", {
                     routineId,
                     error: result.error,
-                }).catch(() => {});
+                }).catch((err) => console.error("rumo: routine completion update failed", err));
                 // close port so the SharedWorker terminates if no one else is connected
                 try { sw.port.close(); } catch (_) {}
                 return result;
@@ -204,6 +238,7 @@
         }
 
         async spawn(source, opts) {
+            opts = opts || {};
             const h = await this._runInWorker("spawn", { source: encode(source) }, opts);
             return {
                 id: h.id,
@@ -211,10 +246,9 @@
                 cancel: () => h.cancel(),
                 done: h.done,
                 result: () => h.done,
-                wait: (seconds) => Promise.race([
+                wait: (seconds) => (seconds == null || seconds < 0) ? h.done.then(() => true) : Promise.race([
                     h.done.then(() => true),
-                    new Promise((r) => setTimeout(() => r(false),
-                        (seconds == null || seconds < 0) ? 365*24*3600*1000 : seconds*1000)),
+                    new Promise((r) => setTimeout(() => r(false), seconds * 1000)),
                 ]),
                 bytes: () => h._bytes(),
                 onOutput: (cb) => { /* callback set via spawn opts.onOutput */
@@ -232,7 +266,10 @@
             // ask coordinator to push lifecycle messages on this port
             if (!this._monitorActive) {
                 this._monitorActive = true;
-                this._coord.call("monitor.subscribe").catch(() => { this._monitorActive = false; });
+                this._coord.call("monitor.subscribe").catch((err) => {
+                    this._monitorActive = false;
+                    console.error("rumo: monitor subscription failed", err);
+                });
             }
             return () => {
                 const i = this._monitorSubs.indexOf(cb);
@@ -244,7 +281,7 @@
             let stopped = false;
             const tick = async () => {
                 if (stopped) return;
-                try { render(await this.routines()); } catch (_) {}
+                try { render(await this.routines()); } catch (err) { console.error("rumo: monitor failed", err); }
                 if (!stopped) setTimeout(tick, period);
             };
             tick();

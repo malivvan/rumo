@@ -272,7 +272,7 @@ jobs:
           GOOS="${TARGET%%/*}" GOARCH="${TARGET#*/}" CGO_ENABLED=0 go build ./...
 
   lint:
-    name: Lint
+    name: GolangCI Lint
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -298,7 +298,7 @@ jobs:
   # stdlib.go and the per-module READMEs are generated from the Go sources; a
   # change that forgets to regenerate them fails here.
   generated:
-    name: Generated files
+    name: Generate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -320,16 +320,10 @@ jobs:
   # Bytecode decoding is the untrusted-input boundary. A push gets a short run;
   # the nightly schedule explores new inputs for longer.
   fuzz:
-    name: Fuzz (${{ matrix.target }})
+    name: Fuzz (FuzzBytecodeUnmarshal)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - package: ./vm
-            target: FuzzBytecodeUnmarshal
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -341,20 +335,20 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Run ${{ matrix.target }}
+      - name: Run FuzzBytecodeUnmarshal
         shell: bash
         run: |
           set -euo pipefail
           fuzztime=15s
           if [ "${{ github.event_name }}" = "schedule" ]; then fuzztime=5m; fi
-          go test ${{ matrix.package }} -run='^$' -fuzz='^${{ matrix.target }}$' \
+          go test ./vm -run='^$' -fuzz='^FuzzBytecodeUnmarshal$' \
             -fuzztime="${fuzztime}" -timeout=10m
 
       - name: Upload failing corpus
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-corpus-${{ matrix.target }}
+          name: fuzz-corpus-FuzzBytecodeUnmarshal
           path: vm/testdata/fuzz
           if-no-files-found: ignore
 
@@ -506,7 +500,7 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
               --notes-file build/release-notes.md
           fi
-          gh release upload "$GITHUB_REF_NAME" build/rumo_* build/checksums.txt build/*.json --clobber
+          gh release upload "$GITHUB_REF_NAME" build/rumo_* build/checksums.txt --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
       - name: Publish the documentation

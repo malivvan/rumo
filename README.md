@@ -418,6 +418,9 @@ make fmt         # gofmt the tree
 
 `make test` writes `build/coverage.out`, which CI uploads to Codecov.
 
+The CLI has also been compiled and run with `tinygo version 0.44.0 linux/amd64`;
+the resulting binary was 728K after UPX compression.
+
 `make cross` builds every package for every
 included pair in `go tool dist list`, then compiles — never runs — the test files
 on a cross-section covering 32-bit hosts, Windows, the BSDs

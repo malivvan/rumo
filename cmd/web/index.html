@@ -11,17 +11,18 @@
         }
         body {
             font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-            margin: 0;
+            box-sizing: border-box;
             padding: 1rem 1.25rem;
             max-width: 1100px;
             margin: 0 auto;
         }
         h1 { font-size: 1.4rem; margin: 0 0 0.5rem; }
         .meta { color: #888; font-size: 0.85rem; margin-bottom: 1rem; }
-        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
         .panel {
             display: flex;
             flex-direction: column;
+            min-width: 0;
             min-height: 14rem;
         }
         textarea, pre {
@@ -33,15 +34,16 @@
             padding: 0.5rem;
             box-sizing: border-box;
             width: 100%;
-            min-height: 14rem;
-            resize: vertical;
             background: rgba(127,127,127,0.06);
         }
         pre { white-space: pre-wrap; word-break: break-word; margin: 0; overflow: auto; }
+        #src, #out { height: 20rem; min-height: 20rem; flex: 1; }
+        #src { resize: vertical; }
+        #modules { min-height: 0; }
         button {
+            color: inherit;
             font-size: 0.9rem;
             padding: 0.45rem 0.8rem;
-            margin-right: 0.4rem;
             border: 1px solid #888;
             border-radius: 4px;
             background: rgba(127,127,127,0.1);
@@ -52,7 +54,8 @@
         label { display: inline-block; margin-right: 1rem; font-size: 0.85rem; }
         h2 { font-size: 1rem; margin: 1.25rem 0 0.4rem; }
         .small { font-size: 0.8rem; color: #888; }
-        .toolbar { margin: 0.5rem 0; }
+        .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0; }
+        #fsName { font-family: var(--mono); padding: 0.3rem 0.5rem; min-width: 0; max-width: 100%; }
         .file-list {
             font-family: var(--mono);
             font-size: 0.85rem;
@@ -60,6 +63,8 @@
             border-radius: 4px;
             padding: 0.4rem 0.6rem;
             min-height: 2.5rem;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
         }
         .file-list .empty { color: #888; }
         table.routines {
@@ -68,6 +73,7 @@
             font-family: var(--mono);
             font-size: 0.85rem;
         }
+        .table-scroll { overflow-x: auto; }
         table.routines th, table.routines td {
             text-align: left;
             padding: 0.3rem 0.5rem;
@@ -76,61 +82,66 @@
         }
         table.routines th { font-weight: 600; color: #888; }
         table.routines td.empty { color: #888; font-style: italic; }
-        table.routines td.err { color: #d33; white-space: pre-wrap; }
-        tr.r-running td:nth-child(4) { color: #2a7; }
-        tr.r-done    td:nth-child(4) { color: #888; }
-        tr.r-error   td:nth-child(4) { color: #d33; font-weight: 600; }
-        tr.r-canceled td:nth-child(4) { color: #b80; }
+        table.routines td.err { color: #d33; white-space: pre-wrap; overflow-wrap: anywhere; }
+        tr.r-running td:nth-child(5) { color: #2a7; }
+        tr.r-done    td:nth-child(5) { color: #888; }
+        tr.r-error   td:nth-child(5) { color: #d33; font-weight: 600; }
+        tr.r-canceled td:nth-child(5) { color: #b80; }
         tr.r-running td:first-child::before {
             content: "● ";
             color: #2a7;
             animation: blink 1s steps(2) infinite;
         }
         @keyframes blink { 50% { opacity: 0.3; } }
+        @media (prefers-reduced-motion: reduce) {
+            tr.r-running td:first-child::before { animation: none; }
+        }
         @media (max-width: 720px) {
+            body { padding: 1rem; }
             .row { grid-template-columns: 1fr; }
+            #src, #out { height: 14rem; min-height: 14rem; }
         }
     </style>
 </head>
 <body>
     <h1>rumo · js/wasm</h1>
-    <div class="meta" id="meta">connecting to rumo SharedWorker…</div>
-
-
+    <div class="meta" id="meta" role="status">connecting to rumo SharedWorker…</div>
 
     <h2>shared filesystem</h2>
     <div class="toolbar">
-        <input id="fsName" placeholder="path (e.g. helper.rumo)" style="font-family:var(--mono); padding:0.3rem 0.5rem;">
-        <button id="fsAdd">add file from source ⇒ FS</button>
-        <button id="fsRefresh">refresh list</button>
-        <button id="fsClear">clear FS</button>
+        <input id="fsName" aria-label="File path" placeholder="path (e.g. helper.rumo)">
+        <button id="fsAdd" disabled>add file from source ⇒ FS</button>
+        <button id="fsRefresh" disabled>refresh list</button>
+        <button id="fsClear" disabled>clear FS</button>
     </div>
     <div class="file-list" id="fsList"><span class="empty">(empty)</span></div>
 
     <h2>routines <span class="small" id="routinesCount"></span></h2>
     <div class="toolbar">
-        <button id="rPrune">prune finished</button>
+        <button id="rPrune" disabled>prune finished</button>
         <span class="small" id="rEvent"></span>
     </div>
-    <table class="routines">
-        <thead>
-            <tr>
-                <th>id</th><th>kind</th><th>name</th><th>worker</th><th>state</th>
-                <th>age</th><th>bytes</th><th>error</th>
-            </tr>
-        </thead>
-        <tbody id="routinesBody">
-            <tr class="empty"><td colspan="8" class="empty">(none)</td></tr>
-        </tbody>
-    </table>
+    <div class="table-scroll">
+        <table class="routines">
+            <thead>
+                <tr>
+                    <th>id</th><th>kind</th><th>name</th><th>worker</th><th>state</th>
+                    <th>age</th><th>bytes</th><th>error</th>
+                </tr>
+            </thead>
+            <tbody id="routinesBody">
+                <tr class="empty"><td colspan="8" class="empty">(none)</td></tr>
+            </tbody>
+        </table>
+    </div>
 
     <h2>modules</h2>
     <pre id="modules" class="small">…</pre>
     <div class="toolbar">
-        <button id="run">▶ run</button>
-        <button id="compile">build → bytecode</button>
+        <button id="run" disabled>▶ run</button>
+        <button id="compile" disabled>build → bytecode</button>
         <button id="runc" disabled>▶ run bytecode</button>
-        <button id="spawn">spawn (routine)</button>
+        <button id="spawn" disabled>spawn (routine)</button>
         <button id="cancel" disabled>cancel routine</button>
         <button id="clear">clear output</button>
     </div>
@@ -138,13 +149,13 @@
     <div class="row">
         <div class="panel">
             <h2>source <span class="small" id="srcInfo"></span></h2>
-            <textarea id="src" spellcheck="false">fmt := import("fmt")
+            <textarea id="src" aria-label="Source code" spellcheck="false">fmt := import("fmt")
 time := import("time")
 
 ping := chan(4)
 pong := chan(4)
 
-start func() {
+go func() {
     for i := 0; i < 5; i++ {
         msg := ping.recv()
         fmt.println("worker got:", msg)
@@ -162,7 +173,7 @@ fmt.println("done.")
         </div>
         <div class="panel">
             <h2>output</h2>
-            <pre id="out"></pre>
+            <pre id="out" aria-label="Output" aria-live="polite"></pre>
         </div>
     </div>
     <script src="./rumo.js"></script>
@@ -180,16 +191,19 @@ fmt.println("done.")
         async function init() {
             try {
                 rumo = await Rumo.connect("./worker.js");
+                const v = await rumo.version();
+                const c = await rumo.commit();
+                meta.textContent = `connected · rumo ${v} (${c}) · runtime running in SharedWorker`;
+                const mods = await rumo.modules();
+                $("modules").textContent = mods.join(", ");
+                await refreshFiles();
+                for (const id of ["run", "compile", "spawn", "fsAdd", "fsRefresh", "fsClear", "rPrune"]) {
+                    $(id).disabled = false;
+                }
+                startMonitor();
             } catch (err) {
                 meta.textContent = "failed to connect: " + err.message;
-                return;
             }
-            const v = await rumo.version();
-            const c = await rumo.commit();
-            meta.textContent = `connected · rumo ${v} (${c}) · runtime running in SharedWorker`;
-            const mods = await rumo.modules();
-            $("modules").textContent = mods.join(", ");
-            await refreshFiles();
         }
 
         $("run").onclick = async () => {
@@ -232,15 +246,22 @@ fmt.println("done.")
         $("spawn").onclick = async () => {
             out.textContent = "";
             try {
-                activeRoutine = await rumo.spawn($("src").value, {
+                const routine = await rumo.spawn($("src").value, {
                     path: "spawn.rumo",
                     onOutput: append,
                 });
+                activeRoutine = routine;
                 $("cancel").disabled = false;
-                append(`[spawned routine #${activeRoutine.id}]\n`);
-                activeRoutine.done.then((d) => {
-                    append(`\n[routine #${activeRoutine.id} done${d.error ? " - " + d.error : ""}]\n`);
-                    $("cancel").disabled = true;
+                append(`[spawned routine #${routine.id}]\n`);
+                routine.done.then((d) => {
+                    append(`\n[routine #${routine.id} done${d.error ? " - " + d.error : ""}]\n`);
+                }, (err) => {
+                    append(`\n[routine #${routine.id} failed: ${err.message}]\n`);
+                }).finally(() => {
+                    if (activeRoutine === routine) {
+                        activeRoutine = null;
+                        $("cancel").disabled = true;
+                    }
                 });
             } catch (err) {
                 append("\n[spawn error] " + err.message + "\n");
@@ -249,8 +270,13 @@ fmt.println("done.")
 
         $("cancel").onclick = async () => {
             if (!activeRoutine) return;
-            await activeRoutine.cancel();
-            append(`\n[cancel signal sent to routine #${activeRoutine.id}]\n`);
+            const routine = activeRoutine;
+            try {
+                await routine.cancel();
+                append(`\n[cancel signal sent to routine #${routine.id}]\n`);
+            } catch (err) {
+                append("\n[cancel error] " + err.message + "\n");
+            }
         };
 
         $("clear").onclick = () => { out.textContent = ""; };
@@ -261,15 +287,29 @@ fmt.println("done.")
                 append("\n[fs] enter a path first\n");
                 return;
             }
-            await rumo.fs.put(name, $("src").value);
-            await refreshFiles();
+            try {
+                await rumo.fs.put(name, $("src").value);
+                await refreshFiles();
+            } catch (err) {
+                append("\n[fs error] " + err.message + "\n");
+            }
         };
 
-        $("fsRefresh").onclick = refreshFiles;
+        $("fsRefresh").onclick = async () => {
+            try {
+                await refreshFiles();
+            } catch (err) {
+                append("\n[fs error] " + err.message + "\n");
+            }
+        };
 
         $("fsClear").onclick = async () => {
-            await rumo.fs.clear();
-            await refreshFiles();
+            try {
+                await rumo.fs.clear();
+                await refreshFiles();
+            } catch (err) {
+                append("\n[fs error] " + err.message + "\n");
+            }
         };
 
         async function refreshFiles() {
@@ -310,24 +350,27 @@ fmt.println("done.")
             body.innerHTML = list.map(r => {
                 const dur = r.endedAtMs ? r.durationMs + "ms" : fmtAge(r.durationMs);
                 const worker = r.workerName ? escapeHTML(r.workerName) : "<span class=\"small\">-</span>";
-                return `<tr class="r-${r.state}">
-                    <td>${r.id}</td>
+                return `<tr class="r-${escapeHTML(r.state)}">
+                    <td>${escapeHTML(r.id)}</td>
                     <td>${escapeHTML(r.kind)}</td>
                     <td>${escapeHTML(r.name)}</td>
                     <td class="small">${worker}</td>
-                    <td>${r.state}</td>
-                    <td>${dur}</td>
-                    <td>${fmtBytes(r.bytesOut)}</td>
+                    <td>${escapeHTML(r.state)}</td>
+                    <td>${escapeHTML(dur)}</td>
+                    <td>${escapeHTML(fmtBytes(r.bytesOut))}</td>
                     <td class="err">${r.error ? escapeHTML(r.error) : ""}</td>
                 </tr>`;
             }).join("");
         }
 
         $("rPrune").onclick = async () => {
-            const n = await rumo.pruneRoutines();
-            $("rEvent").textContent = "pruned " + n + " finished routine(s)";
-            const list = await rumo.routines();
-            renderRoutines(list);
+            try {
+                const n = await rumo.pruneRoutines();
+                $("rEvent").textContent = "pruned " + n + " finished routine(s)";
+                renderRoutines(await rumo.routines());
+            } catch (err) {
+                $("rEvent").textContent = "monitor error: " + err.message;
+            }
         };
 
         async function startMonitor() {
@@ -339,11 +382,13 @@ fmt.println("done.")
                 const verb = ev.type === "routine:spawned" ? "spawned" : "finished";
                 $("rEvent").textContent = `${verb}: #${r.id} ${r.kind} "${r.name}" (${r.state})`;
                 // also bump the table immediately so the new row appears
-                rumo.routines().then(renderRoutines);
+                rumo.routines().then(renderRoutines, (err) => {
+                    $("rEvent").textContent = "monitor error: " + err.message;
+                });
             });
         }
 
-        init().then(startMonitor);
+        init();
     </script>
 </body>
 </html>

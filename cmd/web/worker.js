@@ -18,39 +18,32 @@ function instantiateWasm() {
         .then((buf) => WebAssembly.instantiate(buf, go.importObject));
 }
 
-const wasmReady = instantiateWasm()
+const pending = [];
+let startupError = null;
+function failStartup(err) {
+    startupError = "rumo: failed to start wasm: " + (err.message || String(err));
+    console.error(startupError);
+    for (const e of pending.splice(0)) {
+        e.ports[0].postMessage({ type: "startup-error", error: startupError });
+    }
+}
+
+self.onconnect = (e) => {
+    if (startupError) {
+        e.ports[0].postMessage({ type: "startup-error", error: startupError });
+    } else {
+        pending.push(e);
+    }
+};
+
+instantiateWasm()
     .then((res) => {
         // go.run never resolves under normal use - main() calls select{}.
         // We deliberately don't await it; the Go side will wire onconnect
         // synchronously during startup.
-        go.run(res.instance);
-        return true;
-    })
-    .catch((err) => {
-        console.error("rumo: failed to start wasm", err);
-        throw err;
-    });
-
-// Until the wasm has wired its own onconnect handler, queue connections so
-// no port is dropped. The Go side is expected to overwrite self.onconnect
-// shortly after instantiation; we forward any pre-startup connections to it
-// after the promise resolves.
-const pending = [];
-self.onconnect = (e) => {
-    pending.push(e);
-};
-
-wasmReady.then(() => {
-    // The Go installer should have replaced self.onconnect by now.
-    if (typeof self.onconnect !== "function" || pending.length === 0) {
-        return;
-    }
-    for (const e of pending) {
-        try {
+        go.run(res.instance).catch(failStartup);
+        for (const e of pending.splice(0)) {
             self.onconnect(e);
-        } catch (err) {
-            console.error("rumo: pending connect dispatch failed", err);
         }
-    }
-    pending.length = 0;
-});
+    })
+    .catch(failStartup);
