@@ -49,29 +49,28 @@ on the right-hand side of the `:=` declaration:
 
 ## Enabling Embed
 
-Embed directives are resolved relative to the **source file directory**, which
-must be configured on the `Script` before compilation. Call `SetImportDir` with
-the directory that contains the source file (or with any base directory of your
-choice):
+Embed directives are resolved relative to the **source file directory**.
+
+When you compile through `rumo.Script`, that directory is configured for you:
+the script's filesystem is rooted at the entrypoint's directory and `Compile`
+hands that directory to the compiler.
 
 ```go
-s := rumo.NewScript(src)
-if err := s.SetImportDir("/path/to/scripts"); err != nil {
-    log.Fatal(err)
-}
+s := rumo.NewScript(rumo.MapFS(files), "main.rumo")
 compiled, err := s.Compile()
 ```
 
-If `SetImportDir` is not called (or called with an empty string) and an
-`//embed` directive is present in the script, compilation returns an error:
+The CLI works the same way, so `rumo run script.rumo` resolves `//embed`
+directives without any extra setup.
+
+If you drive `vm.Compiler` directly you must set the directory yourself with
+`Compiler.SetImportDir(dir)`, and point `Compiler.SetImportFS(fsys)` at the
+same tree when you compile from a virtual filesystem. A script with an
+`//embed` directive compiled with neither set fails with:
 
 ```
 embed: file embed is not available (no source directory)
 ```
-
-When using the `rumo` CLI tool (`rumo run script.rumo`), the import directory
-is automatically set to the directory that contains the script file, so embed
-directives work out of the box.
 
 ---
 
@@ -212,7 +211,7 @@ The following conditions cause a **compile-time** error:
 
 | Condition | Error message |
 |-----------|---------------|
-| No import/source directory configured | `embed: file embed is not available (no source directory)` |
+| No import directory configured on `vm.Compiler` | `embed: file embed is not available (no source directory)` |
 | No patterns listed in the directive | `embed: no patterns specified` |
 | A pattern matches no files | `embed: no files matched pattern "..."` |
 | An invalid glob pattern | `embed: invalid glob pattern "...": ...` |
