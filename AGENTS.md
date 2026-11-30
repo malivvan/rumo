@@ -104,8 +104,8 @@ make report             # render the last bench run as a Markdown table
 `make test` writes an atomic coverage profile to `build/coverage.out`, which CI
 uploads to Codecov.
 
-`make cross` is the broad target check the CI `cross` job runs: every package is
-built for each included pair in `go tool dist list`, then the test files are
+`make cross` builds every package for each included pair in `go tool dist list`;
+CI runs those builds in parallel via `make cross-build`. Locally, test files are
 compiled (`go test -exec=/bin/true`, never executed) on a cross-section covering
 32-bit hosts, Windows, the BSDs and both wasm environments. Android, iOS,
 illumos, AIX, DragonFly, Solaris and plan9 are excluded, along with selected

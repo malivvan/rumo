@@ -167,10 +167,8 @@ RELEASE_TARGETS ?= linux/386 linux/amd64 linux/arm linux/arm64 \
 targets: ## Print the release target list (one goos/goarch per line)
 	@printf '%s\n' $(RELEASE_TARGETS)
 
-# Broad target testing. `make cross` builds every package for the included pairs
-# in `go tool dist list`, then compiles (never runs) the test files on a
-# representative cross-section: 32-bit hosts, Windows, the BSDs and both wasm
-# environments. `cross-quick` skips the full sweep.
+# `make cross` builds the included pairs and test-compiles a representative
+# cross-section. CI uses `cross-build` in a matrix to run the builds in parallel.
 #
 # Android, iOS, illumos, AIX, DragonFly, Solaris and plan9 are excluded from
 # cross-builds, along with selected Linux and NetBSD architectures.
@@ -179,6 +177,11 @@ targets: ## Print the release target list (one goos/goarch per line)
 # are compiled and linked, never executed. That needs a POSIX shell and
 # /bin/true, so `cross` runs on Linux and macOS, not on Windows.
 CROSS_SKIP_TARGETS ?=
+override CROSS_EXCLUDED_TARGETS := \
+	android/% ios/% illumos/% aix/% dragonfly/% solaris/% plan9/% \
+	linux/loong64 linux/mips linux/mips64 linux/mips64le linux/mipsle \
+	linux/ppc64 linux/ppc64le linux/s390x netbsd/amd64 netbsd/arm64
+CROSS_TARGETS = $(filter-out $(CROSS_EXCLUDED_TARGETS) $(CROSS_SKIP_TARGETS),$(shell $(GO) tool dist list))
 
 CROSS_TEST_TARGETS := \
 	linux/386 linux/amd64 linux/arm linux/arm64 linux/riscv64 \
@@ -191,34 +194,25 @@ CROSS_TEST_TARGETS := \
 CROSS_QUICK_TARGETS := linux/386 linux/arm linux/riscv64 \
 	windows/386 darwin/arm64 js/wasm wasip1/wasm
 
-define run-cross
+.PHONY: cross-targets cross-build
+cross-targets: ## Print included Go targets (one goos/goarch per line)
+	@printf '%s\n' $(CROSS_TARGETS)
+
+cross-build: ## Build a single included target (CROSS_TARGET=goos/goarch)
 	@set -eu; \
-	quick=$(1); \
-	test_targets="$(CROSS_TEST_TARGETS)"; \
-	if [ "$$quick" -eq 0 ]; then \
-		count=0; \
-		skipped=0; \
-		for target in $$($(GO) tool dist list); do \
-			case "$$target" in android/*|ios/*|illumos/*|aix/*|dragonfly/*|solaris/*|plan9/*|linux/loong64|linux/mips|linux/mips64|linux/mips64le|linux/mipsle|linux/ppc64|linux/ppc64le|linux/s390x|netbsd/amd64|netbsd/arm64) \
-				printf 'build %-18s skipped (excluded platform)\n' "$$target"; \
-				skipped=$$((skipped + 1)); continue;; \
-			esac; \
-			case " $(CROSS_SKIP_TARGETS) " in *" $$target "*) \
-				printf 'build %-18s skipped (this module does not support it)\n' "$$target"; \
-				skipped=$$((skipped + 1)); continue;; \
-			esac; \
-			count=$$((count + 1)); \
-			printf 'build %-18s ' "$$target"; \
-			if ! out="$$(GOOS=$${target%%/*} GOARCH=$${target#*/} CGO_ENABLED=0 $(GO) build ./... 2>&1)"; then \
-				echo failed; echo "cross: the build failed for $$target:" >&2; echo "$$out" >&2; exit 1; \
-			fi; \
-			echo ok; \
-		done; \
-		echo "cross: $$count targets build ($$skipped skipped)"; \
-	else \
-		test_targets="$(CROSS_QUICK_TARGETS)"; \
+	target="$${CROSS_TARGET:-}"; \
+	case " $(CROSS_TARGETS) " in *" $$target "*) ;; \
+		*) echo "cross: target '$$target' is not included" >&2; exit 1;; \
+	esac; \
+	printf 'build %-18s ' "$$target"; \
+	if ! out="$$(GOOS=$${target%%/*} GOARCH=$${target#*/} CGO_ENABLED=0 $(GO) build ./... 2>&1)"; then \
+		echo failed; echo "cross: the build failed for $$target:" >&2; echo "$$out" >&2; exit 1; \
 	fi; \
-	for target in $$test_targets; do \
+	echo ok
+
+define test-cross
+	@set -eu; \
+	for target in $(1); do \
 		printf 'test-compile %-18s ' "$$target"; \
 		if ! out="$$(GOOS=$${target%%/*} GOARCH=$${target#*/} $(GO) test -exec=/bin/true -count=1 ./... 2>&1)"; then \
 			echo failed; echo "cross: the test files do not compile for $$target:" >&2; echo "$$out" >&2; exit 1; \
@@ -230,11 +224,14 @@ endef
 
 .PHONY: cross
 cross: ## Build included dist targets and test-compile the cross-section (slow)
-	$(call run-cross,0)
+	@set -eu; for target in $(CROSS_TARGETS); do \
+		$(MAKE) --no-print-directory cross-build CROSS_TARGET="$$target"; \
+	done
+	$(call test-cross,$(CROSS_TEST_TARGETS))
 
 .PHONY: cross-quick
 cross-quick: ## Fast portability check: test-compile a few representative targets
-	$(call run-cross,1)
+	$(call test-cross,$(CROSS_QUICK_TARGETS))
 
 .PHONY: release-one
 release-one: # Internal: build one release target (GOOS, GOARCH, OUT)

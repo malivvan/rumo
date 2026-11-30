@@ -158,14 +158,42 @@ jobs:
       - name: Build for wasip1
         run: GOOS=wasip1 GOARCH=wasm go build ./...
 
-  # Broad target testing. `make cross` builds the included targets from
-  # `go tool dist list`, then test-compiles a cross-section covering 32-bit
-  # hosts, Windows, the BSDs and both wasm environments. Some platforms and
-  # architectures are excluded; see the Makefile.
+  # Render the cross-build matrix from the Makefile, keeping its exclusions
+  # authoritative and allowing independent targets to build in parallel.
+  cross-targets:
+    name: Cross-build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.render.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Render included targets
+        id: render
+        shell: bash
+        run: |
+          set -euo pipefail
+          targets="$(make -s cross-targets)"
+          if [ -z "$targets" ]; then
+            echo "::error::no cross-build targets found"
+            exit 1
+          fi
+          json="$(printf '%s\n' "$targets" | sed 's|.*|"&"|' | paste -sd, -)"
+          echo "targets=[$json]" >> "$GITHUB_OUTPUT"
+
   cross:
-    name: Cross (included Go targets)
+    name: Build Cross (Go targets)
+    needs: [cross-targets]
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.cross-targets.outputs.targets) }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -177,13 +205,15 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Build included targets and test-compile the cross-section
-        run: make cross
+      - name: Build ${{ matrix.target }}
+        env:
+          CROSS_TARGET: ${{ matrix.target }}
+        run: make cross-build
 
   # The release matrix is declared once, in RELEASE_TARGETS above. This job
   # checks that copy against the Makefile and renders it for the build job.
   targets:
-    name: Release matrix
+    name: Release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

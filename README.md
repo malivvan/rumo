@@ -418,12 +418,13 @@ make fmt         # gofmt the tree
 
 `make test` writes `build/coverage.out`, which CI uploads to Codecov.
 
-`make cross` is the broad target check CI runs. It builds every package for every
+`make cross` builds every package for every
 included pair in `go tool dist list`, then compiles — never runs — the test files
 on a cross-section covering 32-bit hosts, Windows, the BSDs
 and both wasm environments. Android, iOS, illumos, AIX, DragonFly, Solaris and
 plan9 are excluded, along with selected Linux and NetBSD architectures (listed
-in the Makefile). `make cross-quick` runs the fast subset for a local check.
+in the Makefile). CI builds those targets in parallel without test-compilation;
+`make cross-quick` runs the fast test-compile subset for a local check.
 
 The benchmarks in `bench_test.go` are the workloads the other Go-embeddable
 interpreters publish, so their numbers can be read next to tengo's rather than
