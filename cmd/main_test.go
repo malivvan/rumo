@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -58,6 +59,9 @@ func TestRunShortInputDoesNotPanic(t *testing.T) {
 // cleanup. The fix is to use signal.NotifyContext so that signals cancel
 // the context, allowing the VM to abort gracefully and run deferred cleanup.
 func TestSignalCausesGracefulShutdown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("signal delivery to a subprocess is not supported on windows")
+	}
 	// When running as a subprocess, act as the CLI and run a script.
 	if scriptFile := os.Getenv("RUMO_SIGNAL_TEST_SCRIPT"); scriptFile != "" {
 		// Set up signal handling BEFORE calling run() so the handler
@@ -176,6 +180,9 @@ func TestRunRespectsContextCancellation(t *testing.T) {
 // TestSIGTERMCausesGracefulShutdown is the SIGTERM counterpart of
 // TestSignalCausesGracefulShutdown — both signals must be handled.
 func TestSIGTERMCausesGracefulShutdown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("signal delivery to a subprocess is not supported on windows")
+	}
 	if scriptFile := os.Getenv("RUMO_SIGTERM_TEST_SCRIPT"); scriptFile != "" {
 		// Set up signal handling BEFORE calling run() so the handler
 		// is guaranteed to be in place when the parent sends the signal.

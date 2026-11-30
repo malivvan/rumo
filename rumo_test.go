@@ -225,7 +225,7 @@ func TestScriptFileImportRejectsSymlinkEscapingImportRoot(t *testing.T) {
 	// Create a symlink inside the sandbox pointing at the file outside.
 	symlinkPath := filepath.Join(root, "escape.rumo")
 	if err := os.Symlink(sensitiveFile, symlinkPath); err != nil {
-		t.Fatalf("create symlink: %v", err)
+		t.Skipf("symlinks are not available here: %v", err)
 	}
 
 	if err := os.WriteFile(filepath.Join(root, "main.rumo"), []byte(`out := import("escape")`), 0o644); err != nil {
@@ -260,7 +260,7 @@ func TestScriptFileImportAllowsSymlinkWithinRoot(t *testing.T) {
 	// Create a symlink inside the sandbox pointing to the real module (also inside).
 	symlinkPath := filepath.Join(root, "alias.rumo")
 	if err := os.Symlink(realModule, symlinkPath); err != nil {
-		t.Fatalf("create symlink: %v", err)
+		t.Skipf("symlinks are not available here: %v", err)
 	}
 
 	if err := os.WriteFile(filepath.Join(root, "main.rumo"), []byte(`out := import("alias")`), 0o644); err != nil {

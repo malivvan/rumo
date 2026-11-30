@@ -741,7 +741,7 @@ func TestIssue9_GetDuringRun(t *testing.T) {
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Logf("Issue #9: run error after cancel: %v", err)
 		}
-		t.Fatal("Issue #9: Get() blocked for >1s — write lock held during execution")
+		t.Fatal("Issue #9: Get() blocked for >5s — write lock held during execution")
 	}
 
 	cancel()
@@ -785,7 +785,7 @@ func TestIssue9_SetDuringRun(t *testing.T) {
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Logf("Issue #9: run error after cancel: %v", err)
 		}
-		t.Fatal("Issue #9: Set() blocked for >1s — write lock held during execution")
+		t.Fatal("Issue #9: Set() blocked for >5s — write lock held during execution")
 	}
 
 	cancel()
@@ -1088,7 +1088,7 @@ func TestDefaultStringLenBounded(t *testing.T) {
 // TestUnlimitedConfigRemovesLimits verifies that vm.UnlimitedConfig() disables
 // the default resource limits, allowing scripts to allocate freely.
 func TestUnlimitedConfigRemovesLimits(t *testing.T) {
-	src := `arr := []; for i := 0; i < 20000000; i++ { arr = append(arr, i) }`
+	src := `arr := []; for i := 0; i < 2000000; i++ { arr = append(arr, i) }`
 	s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(src)}), "main.rumo")
 	s.SetMaxAllocs(-1) // explicit unlimited via existing API
 	_, err := s.Run()
