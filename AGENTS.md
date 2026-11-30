@@ -68,10 +68,11 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 - `rumo.go`, `script.go`, `stdlib.go`, `variable.go`, `info.go` — public
   host API (`Script`, `Program`, `Modules`, REPL).
 - `vm/` — the interpreter: `parser/` (lexer/parser/AST), `compiler*.go`,
-  `bytecode.go` (marshalling/dedup), `vm.go` (run loop), `objects.go` /
-  `types.go` (value types), `builtins.go` (builtin table),
-  `routine.go` + `chan.go` (concurrency), `module/`
-  (Go-module helpers). Bytecode/object encoding uses `github.com/malivvan/binco`.
+  `bytecode.go` (marshalling/dedup), `verify.go` (bytecode verifier),
+  `vm.go` (run loop), `objects.go` / `types.go` (value types), `encoding.go`
+  (object codecs), `builtins.go` (builtin table), `routine.go` + `chan.go`
+  (concurrency), `module/` (Go-module helpers). Bytecode/object encoding uses
+  `github.com/malivvan/binco`.
 - `std/` — standard library modules. `stdlib.go` at the repo root is
   **generated**: run `go run ./std` (or `make stdlib`) after adding a
   module under `std/<name>/`; `Func("name(params) (ret) description")`
@@ -86,11 +87,15 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 
 ```bash
 go test ./...                 # default build
-make test                     # gotestsum + race + e2e CLI run
+make test                     # gotestsum + race + coverage + e2e CLI run
+make lint                     # go vet ./...
 make stdlib                   # regenerate stdlib.go + doc/STD-*.md
 make js                       # GOOS=js GOARCH=wasm build + web bundle
 GOOS=js GOARCH=wasm go vet ./cmd   # quick wasm-target compile check
 ```
+
+`make test` writes an atomic coverage profile to `build/coverage.out`, which CI
+uploads to Codecov.
 
 Always run `go test ./...` after touching the VM; run the wasm check after
 touching anything used by `cmd/`. Concurrency work must pass
@@ -113,10 +118,15 @@ touching anything used by `cmd/`. Concurrency work must pass
   `Array`/`Map`/`StructInstance` must use the visited-set helpers; never
   key visited sets with `uintptr(unsafe.Pointer(...))` — use typed object
   keys.
-- **Truncated bytecode must never panic**: the dispatch loop validates
-  every instruction (opcode + operand widths) before executing it.
+- **Untrusted bytecode is verified before it runs**: `vm.VerifyBytecode`
+  (`vm/verify.go`) checks instruction widths, operand/index ranges, jump
+  targets and stack depth on decode and again before `RunCompiled`. Values
+  whose type is only known at run time still get dispatch-side checks, so
+  truncated or crafted bytecode never panics the host.
 - **Channels are typed `*Chan`** wrapping a local Go channel; script
   syntax `c.send(v)` / `c.recv()` / `c.close()` is the compatibility
   surface.
 - **Docs are generated for std modules** — edit the `Func(...)` signature
   strings in the Go source, not `doc/STD-*.md` directly.
+- **The version is a Go constant** in `version.go`; bump it before tagging a
+  release. There is no VERSION file and no `-X` version ldflag.
