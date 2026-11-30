@@ -16,7 +16,10 @@ var Module = module.NewBuiltin().
 	Func("clean(p string) (result string)             shortest equivalent path", unary(path.Clean)).
 	Func("ext(p string) (result string)               file extension", unary(path.Ext)).
 	Func("is_abs(p string) (result bool)              whether the path is absolute", func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-		s, ok := oneString(args)
+		if len(args) != 1 {
+			return nil, vm.ErrWrongNumArguments
+		}
+		s, ok := vm.ToString(args[0])
 		if !ok {
 			return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
 		}
@@ -26,16 +29,12 @@ var Module = module.NewBuiltin().
 		return vm.FalseValue, nil
 	})
 
-func oneString(args []vm.Object) (string, bool) {
-	if len(args) != 1 {
-		return "", false
-	}
-	return vm.ToString(args[0])
-}
-
 func unary(fn func(string) string) vm.CallableFunc {
 	return func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
-		s, ok := oneString(args)
+		if len(args) != 1 {
+			return nil, vm.ErrWrongNumArguments
+		}
+		s, ok := vm.ToString(args[0])
 		if !ok {
 			return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
 		}
