@@ -7,6 +7,14 @@ jobs:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    # Windows runners default to PowerShell, where `FOO=bar cmd` is not a
+    # valid environment assignment, so `GOOS=js GOARCH=wasm go vet ./cmd`
+    # fails. Run every step under bash (Git Bash on Windows) so the
+    # cross-compile prefixes and the Makefile recipes behave the same on all
+    # three runners.
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
