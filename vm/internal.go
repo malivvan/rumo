@@ -3,6 +3,7 @@ package vm
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/malivvan/rumo/vm/parser"
 )
