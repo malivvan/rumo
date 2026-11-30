@@ -62,7 +62,7 @@ IsFalsy() bool
 ```
 
 IsFalsy method should return true if the underlying value is considered to be
-[falsy](runtime-types.md#objectisfalsy).
+[falsy](TYPES.md#objectisfalsy).
 
 ```golang
 Equals(o Object) bool
@@ -219,7 +219,7 @@ These are the basic types the rumo runtime supports out of the box:
   [ReturnValue](https://godoc.org/github.com/malivvan/rumo#ReturnValue)
 
 See
-[Runtime Types](runtime-types.md)
+[Runtime Types](TYPES.md)
 for more details on these runtime types.
 
 ## User Object Types

@@ -250,7 +250,7 @@ for more details on type coercions.
 | `^`   | bitwise complement | int |
 
 _In rumo, all values can be either
-[truthy or falsy](runtime-types.md#objectisfalsy)._
+[truthy or falsy](TYPES.md#objectisfalsy)._
 
 ### Binary Operators
 
@@ -477,7 +477,7 @@ In rumo, modules are very similar to functions.
   the code is executed as a main module.  
 
 Also, you can use `import` expression to load the
-[Standard Library](stdlib.md) as
+[Standard Library](#std-library) as
 well.
 
 ```golang

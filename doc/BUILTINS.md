@@ -5,7 +5,7 @@ title: builtins
 ## format
 
 Returns a formatted string. The first argument must be a String object. See
-[formatting.md](formatting.md) for more
+[FORMAT.md](FORMAT.md) for more
 details on formatting.
 
 ```golang
@@ -158,7 +158,7 @@ type_name([1, 2, 3]) // array
 ## string
 
 Tries to convert an object to string object. See
-[Runtime Types](runtime-types.md)
+[Runtime Types](TYPES.md)
 for more details on type conversion.
 
 ```golang
