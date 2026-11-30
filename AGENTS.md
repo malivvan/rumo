@@ -81,7 +81,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
   tag `js && wasm`, plus `cmd/web/` glue: `index.html`, `rumo.js`,
   `worker.js`).
 - `doc/` — user-facing documentation (keep in sync with behaviour changes).
-- `vm/testdata/` — `.rumo` fixtures used by tests.
+- `vm/testing/` — `.rumo` fixtures used by tests.
 
 ## Build & test
 

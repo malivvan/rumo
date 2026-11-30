@@ -646,7 +646,7 @@ out = n
 	})
 
 	t.Run("struct_with_string_fields", func(t *testing.T) {
-		// Regression: the original panic occurred with the testdata/type/main.rumo
+		// Regression: the original panic occurred with the testing/type/main.rumo
 		// file which uses struct types with string fields.
 		src := `
 type Person struct { Name string; Age int }

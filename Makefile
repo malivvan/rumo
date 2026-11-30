@@ -37,7 +37,7 @@ COVERAGE_FILE ?= build/coverage.out
 test: stdlib ## Run tests and write a coverage profile to $(COVERAGE_FILE)
 	@mkdir -p $(dir $(COVERAGE_FILE))
 	@gotestsum --format $(TEST_FORMAT) --format-hide-empty-pkg --hide-summary skipped --raw-command -- go test -json -race -cover -covermode=atomic -coverprofile=$(COVERAGE_FILE) ./...
-	@go run ./cmd vm/testdata/cli/test.rumo > /dev/null 2>&1 || (echo "END TO END TEST FAILED" && exit 1)
+	@go run ./cmd vm/testing/cli/test.rumo > /dev/null 2>&1 || (echo "END TO END TEST FAILED" && exit 1)
 
 .PHONY: fmt
 fmt: ## Format code
