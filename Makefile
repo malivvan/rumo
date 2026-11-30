@@ -259,10 +259,14 @@ stdlib: ## Generates standard library
 wasm: ## Build the js/wasm runtime + web bundle into build/web/
 	@if [ -n "$$VERSION" ]; then $(MAKE) --no-print-directory check-version; fi
 	@mkdir -p build/web
+	@rm -f build/web/coi-serviceworker.js build/web/coisw.js build/web/wasm_exec.js
 	@version_flag=""; if [ -n "$$VERSION" ]; then version_flag="-X github.com/malivvan/rumo.version=$${VERSION#v}"; fi; \
 		CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w $$version_flag" -o build/web/rumo.wasm ./cmd
-	@install -m 0644 "$(shell go env GOROOT)/lib/wasm/wasm_exec.js" build/web/wasm_exec.js
-	@install -m 0644 cmd/web/index.html build/web/index.html
+	@install -m 0644 "$(shell go env GOROOT)/lib/wasm/wasm_exec.js" build/web/exec.js
+	@set -- $$(cksum build/web/rumo.wasm build/web/exec.js cmd/web/index.html cmd/web/rumo.js cmd/web/worker.js cmd/web/sw.js | cksum); \
+		sed -e "s/__RUMO_BUILD__/$$1-$$2/g" \
+		    -e "s/__RUMO_RELEASE__/$${VERSION:-devel}/g" \
+		    cmd/web/index.html > build/web/index.html
 	@install -m 0644 cmd/web/rumo.js build/web/rumo.js
 	@install -m 0644 cmd/web/worker.js build/web/worker.js
 	@install -m 0644 cmd/web/sw.js build/web/sw.js

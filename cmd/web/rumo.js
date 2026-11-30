@@ -1,9 +1,9 @@
 // rumo.js - page-side wrapper. Each top-level VM runs in its own dedicated
 // SharedWorker (named "rumo-vm-<id>") so that every active rumo VM appears
 // as a separate worker in DevTools and as a distinct row in the live monitor.
-// A separate "rumo-coordinator" SharedWorker holds the in-memory filesystem,
-// the routine registry, and the lifecycle bus - making them shared across
-// every page tab connected to the same origin.
+// A coordinator SharedWorker holds the in-memory filesystem, routine registry,
+// and lifecycle bus, shared by tabs using the same worker URL. Versioned URLs
+// use distinct coordinators so an old tab cannot serve an outdated runtime.
 //
 // Architecture
 //
@@ -124,7 +124,9 @@
     class Rumo {
         constructor(workerURL) {
             this._workerURL = workerURL || "./worker.js";
-            const coord = new SharedWorker(this._workerURL, COORD_NAME);
+            const worker = new URL(this._workerURL, root.location.href);
+            const coordName = worker.search ? COORD_NAME + ":" + worker.href : COORD_NAME;
+            const coord = new SharedWorker(this._workerURL, coordName);
             this._coordSW = coord;
             this._coord = new PortClient(coord.port, coord);
             this.ready = this._coord.ready;

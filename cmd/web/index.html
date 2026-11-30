@@ -4,6 +4,8 @@
     <meta charset="utf-8">
     <title>rumo · js/wasm playground</title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="rumo-build" content="__RUMO_BUILD__">
+    <meta name="rumo-release" content="__RUMO_RELEASE__">
     <script src="sw.js"></script>
     <style>
         :root {
@@ -198,7 +200,7 @@ fmt.println("done.")
         <button id="fsClear" disabled>clear FS</button>
     </div>
     <div class="file-list" id="fsList"><span class="empty">(empty)</span></div>
-    <script src="rumo.js"></script>
+    <script src="rumo.js?build=__RUMO_BUILD__"></script>
     <script>
         const $ = (id) => document.getElementById(id);
         const out = $("out");
@@ -321,10 +323,17 @@ fmt.println("result:", job.result())
         async function init() {
             try {
                 await window.rumoIsolationReady;
-                rumo = await Rumo.connect("worker.js");
+                const build = document.querySelector('meta[name="rumo-build"]').content;
+                const release = document.querySelector('meta[name="rumo-release"]').content;
+                const workerURL = new URL("worker.js", location.href);
+                workerURL.searchParams.set("build", build);
+                rumo = await Rumo.connect(workerURL.href);
                 const v = await rumo.version();
-                const c = await rumo.commit();
-                meta.textContent = `connected · rumo ${v} (${c}) · runtime running in SharedWorker`;
+                if (release.startsWith("v") && v !== release.slice(1)) {
+                    throw new Error(`playground ${release} loaded runtime ${v}; reload the page`);
+                }
+                const displayVersion = release.startsWith("v") ? release : v;
+                meta.textContent = `connected · rumo ${displayVersion} · runtime running in SharedWorker`;
                 const mods = await rumo.modules();
                 $("modules").textContent = mods.join(", ");
                 await refreshFiles();

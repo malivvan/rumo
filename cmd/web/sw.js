@@ -2,7 +2,27 @@
 /*! mini-coi - Andrea Giammarchi and contributors, licensed under MIT */
 (() => {
     if (typeof document !== "undefined") {
+        const script = document.currentScript;
         if (window.crossOriginIsolated) {
+            if (navigator.serviceWorker?.controller) {
+                navigator.serviceWorker.register(script.src, {
+                    scope: script.getAttribute("scope") || ".",
+                }).then((registration) => {
+                    const watch = () => {
+                        const worker = registration.installing;
+                        if (worker) {
+                            const activate = () => {
+                                if (worker.state === "installed") worker.postMessage({ type: "rumo:activate" });
+                            };
+                            worker.addEventListener("statechange", activate);
+                            activate();
+                        }
+                        registration.waiting?.postMessage({ type: "rumo:activate" });
+                    };
+                    registration.addEventListener("updatefound", watch);
+                    watch();
+                }).catch((err) => console.error("Failed to update isolation service worker:", err));
+            }
             window.rumoIsolationReady = Promise.resolve();
             return;
         }
@@ -13,7 +33,6 @@
             return;
         }
 
-        const script = document.currentScript;
         window.rumoIsolationReady = new Promise((resolve, reject) => {
             const timeout = setTimeout(() => reject(new Error(
                 "Cross-origin isolation timed out while starting the service worker."
@@ -45,10 +64,14 @@
 
     self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
     self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+    self.addEventListener("message", (event) => {
+        if (event.data?.type === "rumo:activate") event.waitUntil(self.skipWaiting());
+    });
     self.addEventListener("fetch", (event) => {
         const request = event.request;
         if (request.cache === "only-if-cached" && request.mode !== "same-origin") return;
-        event.respondWith(fetch(request).then((response) => {
+        const options = request.mode === "navigate" ? { cache: "no-cache" } : undefined;
+        event.respondWith(fetch(request, options).then((response) => {
             if (!response.status || response.status > 399) return response;
             const headers = new Headers(response.headers);
             headers.set("Cross-Origin-Opener-Policy", "same-origin");

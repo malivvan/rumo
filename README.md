@@ -14,20 +14,20 @@ machine, with routines and channels for concurrent scripts.
 - **Sandboxed** Every privileged `os`/`sys` operation is denied unless the
   host grants it, and allocation/recursion budgets are enforced by the VM rather
   than trusted to the script.
-- **Go Similar** Closures, first-class functions, arrays/maps/structs, routines
+- **Go-like** Closures, first-class functions, arrays/maps/structs, routines
   (`go`), channels and `select`, `defer`, `switch`, `goto`, tuple assignment
   and compile-time type checking.
 - **Pure Go** No cgo and no JIT, so the same VM runs on `js/wasm` and 32-bit
   targets.
-- **Tiny Go** The VM and standard library compile with TinyGo for small
-  binaries and WebAssembly. (using `tinygo version 0.44.0 linux/amd64` and `upx 5.2.1`
-  the resulting binary was `728K` after UPX compression)
+- **TinyGo** The VM and standard library compile with TinyGo for small binaries
+  and WebAssembly. One Linux/amd64 build with TinyGo 0.44.0 produced a `728K`
+  binary after compression with UPX 5.2.1.
 
 ## Contents
 
 - [Install](#install)
 - [Quick start](#quick-start)
-- [Embedding and execution](#embedding-and-execution)
+- [Embedding package](#embedding-package)
 - [Language guide](#language-guide)
 - [Standard library](#standard-library)
 - [Sandbox and limits](#sandbox-and-limits)
@@ -38,7 +38,7 @@ machine, with routines and channels for concurrent scripts.
 
 ## Install
 
-Install the CLI from a repository checkout:
+Build the CLI from a repository checkout:
 
 ```bash
 go build -o rumo ./cmd
@@ -122,7 +122,7 @@ The full command reference lives in [cmd/README.md](cmd/README.md).
 Release builds take their version from a `v`-prefixed semantic-version Git tag;
 untagged builds report the module version when available, or `devel`.
 
-## Embedding and execution
+## Embedding package
 
 `NewScript` reads an entrypoint and its relative imports from an `fs.FS`.
 Use `rumo.MapFS` for in-memory sources, or pass an `fs.FS` provided by your
@@ -340,6 +340,7 @@ export func(x) { return x + base }
 ```
 
 ```golang
+fmt := import("fmt")
 sum := import("./sum")
 fmt.println(sum(10)) // 15
 ```
@@ -464,13 +465,15 @@ The [browser playground](https://malivvan.github.io/rumo/) runs rumo in
 `js/wasm`. Select an example to load it into the editor (replacing its current
 contents), run source or bytecode, and inspect routines and the shared
 filesystem. Finished routines remain in the monitor until **clear routines**
-is clicked.
+is clicked. The deployed playground displays the release tag it was built from.
 
 To run it locally, use `make serve` and open the URL it prints. The bundled
 service worker enables cross-origin isolation and `SharedArrayBuffer` on HTTPS
 or localhost; the first visit may reload the page. It controls only the
 playground directory. Script routines run as in-process Go goroutines; workers
-host VM instances rather than moving script objects between workers.
+host VM instances rather than moving script objects between workers. Tabs using
+the same playground build share its in-memory filesystem and routine monitor;
+tabs on different builds use separate workers.
 
 ## Building and testing
 
@@ -489,7 +492,8 @@ make docs        # assemble the documentation bundle
 make fmt         # gofmt the tree
 ```
 
-`make test` writes `build/coverage.out`, which CI uploads to Codecov.
+`make test` writes `build/coverage.out`. CI runs the same race and coverage
+checks and uploads its coverage profile to Codecov on pushes.
 
 `make cross` builds every package for every
 included pair in `go tool dist list`, then compiles — never runs — the test files
@@ -506,11 +510,13 @@ a million-step loop, a closure, array access, routine starts, channel round
 trips, and the compile versus compile-once/run-many split. `make report`
 renders the capture as a table of ns/op, µs/op, ops/sec, B/op and allocs/op, so
 throughput and allocation pressure are visible next to raw latency. CI writes
-that table to the job summary on every push, and every release body carries it.
+that table to the job summary for non-tag runs, and every release body carries it.
 
-Pushing a release tag publishes the playground to GitHub Pages after the
-release succeeds. Configure the repository's Pages source as **GitHub Actions**;
-the `github-pages` environment must allow deployments from release tags.
+Pushing a release tag runs the release and GitHub Pages deployment in parallel
+after the required checks pass. Pages can therefore deploy even if release
+publication fails. Configure the repository's Pages source as **GitHub Actions**;
+the `github-pages` environment must allow deployments from release tags (for
+example, a `v*` tag rule). Regular commits do not deploy Pages.
 
 ## Documentation
 

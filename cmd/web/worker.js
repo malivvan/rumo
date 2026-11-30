@@ -3,11 +3,12 @@
 // protocol. The runtime itself (in main_js.go) installs the global `rumo`
 // API and registers an `onconnect` handler that the Go side controls.
 
-importScripts("./wasm_exec.js");
+const assetQuery = self.location.search;
+importScripts("./exec.js" + assetQuery);
 
 const go = new Go();
 async function instantiateWasm() {
-    const response = await fetch("./rumo.wasm");
+    const response = await fetch("./rumo.wasm" + assetQuery);
     if (!response.ok) throw new Error(`fetching rumo.wasm: HTTP ${response.status}`);
     if (WebAssembly.instantiateStreaming &&
         response.headers.get("content-type")?.split(";")[0].trim() === "application/wasm") {
