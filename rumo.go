@@ -274,7 +274,7 @@ func RunREPL(ctx context.Context, stdin io.Reader, stdout io.Writer, stderr io.W
 		symbolTable: symbolTable,
 	})
 	if err != nil {
-		fmt.Fprintln(stderr, err.Error())
+		_, _ = fmt.Fprintln(stderr, err.Error())
 		return
 	}
 

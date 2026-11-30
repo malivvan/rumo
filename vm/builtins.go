@@ -400,7 +400,7 @@ func builtinCopy(ctx context.Context, args ...Object) (Object, error) {
 
 func builtinString(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*String); ok {
@@ -421,7 +421,7 @@ func builtinString(ctx context.Context, args ...Object) (Object, error) {
 
 func builtinInt(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Int); ok {
@@ -439,7 +439,7 @@ func builtinInt(ctx context.Context, args ...Object) (Object, error) {
 
 func builtinFloat(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Float64); ok {
@@ -457,7 +457,7 @@ func builtinFloat(ctx context.Context, args ...Object) (Object, error) {
 
 func builtinFloat32(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Float32); ok {
@@ -475,7 +475,7 @@ func builtinFloat32(ctx context.Context, args ...Object) (Object, error) {
 
 func builtinFloat64(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Float64); ok {
@@ -509,7 +509,7 @@ func builtinBool(ctx context.Context, args ...Object) (Object, error) {
 
 func builtinChar(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Char); ok {
@@ -527,7 +527,7 @@ func builtinChar(ctx context.Context, args ...Object) (Object, error) {
 
 func builtinBytes(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 
@@ -703,7 +703,7 @@ func builtinSplice(ctx context.Context, args ...Object) (Object, error) {
 // builtinInt8 converts x to Int8.
 func builtinInt8(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Int8); ok {
@@ -722,7 +722,7 @@ func builtinInt8(ctx context.Context, args ...Object) (Object, error) {
 // builtinInt16 converts x to Int16.
 func builtinInt16(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Int16); ok {
@@ -741,7 +741,7 @@ func builtinInt16(ctx context.Context, args ...Object) (Object, error) {
 // builtinInt32 converts x to Int32.
 func builtinInt32(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Int32); ok {
@@ -765,7 +765,7 @@ func builtinInt64(ctx context.Context, args ...Object) (Object, error) {
 // builtinUint converts x to Uint (unsigned 32-bit).
 func builtinUint(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Uint); ok {
@@ -784,7 +784,7 @@ func builtinUint(ctx context.Context, args ...Object) (Object, error) {
 // builtinUint8 converts x to Uint8.
 func builtinUint8(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Uint8); ok {
@@ -803,7 +803,7 @@ func builtinUint8(ctx context.Context, args ...Object) (Object, error) {
 // builtinUint16 converts x to Uint16.
 func builtinUint16(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Uint16); ok {
@@ -822,7 +822,7 @@ func builtinUint16(ctx context.Context, args ...Object) (Object, error) {
 // builtinUint64 converts x to Uint64.
 func builtinUint64(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Uint64); ok {
@@ -841,7 +841,7 @@ func builtinUint64(ctx context.Context, args ...Object) (Object, error) {
 // builtinByte converts x to Byte.
 func builtinByte(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Byte); ok {
@@ -882,7 +882,7 @@ func builtinError(ctx context.Context, args ...Object) (Object, error) {
 // shallow-copied into a fresh, mutable Array.
 func builtinArray(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if a, ok := args[0].(*Array); ok {
@@ -904,7 +904,7 @@ func builtinArray(ctx context.Context, args ...Object) (Object, error) {
 // builtinMap ensures the value is a mutable Map.
 func builtinMap(ctx context.Context, args ...Object) (Object, error) {
 	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
+	if argsLen != 1 && argsLen != 2 {
 		return nil, ErrWrongNumArguments
 	}
 	if m, ok := args[0].(*Map); ok {

@@ -1049,14 +1049,15 @@ func (p *Parser) parseIfHeader() (init Stmt, cond Expr) {
 	init = p.parseSimpleStmt(false)
 
 	var condStmt Stmt
-	if p.token == token.LBrace {
+	switch p.token {
+	case token.LBrace:
 		condStmt = init
 		init = nil
-	} else if p.token == token.Semicolon {
+	case token.Semicolon:
 		p.next()
 
 		condStmt = p.parseSimpleStmt(false)
-	} else {
+	default:
 		p.error(p.pos, "missing condition in if statement")
 	}
 
@@ -1268,17 +1269,18 @@ func (p *Parser) parseMapElementLit() *MapElementLit {
 	pos := p.pos
 	name := ""
 	var keyExpr Expr
-	if p.token == token.Ident {
+	switch p.token {
+	case token.Ident:
 		name = p.tokenLit
 		p.next()
-	} else if p.token == token.String {
+	case token.String:
 		v, err := strconv.Unquote(p.tokenLit)
 		if err != nil {
 			p.error(pos, fmt.Sprintf("invalid map key string: %v", err))
 		}
 		name = v
 		p.next()
-	} else {
+	default:
 		keyExpr = p.parseExpr()
 		if keyExpr != nil {
 			name = keyExpr.String()
@@ -1643,13 +1645,13 @@ func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 		// Is there a type following the first identifier?
 		//   name ... Type
 		//   name Type
-		switch {
-		case p.token == token.Ellipsis:
+		switch p.token {
+		case token.Ellipsis:
 			p.next()
 			typ := p.parseTypeExpr()
 			params = append(params, &FuncParam{Name: first, Type: typ})
 			varArgs = true
-		case p.token == token.Ident || p.token == token.Func:
+		case token.Ident, token.Func:
 			typ := p.parseTypeExpr()
 			params = append(params, &FuncParam{Name: first, Type: typ})
 		default:

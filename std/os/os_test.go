@@ -220,7 +220,7 @@ func TestEnvGranted(t *testing.T) {
 	}
 	// Register the key with the test framework before unsetting so the
 	// original (absent) value is restored when the test ends.
-	os.Unsetenv("RUMO_OS_SET")
+	_ = os.Unsetenv("RUMO_OS_SET")
 	if _, err := osUnsetenv(ctx, str("RUMO_OS_SET")); err != nil {
 		t.Fatalf("unsetenv: %v", err)
 	}

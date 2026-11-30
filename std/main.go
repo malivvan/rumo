@@ -39,7 +39,7 @@ func cdRoot() bool {
 	for i := 0; i < 10; i++ {
 		info, err := os.Stat("go.mod")
 		if err != nil || info.IsDir() {
-			os.Chdir("..")
+			_ = os.Chdir("..")
 		} else {
 			return true
 		}
@@ -140,8 +140,8 @@ func extractModuleDocs(modName string) []exportDoc {
 // generateModuleDoc produces the markdown content for a single module.
 func generateModuleDoc(name string, docs []exportDoc) string {
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("---\ntitle: Standard Library - %s\n---\n\n", name))
-	sb.WriteString(fmt.Sprintf("## Import\n\n```golang\n%s := import(\"%s\")\n```\n", name, name))
+	fmt.Fprintf(&sb, "---\ntitle: Standard Library - %s\n---\n\n", name)
+	fmt.Fprintf(&sb, "## Import\n\n```golang\n%s := import(\"%s\")\n```\n", name, name)
 
 	var consts, funcs []exportDoc
 	for _, d := range docs {
@@ -156,9 +156,9 @@ func generateModuleDoc(name string, docs []exportDoc) string {
 		sb.WriteString("\n## Constants\n\n")
 		for _, c := range consts {
 			if c.comment != "" {
-				sb.WriteString(fmt.Sprintf("- `%s`: %s\n", c.name, c.comment))
+				fmt.Fprintf(&sb, "- `%s`: %s\n", c.name, c.comment)
 			} else {
-				sb.WriteString(fmt.Sprintf("- `%s`\n", c.name))
+				fmt.Fprintf(&sb, "- `%s`\n", c.name)
 			}
 		}
 	}
@@ -171,9 +171,9 @@ func generateModuleDoc(name string, docs []exportDoc) string {
 				sig += fmt.Sprintf(" => %s", f.ret)
 			}
 			if f.comment != "" {
-				sb.WriteString(fmt.Sprintf("- `%s`: %s\n", sig, f.comment))
+				fmt.Fprintf(&sb, "- `%s`: %s\n", sig, f.comment)
 			} else {
-				sb.WriteString(fmt.Sprintf("- `%s`\n", sig))
+				fmt.Fprintf(&sb, "- `%s`\n", sig)
 			}
 		}
 	}
@@ -235,9 +235,9 @@ import (
 `)
 	for _, name := range builtins {
 		if name == "sort" {
-			out.WriteString(fmt.Sprintf("	sortmod \"github.com/malivvan/rumo/std/%s\"\n", name))
+			fmt.Fprintf(&out, "	sortmod \"github.com/malivvan/rumo/std/%s\"\n", name)
 		} else {
-			out.WriteString(fmt.Sprintf("	\"github.com/malivvan/rumo/std/%s\"\n", name))
+			fmt.Fprintf(&out, "	\"github.com/malivvan/rumo/std/%s\"\n", name)
 		}
 	}
 	out.WriteString(`	"github.com/malivvan/rumo/vm"
@@ -252,7 +252,7 @@ var BuiltinModules = map[string]*module.BuiltinModule{` + "\n")
 		if name == "sort" {
 			ref = "sortmod"
 		}
-		out.WriteString(fmt.Sprintf("	\"%s\":   %s.Module,\n", name, ref))
+		fmt.Fprintf(&out, "	\"%s\":   %s.Module,\n", name, ref)
 	}
 	out.WriteString("}\n")
 	out.WriteString(`

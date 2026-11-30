@@ -738,12 +738,16 @@ func TestIssue9_GetDuringRun(t *testing.T) {
 		_ = v // value may be the pre-run snapshot; that's acceptable.
 	case <-time.After(1 * time.Second):
 		cancel() // unblock the script
-		<-done
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Logf("Issue #9: run error after cancel: %v", err)
+		}
 		t.Fatal("Issue #9: Get() blocked for >1s — write lock held during execution")
 	}
 
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Issue #9: RunContext returned %v after cancel", err)
+	}
 }
 
 func TestIssue9_SetDuringRun(t *testing.T) {
@@ -778,12 +782,16 @@ func TestIssue9_SetDuringRun(t *testing.T) {
 		}
 	case <-time.After(1 * time.Second):
 		cancel()
-		<-done
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Logf("Issue #9: run error after cancel: %v", err)
+		}
 		t.Fatal("Issue #9: Set() blocked for >1s — write lock held during execution")
 	}
 
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Issue #9: RunContext returned %v after cancel", err)
+	}
 }
 
 // Issue #10: Program.Clone() shares mutable globals and constants

@@ -45,11 +45,6 @@ type fmtFlags struct {
 	// different, flagless formats set at the top level.
 	plusV  bool
 	sharpV bool
-
-	// error-related flags.
-	inDetail    bool
-	needNewline bool
-	needColon   bool
 }
 
 // A formatter is the raw formatter used by Printf etc.
@@ -693,12 +688,6 @@ var ppFree = sync.Pool{
 	New: func() interface{} { return new(pp) },
 }
 
-// newPrinter allocates a new pp struct or grabs a cached one.
-// It uses DefaultConfig's MaxFormatWidth limit.
-func newPrinter() *pp {
-	return newPrinterWithConfig(DefaultConfig)
-}
-
 // newPrinterWithConfig allocates a pp and sets the width limit from cfg.
 // If cfg is nil, DefaultConfig is used.
 func newPrinterWithConfig(cfg *Config) *pp {
@@ -1191,7 +1180,7 @@ formatLoop:
 			if afterIndex { // "%[3].2d"
 				p.goodArgNum = false
 			}
-			argNum, i, afterIndex = p.argNumber(argNum, format, i, len(a))
+			argNum, i, _ = p.argNumber(argNum, format, i, len(a))
 			if i < end && format[i] == '*' {
 				i++
 				p.fmt.prec, p.fmt.precPresent, argNum = intFromArg(a, argNum)
@@ -1217,7 +1206,7 @@ formatLoop:
 		}
 
 		if !afterIndex {
-			argNum, i, afterIndex = p.argNumber(argNum, format, i, len(a))
+			argNum, i, _ = p.argNumber(argNum, format, i, len(a))
 		}
 
 		if i >= end {

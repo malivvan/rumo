@@ -383,7 +383,7 @@ func (b *Bytecode) Unmarshal(data []byte, modules *ModuleMap) (err error) {
 
 	// Embed table (mandatory in the current format).
 	if n < len(data) {
-		n, b.Embeds, err = unmarshalEmbedTable(n, data)
+		_, b.Embeds, err = unmarshalEmbedTable(n, data)
 		if err != nil {
 			return err
 		}
@@ -703,8 +703,4 @@ func updateConstIndexes(insts []byte, indexMap map[int]int) {
 
 		i += 1 + read
 	}
-}
-
-func inferModuleName(mod *Map) string {
-	return mod.moduleName
 }

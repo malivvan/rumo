@@ -470,7 +470,7 @@ func osReadFile(ctx context.Context, args ...vm.Object) (ret vm.Object, err erro
 	if err != nil {
 		return module.WrapError(err), nil
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	limit := vm.ConfigFromContext(ctx).MaxBytesLen
 	var bytes []byte
@@ -1180,7 +1180,7 @@ func osAppendFile(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 	if err != nil {
 		return module.WrapError(err), nil
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	_, err = f.Write(data)
 	return module.WrapError(err), nil
 }

@@ -407,7 +407,8 @@ func (s *Scanner) scanNumber(
 		// int or float
 		offs := s.offset
 		s.next()
-		if s.ch == 'x' || s.ch == 'X' {
+		switch s.ch {
+		case 'x', 'X':
 			// hexadecimal int or float
 			s.next()
 			digits := s.offset
@@ -432,21 +433,21 @@ func (s *Scanner) scanNumber(
 			if s.offset == digits {
 				s.error(offs, "illegal hexadecimal number")
 			}
-		} else if s.ch == 'b' || s.ch == 'B' {
+		case 'b', 'B':
 			s.next()
 			digits := s.offset
 			s.scanMantissa(2)
 			if s.offset == digits {
 				s.error(offs, "illegal binary number")
 			}
-		} else if s.ch == 'o' || s.ch == 'O' {
+		case 'o', 'O':
 			s.next()
 			digits := s.offset
 			s.scanMantissa(8)
 			if s.offset == digits {
 				s.error(offs, "illegal octal number")
 			}
-		} else {
+		default:
 			// octal int or float
 			seenDecimalDigit := false
 			s.scanMantissa(8)

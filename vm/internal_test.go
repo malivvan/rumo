@@ -834,7 +834,7 @@ func TestRoutineVMRetOrderingIsCorrect(t *testing.T) {
 		for range readers {
 			go func() {
 				defer rg.Done()
-				gvm.wait(context.Background(), -1)
+				_, _ = gvm.wait(context.Background(), -1)
 				r := gvm.retPtr.Load()
 				if r == nil || r.val != want {
 					atomic.AddInt64(&bad, 1)
@@ -958,30 +958,30 @@ func TestCallFuncWithNilFunction(t *testing.T) {
 
 func BenchmarkMakeInstruction(b *testing.B) {
 	for i := 0; i < b.N; i++ {
-		_ = vm.MakeInstruction(parser.OpConstant, 42)
+		_ = MakeInstruction(parser.OpConstant, 42)
 	}
 }
 
 func BenchmarkObjectMarshal(b *testing.B) {
-	obj := &vm.Array{Value: []vm.Object{
-		&vm.Int{Value: 1}, &vm.String{Value: "two"}, &vm.Bool{},
+	obj := &Array{Value: []Object{
+		&Int{Value: 1}, &String{Value: "two"}, &Bool{},
 	}}
-	size := vm.SizeOfObject(obj)
+	size := SizeOfObject(obj)
 	buf := make([]byte, size)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if n := vm.MarshalObject(0, buf, obj); n != size {
+		if n := MarshalObject(0, buf, obj); n != size {
 			b.Fatalf("wrote %d, want %d", n, size)
 		}
 	}
 }
 
 func BenchmarkCountAllocs(b *testing.B) {
-	obj := &vm.Array{Value: []vm.Object{
-		&vm.Int{Value: 1}, &vm.String{Value: "two"}, &vm.Int{Value: 3},
+	obj := &Array{Value: []Object{
+		&Int{Value: 1}, &String{Value: "two"}, &Int{Value: 3},
 	}}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = vm.CountAllocs(obj)
+		_ = CountAllocs(obj)
 	}
 }

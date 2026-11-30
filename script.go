@@ -614,7 +614,9 @@ func (p *Program) RunContext(ctx context.Context) (err error) {
 	select {
 	case <-ctx.Done():
 		v.Abort()
-		<-ch
+		// The run goroutine reports the abort error; callers need the
+		// cancellation reason, so the value is intentionally discarded.
+		<-ch //nolint:errcheck // deliberate discard of the abort error
 		err = ctx.Err()
 	case err = <-ch:
 	}

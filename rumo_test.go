@@ -303,7 +303,7 @@ func runOSPermTest(t *testing.T, src string, perm vm.Permissions) error {
 // return an error when AllowEnvWrite is false, and that the host environment is not mutated.
 func TestOSPermissionDenyEnvWrite(t *testing.T) {
 	const key = "RUMO_PERM_TEST_ENVWRITE"
-	os.Unsetenv(key)
+	_ = os.Unsetenv(key)
 
 	// Allow everything except env writes.
 	err := runOSPermTest(t,
@@ -333,7 +333,7 @@ func TestOSPermissionDenyExec(t *testing.T) {
 func TestOSPermissionDenyChdir(t *testing.T) {
 	dir := t.TempDir()
 	orig, _ := os.Getwd()
-	t.Cleanup(func() { os.Chdir(orig) }) // restore in case permission check is absent
+	t.Cleanup(func() { _ = os.Chdir(orig) }) // restore in case permission check is absent
 	err := runOSPermTest(t,
 		`os := import("os"); os.chdir("`+dir+`")`,
 		vm.UnrestrictedPermissions().WithDenyChdir(),
@@ -377,8 +377,8 @@ func TestOSPermissionDenyFileWrite(t *testing.T) {
 // behaviour that was previously the (unsafe) default.
 func TestOSPermissionUnrestrictedAllowsAll(t *testing.T) {
 	const key = "RUMO_PERM_TEST_UNRESTRICTED"
-	os.Unsetenv(key)
-	t.Cleanup(func() { os.Unsetenv(key) })
+	_ = os.Unsetenv(key)
+	t.Cleanup(func() { _ = os.Unsetenv(key) })
 
 	if err := runOSPermTest(t,
 		`os := import("os"); os.setenv("`+key+`", "ok")`,
@@ -433,8 +433,8 @@ func runExpandEnvTest(t *testing.T, template string, maxStringLen int) error {
 // per-VM MaxStringLen when a substituted value causes the result to exceed it.
 func TestExpandEnvRespectsPerVMMaxStringLen(t *testing.T) {
 	const key = "RUMO_EXPAND_PERVM"
-	os.Setenv(key, strings.Repeat("A", 100))
-	t.Cleanup(func() { os.Unsetenv(key) })
+	_ = os.Setenv(key, strings.Repeat("A", 100))
+	t.Cleanup(func() { _ = os.Unsetenv(key) })
 
 	err := runExpandEnvTest(t, "$"+key, 50)
 	if err == nil {
@@ -449,8 +449,8 @@ func TestExpandEnvRespectsPerVMMaxStringLen(t *testing.T) {
 func TestExpandEnvLiteralTextCountedInLimit(t *testing.T) {
 	// $EMPTY_VAR expands to "" so only the 40-char literal contributes to the result.
 	const key = "RUMO_EXPAND_EMPTY"
-	os.Setenv(key, "")
-	t.Cleanup(func() { os.Unsetenv(key) })
+	_ = os.Setenv(key, "")
+	t.Cleanup(func() { _ = os.Unsetenv(key) })
 
 	// Template literal: 40 'A's + "$RUMO_EXPAND_EMPTY" = ~58 chars
 	// Substitution: "" (zero bytes)
@@ -467,8 +467,8 @@ func TestExpandEnvLiteralTextCountedInLimit(t *testing.T) {
 // the result stays within the configured MaxStringLen.
 func TestExpandEnvBelowLimitSucceeds(t *testing.T) {
 	const key = "RUMO_EXPAND_SMALL"
-	os.Setenv(key, "hello")
-	t.Cleanup(func() { os.Unsetenv(key) })
+	_ = os.Setenv(key, "hello")
+	t.Cleanup(func() { _ = os.Unsetenv(key) })
 
 	err := runExpandEnvTest(t, "$"+key, 100)
 	if err != nil {

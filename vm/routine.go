@@ -328,7 +328,7 @@ func isolateClosureFreeRec(fn *CompiledFunction, seen map[*ObjectPtr]*ObjectPtr)
 			newFree[i] = dup
 			continue
 		}
-		var val Object = UndefinedValue
+		val := Object(UndefinedValue)
 		if fv.Value != nil {
 			val = *fv.Value
 		}

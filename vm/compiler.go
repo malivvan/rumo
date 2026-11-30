@@ -215,7 +215,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 	}()
 	if c.trace != nil {
 		if node != nil {
-			defer untracec(tracec(c, fmt.Sprintf("%s", node.String())))
+			defer untracec(tracec(c, node.String()))
 		} else {
 			defer untracec(tracec(c, "<nil>"))
 		}
@@ -416,7 +416,8 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		}
 		c.pendingLoopLabel = ""
 	case *parser.BranchStmt:
-		if node.Token == token.Break {
+		switch node.Token {
+		case token.Break:
 			var curLoop *loop
 			if node.Label != nil {
 				curLoop = c.findLoop(node.Label.Name, false)
@@ -431,7 +432,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			}
 			pos := c.emit(node, parser.OpJump, 0)
 			curLoop.Breaks = append(curLoop.Breaks, pos)
-		} else if node.Token == token.Continue {
+		case token.Continue:
 			var curLoop *loop
 			if node.Label != nil {
 				curLoop = c.findLoop(node.Label.Name, true)
@@ -446,7 +447,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			}
 			pos := c.emit(node, parser.OpJump, 0)
 			curLoop.Continues = append(curLoop.Continues, pos)
-		} else if node.Token == token.Fallthrough {
+		case token.Fallthrough:
 			if node.Label != nil {
 				return c.errorf(node, "labeled fallthrough is not allowed")
 			}
@@ -459,7 +460,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			}
 			pos := c.emit(node, parser.OpJump, 0)
 			sw.Fallthroughs = append(sw.Fallthroughs, pos)
-		} else if node.Token == token.Goto {
+		case token.Goto:
 			if node.Label == nil {
 				return c.errorf(node, "goto requires a label")
 			}
@@ -474,7 +475,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 				scope.pendingGotos[name] = append(
 					scope.pendingGotos[name], pendingGoto{pos: pos, node: node})
 			}
-		} else {
+		default:
 			panic(fmt.Errorf("invalid branch statement: %s",
 				node.Token.String()))
 		}
@@ -1245,7 +1246,7 @@ func (c *Compiler) compileEmbed(node *parser.EmbedStmt) error {
 		embedMapBytes                   // multi-file as map[string]bytes
 	)
 
-	kind := embedString
+	var kind embedKind
 	rhs := node.Assign.RHS[0]
 	switch rhs := rhs.(type) {
 	case *parser.StringLit:
@@ -1372,11 +1373,11 @@ func (c *Compiler) compileEmbed(node *parser.EmbedStmt) error {
 
 	// Now define and assign the LHS variable (reuse the logic from compileAssign).
 	ident, _ := resolveAssignLHS(node.Assign.LHS[0])
-	symbol, depth, exists := c.symbolTable.Resolve(ident, false)
+	_, depth, exists := c.symbolTable.Resolve(ident, false)
 	if depth == 0 && exists {
 		return c.errorf(node, "'%s' redeclared in this block", ident)
 	}
-	symbol = c.symbolTable.Define(ident)
+	symbol := c.symbolTable.Define(ident)
 	switch symbol.Scope {
 	case ScopeGlobal:
 		c.emit(node, parser.OpSetGlobal, symbol.Index)
@@ -1925,7 +1926,7 @@ func (c *Compiler) compileSwitchStmt(node *parser.SwitchStmt) error {
 	}
 
 	// Default clause body, if any.
-	var defaultBodyStart int = -1
+	defaultBodyStart := -1
 	if defaultClause != nil {
 		defaultBodyStart = len(c.currentInstructions())
 		c.symbolTable = c.symbolTable.Fork(true)
@@ -2763,11 +2764,11 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 	c.knownTypes[name] = true
 	c.emit(node, parser.OpConstant, c.addConstant(ut))
 
-	symbol, depth, exists := c.symbolTable.Resolve(name, false)
+	_, depth, exists := c.symbolTable.Resolve(name, false)
 	if depth == 0 && exists {
 		return c.errorf(node, "'%s' redeclared in this block", name)
 	}
-	symbol = c.symbolTable.Define(name)
+	symbol := c.symbolTable.Define(name)
 	switch symbol.Scope {
 	case ScopeGlobal:
 		c.emit(node, parser.OpSetGlobal, symbol.Index)

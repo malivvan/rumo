@@ -277,17 +277,6 @@ func funcARI(fn func() int) vm.CallableFunc {
 	}
 }
 
-// funcARI64 transform a function of 'func() int64' signature into CallableFunc
-// type.
-func funcARI64(fn func() int64) vm.CallableFunc {
-	return func(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
-		if len(args) != 0 {
-			return nil, vm.ErrWrongNumArguments
-		}
-		return &vm.Int{Value: fn()}, nil
-	}
-}
-
 // funcAI64RI64 transform a function of 'func(int64) int64' signature into
 // CallableFunc type.
 func funcAI64RI64(fn func(int64) int64) vm.CallableFunc {
@@ -305,27 +294,6 @@ func funcAI64RI64(fn func(int64) int64) vm.CallableFunc {
 			}
 		}
 		return &vm.Int{Value: fn(i1)}, nil
-	}
-}
-
-// funcAI64R transform a function of 'func(int64)' signature into CallableFunc
-// type.
-func funcAI64R(fn func(int64)) vm.CallableFunc {
-	return func(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
-		if len(args) != 1 {
-			return nil, vm.ErrWrongNumArguments
-		}
-
-		i1, ok := vm.ToInt64(args[0])
-		if !ok {
-			return nil, vm.ErrInvalidArgumentType{
-				Name:     "first",
-				Expected: "int(compatible)",
-				Found:    args[0].TypeName(),
-			}
-		}
-		fn(i1)
-		return vm.UndefinedValue, nil
 	}
 }
 

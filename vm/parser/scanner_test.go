@@ -5,12 +5,16 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/malivvan/rumo/vm/parser"
 	"github.com/malivvan/rumo/vm/require"
 	"github.com/malivvan/rumo/vm/token"
 )
+
+// testRand is a deterministic source for generated whitespace cases (the
+// package-level math/rand source is deprecated and rand.Seed is a no-op since
+// Go 1.20).
+var testRand = rand.New(rand.NewSource(1))
 
 var testFileSet = parser.NewFileSet()
 
@@ -125,17 +129,17 @@ func TestScanner_Scan(t *testing.T) {
 	columnNos := make([]int, len(testCases))
 	for i, tc := range testCases {
 		// add 0-2 lines before each test case
-		emptyLines := rand.Intn(3)
+		emptyLines := testRand.Intn(3)
 		for j := 0; j < emptyLines; j++ {
-			lines = append(lines, strings.Repeat(" ", rand.Intn(10)))
+			lines = append(lines, strings.Repeat(" ", testRand.Intn(10)))
 		}
 
 		// add test case line with some whitespaces around it
-		emptyColumns := rand.Intn(10)
+		emptyColumns := testRand.Intn(10)
 		lines = append(lines, fmt.Sprintf("%s%s%s",
 			strings.Repeat(" ", emptyColumns),
 			tc.literal,
-			strings.Repeat(" ", rand.Intn(10))))
+			strings.Repeat(" ", testRand.Intn(10))))
 
 		lineNos[i] = lineSum + emptyLines + 1
 		lineSum += emptyLines + countLines(tc.literal)
@@ -258,8 +262,4 @@ func countLines(s string) int {
 		}
 	}
 	return n
-}
-
-func init() {
-	rand.Seed(time.Now().UnixNano())
 }
