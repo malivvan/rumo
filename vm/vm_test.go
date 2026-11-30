@@ -3509,7 +3509,7 @@ func TestTailCall(t *testing.T) {
 
 	expectRun(t, `
 	f1 := func() {
-		f2 := 0    // TODO: this might be fixed in the future
+		f2 := 0    // pre-declared so the closure body can call itself
 		f2 = func(n, s) {
 			if n == 0 { return s }
 			return f2(n-1, n + s)

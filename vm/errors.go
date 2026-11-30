@@ -46,10 +46,6 @@ var (
 	// assignable.
 	ErrNotIndexAssignable = errors.New("not index-assignable")
 
-	// ErrNotImplemented is an error where an Object has not implemented a
-	// required method.
-	ErrNotImplemented = errors.New("not implemented")
-
 	// ErrInvalidRangeStep is an error where the step parameter is less than or equal to 0 when using builtin range function.
 	ErrInvalidRangeStep = errors.New("range step must be greater than 0")
 

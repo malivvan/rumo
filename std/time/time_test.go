@@ -21,9 +21,6 @@ func TestTime(t *testing.T) {
 	time1 := time.Date(1982, 9, 28, 19, 21, 44, 999, time.UTC)
 	time2 := time.Now()
 
-	// TODO: maybe
-	// test.Module(t, "time").Call("sleep", 1).Expect(vm.UndefinedValue)
-
 	require.True(t, require.Module(t, "time").Call("since", time.Now().Add(-time.Hour)).O.(*vm.Int).Value > 3600000000000)
 	require.True(t, require.Module(t, "time").Call("until", time.Now().Add(time.Hour)).O.(*vm.Int).Value < 3600000000000)
 
