@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/malivvan/rumo/vm/codec"
+	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
+
 	"github.com/malivvan/rumo/vm/parser"
 )
 
@@ -42,7 +45,6 @@ const (
 	_builtinFunction  byte = 104
 	_rangeObject      byte = 105
 	_userType         byte = 106
-	_nativeLoader     byte = 107
 )
 
 var _typeMap = map[byte]func() Object{
@@ -71,8 +73,16 @@ var _typeMap = map[byte]func() Object{
 	_error:            func() Object { return &Error{} },
 	_rangeObject:      func() Object { return &RangeObject{} },
 	_userType:         func() Object { return &UserType{} },
-	_nativeLoader:     func() Object { return &Native{} },
 }
+
+var (
+	objectSliceCodec    = bvalues.NewSliceSerializer[Object](ObjectCodec{}, nil)
+	objectMapCodec      = bvalues.NewMapSerializer[string, Object](bvalues.String, ObjectCodec{}, nil)
+	objectPtrCodec      = ObjectPtrCodec{}
+	objectPtrSliceCodec = bvalues.NewSliceSerializer[*ObjectPtr](objectPtrCodec, nil)
+	sourceMapCodec      = bvalues.NewMapSerializer[int, parser.Pos](bvarint.Int, parser.PosCodec{}, nil)
+	stringSliceCodec    = bvalues.NewSliceSerializer[string](bvalues.String, nil)
+)
 
 // MakeObject creates a new object based on the given type code.
 // Returns nil if the type code is not recognised; callers should check
@@ -85,19 +95,21 @@ func MakeObject(code byte) Object {
 	return fn()
 }
 
+// ObjectCodec encodes and decodes Objects using the binco byte-slice format.
+// It is the serializer behind MarshalObject, UnmarshalObject and SizeOfObject,
+// and is used for bytecode constants and program globals.
+type ObjectCodec struct{}
+
+// ObjectPtrCodec encodes an *ObjectPtr cell (a closure free variable).
+type ObjectPtrCodec struct{}
+
 // SizeOfObjectPtr returns the size of the given object pointer.
 //
-// Must mirror the marshaler used in the _compiledFunction Free-slice
-// path, which calls MarshalObject(*ObjectPtr) — that dispatches to the
-// _objectPtr case which writes a 1-byte type tag plus the inner value.
-// Returning only SizeOfObject(*op.Value) would under-count by one byte
-// per free variable and cause MarshalSlice's trailing sentinel write to
-// panic with "slice bounds out of range" once the slice is non-empty.
+// Must mirror the marshaler used in the _compiledFunction Free-slice path,
+// which encodes each free variable as a full Object (a 1-byte type tag plus
+// the inner value).
 func SizeOfObjectPtr(op *ObjectPtr) int {
-	if op == nil || op.Value == nil {
-		return codec.SizeByte() + SizeOfObject(nil)
-	}
-	return codec.SizeByte() + SizeOfObject(*op.Value)
+	return objectPtrCodec.Size(op)
 }
 
 // TypeOfObject returns the type code of the given object.
@@ -153,8 +165,6 @@ func TypeOfObject(o Object) byte {
 		return _rangeObject
 	case *UserType:
 		return _userType
-	case *Native:
-		return _nativeLoader
 	default:
 		return 0
 	}
@@ -162,172 +172,67 @@ func TypeOfObject(o Object) byte {
 
 // SizeOfObject returns the size of the given object.
 func SizeOfObject(o Object) int {
-	if o == nil {
-		return codec.SizeByte()
-	}
-	switch TypeOfObject(o) {
-	case _undefined:
-		return codec.SizeByte()
-	case _bool:
-		return codec.SizeByte() + codec.SizeBool()
-	case _bytes:
-		return codec.SizeByte() + codec.SizeBytes(o.(*Bytes).Value)
-	case _char:
-		return codec.SizeByte() + codec.SizeInt32()
-	case _int:
-		return codec.SizeByte() + codec.SizeInt64()
-	case _int8:
-		return codec.SizeByte() + codec.SizeByte()
-	case _int16:
-		return codec.SizeByte() + codec.SizeInt16()
-	case _int32:
-		return codec.SizeByte() + codec.SizeInt32()
-	case _byte, _uint8:
-		return codec.SizeByte() + codec.SizeByte()
-	case _uint16:
-		return codec.SizeByte() + codec.SizeUint16()
-	case _uint:
-		return codec.SizeByte() + codec.SizeUint32()
-	case _uint64:
-		return codec.SizeByte() + codec.SizeUint64()
-	case _ptr:
-		// Ptr values must never be serialised; refuse at size-computation time.
-		panic("sizeof: Ptr cannot be serialised into bytecode")
-	case _float64:
-		return codec.SizeByte() + codec.SizeFloat64()
-	case _float32:
-		return codec.SizeByte() + codec.SizeFloat32()
-	case _string:
-		return codec.SizeByte() + codec.SizeString(o.(*String).Value)
-	case _array:
-		arr := o.(*Array)
-		arr.mu.RLock()
-		snap := append([]Object(nil), arr.Value...)
-		arr.mu.RUnlock()
-		return codec.SizeByte() + codec.SizeBool() + codec.SizeSlice(snap, SizeOfObject)
-	case _map:
-		m := o.(*Map)
-		m.mu.RLock()
-		snapM := make(map[string]Object, len(m.Value))
-		for k, v := range m.Value {
-			snapM[k] = v
-		}
-		modName := m.moduleName
-		m.mu.RUnlock()
-		return codec.SizeByte() + codec.SizeBool() + codec.SizeString(modName) + codec.SizeMap(snapM, codec.SizeString, SizeOfObject)
-	case _objectPtr:
-		v := o.(*ObjectPtr)
-		if v.Value != nil {
-			return codec.SizeByte() + SizeOfObject(*v.Value)
-		}
-		return codec.SizeByte() + SizeOfObject(nil)
-	case _compiledFunction:
-		s := codec.SizeBytes(o.(*CompiledFunction).Instructions)
-		s += codec.SizeInt(o.(*CompiledFunction).NumLocals)
-		s += codec.SizeInt(o.(*CompiledFunction).NumParameters)
-		s += codec.SizeBool()
-		s += codec.SizeMap(o.(*CompiledFunction).SourceMap, codec.SizeInt, parser.SizePos)
-		s += codec.SizeSlice[*ObjectPtr](o.(*CompiledFunction).Free, SizeOfObjectPtr)
-		return codec.SizeByte() + s
-	case _builtinFunction:
-		s := codec.SizeString(o.(*BuiltinFunction).Name)
-		return codec.SizeByte() + s
-	case _error:
-		return codec.SizeByte() + SizeOfObject(o.(*Error).Value)
-	case _rangeObject:
-		return codec.SizeByte() + codec.SizeInt64()*3
-	case _userType:
-		ut := o.(*UserType)
-		s := codec.SizeString(ut.Name)
-		s += codec.SizeByte() // Kind
-		s += codec.SizeSlice[string](ut.Fields, codec.SizeString)
-		s += codec.SizeSlice[string](ut.FieldTypes, codec.SizeString)
-		s += codec.SizeSlice[string](ut.Params, codec.SizeString)
-		s += codec.SizeSlice[string](ut.ParamTypes, codec.SizeString)
-		s += codec.SizeBool()            // VarArgs
-		s += codec.SizeInt(ut.NumParams) // NumParams
-		s += codec.SizeString(ut.Result)
-		s += codec.SizeString(ut.Underlying)
-		return codec.SizeByte() + s
-	case _nativeLoader:
-		nl := o.(*Native)
-		s := codec.SizeString(nl.Path)
-		s += codec.SizeInt(len(nl.Structs))
-		for _, st := range nl.Structs {
-			s += codec.SizeString(st.Name)
-			s += codec.SizeInt(len(st.Fields))
-			for _, f := range st.Fields {
-				s += codec.SizeString(f.Name)
-				s += codec.SizeByte()             // Kind
-				s += codec.SizeInt(f.StructIdx)   // StructIdx
-				s += codec.SizeBool()             // Pointer
-			}
-		}
-		s += codec.SizeInt(len(nl.Funcs))
-		for _, f := range nl.Funcs {
-			s += codec.SizeString(f.Name)
-			s += codec.SizeByte() // Return kind
-			s += codec.SizeInt(f.ReturnStructIdx)
-			s += codec.SizeBool()
-			s += codec.SizeInt(len(f.Params))
-			s += len(f.Params) * codec.SizeByte()
-			s += codec.SizeInt(len(f.ParamStructIdx))
-			for _, idx := range f.ParamStructIdx {
-				s += codec.SizeInt(idx)
-			}
-			s += codec.SizeInt(len(f.ParamPointer))
-			s += len(f.ParamPointer) * codec.SizeBool()
-		}
-		return codec.SizeByte() + s
-	default:
-		panic("sizeof: unsupported type: " + o.TypeName())
-	}
+	return ObjectCodec{}.Size(o)
 }
 
 // MarshalObject marshals the given object into a byte slice.
 func MarshalObject(n int, b []byte, o Object) int {
+	return n + ObjectCodec{}.Marshal(o, b[n:])
+}
+
+// UnmarshalObject unmarshals the given byte slice into an object.
+func UnmarshalObject(nn int, b []byte) (n int, o Object, err error) {
+	o, n, err = ObjectCodec{}.Unmarshal(b[nn:])
+	if err != nil {
+		return nn, nil, err
+	}
+	return nn + n, o, nil
+}
+
+// Marshal encodes o into bs and returns the number of bytes written.
+func (ObjectCodec) Marshal(o Object, bs []byte) int {
 	if o == nil {
-		return codec.MarshalByte(n, b, 0)
+		return bvarint.Uint8.Marshal(0, bs)
 	}
 	switch TypeOfObject(o) {
 	case _undefined:
-		n = codec.MarshalByte(n, b, _undefined)
+		return bvarint.Uint8.Marshal(_undefined, bs)
 	case _bool:
-		n = codec.MarshalByte(n, b, _bool)
-		n = codec.MarshalBool(n, b, o.(*Bool).value)
+		n := bvarint.Uint8.Marshal(_bool, bs)
+		return n + bvalues.Bool.Marshal(o.(*Bool).value, bs[n:])
 	case _bytes:
-		n = codec.MarshalByte(n, b, _bytes)
-		n = codec.MarshalBytes(n, b, o.(*Bytes).Value)
+		n := bvarint.Uint8.Marshal(_bytes, bs)
+		return n + bvalues.ByteSlice.Marshal(o.(*Bytes).Value, bs[n:])
 	case _char:
-		n = codec.MarshalByte(n, b, _char)
-		n = codec.MarshalInt32(n, b, o.(*Char).Value)
+		n := bvarint.Uint8.Marshal(_char, bs)
+		return n + bvarint.Int32.Marshal(o.(*Char).Value, bs[n:])
 	case _int:
-		n = codec.MarshalByte(n, b, _int)
-		n = codec.MarshalInt64(n, b, o.(*Int).Value)
+		n := bvarint.Uint8.Marshal(_int, bs)
+		return n + bvarint.Int64.Marshal(o.(*Int).Value, bs[n:])
 	case _int8:
-		n = codec.MarshalByte(n, b, _int8)
-		n = codec.MarshalByte(n, b, byte(o.(*Int8).Value))
+		n := bvarint.Uint8.Marshal(_int8, bs)
+		return n + bscalar.Int8.Marshal(o.(*Int8).Value, bs[n:])
 	case _int16:
-		n = codec.MarshalByte(n, b, _int16)
-		n = codec.MarshalInt16(n, b, o.(*Int16).Value)
+		n := bvarint.Uint8.Marshal(_int16, bs)
+		return n + bvarint.Int16.Marshal(o.(*Int16).Value, bs[n:])
 	case _int32:
-		n = codec.MarshalByte(n, b, _int32)
-		n = codec.MarshalInt32(n, b, o.(*Int32).Value)
+		n := bvarint.Uint8.Marshal(_int32, bs)
+		return n + bvarint.Int32.Marshal(o.(*Int32).Value, bs[n:])
 	case _byte:
-		n = codec.MarshalByte(n, b, _byte)
-		n = codec.MarshalByte(n, b, o.(*Byte).Value)
+		n := bvarint.Uint8.Marshal(_byte, bs)
+		return n + bscalar.Byte.Marshal(o.(*Byte).Value, bs[n:])
 	case _uint8:
-		n = codec.MarshalByte(n, b, _uint8)
-		n = codec.MarshalByte(n, b, o.(*Uint8).Value)
+		n := bvarint.Uint8.Marshal(_uint8, bs)
+		return n + bscalar.Uint8.Marshal(o.(*Uint8).Value, bs[n:])
 	case _uint16:
-		n = codec.MarshalByte(n, b, _uint16)
-		n = codec.MarshalUint16(n, b, o.(*Uint16).Value)
+		n := bvarint.Uint8.Marshal(_uint16, bs)
+		return n + bvarint.Uint16.Marshal(o.(*Uint16).Value, bs[n:])
 	case _uint:
-		n = codec.MarshalByte(n, b, _uint)
-		n = codec.MarshalUint32(n, b, o.(*Uint).Value)
+		n := bvarint.Uint8.Marshal(_uint, bs)
+		return n + bvarint.Uint32.Marshal(o.(*Uint).Value, bs[n:])
 	case _uint64:
-		n = codec.MarshalByte(n, b, _uint64)
-		n = codec.MarshalUint64(n, b, o.(*Uint64).Value)
+		n := bvarint.Uint8.Marshal(_uint64, bs)
+		return n + bvarint.Uint64.Marshal(o.(*Uint64).Value, bs[n:])
 	case _ptr:
 		// Ptr values are process-local and must never be serialised into
 		// bytecode; doing so would let a crafted bytecode file inject
@@ -335,23 +240,23 @@ func MarshalObject(n int, b []byte, o Object) int {
 		// from integer).
 		panic("marshal: Ptr cannot be serialised into bytecode")
 	case _float64:
-		n = codec.MarshalByte(n, b, _float64)
-		n = codec.MarshalFloat64(n, b, o.(*Float64).Value)
+		n := bvarint.Uint8.Marshal(_float64, bs)
+		return n + bvarint.Float64.Marshal(o.(*Float64).Value, bs[n:])
 	case _float32:
-		n = codec.MarshalByte(n, b, _float32)
-		n = codec.MarshalFloat32(n, b, o.(*Float32).Value)
+		n := bvarint.Uint8.Marshal(_float32, bs)
+		return n + bvarint.Float32.Marshal(o.(*Float32).Value, bs[n:])
 	case _string:
-		n = codec.MarshalByte(n, b, _string)
-		n = codec.MarshalString(n, b, o.(*String).Value)
+		n := bvarint.Uint8.Marshal(_string, bs)
+		return n + bvalues.String.Marshal(o.(*String).Value, bs[n:])
 	case _array:
 		arr := o.(*Array)
 		arr.mu.RLock()
 		snap := append([]Object(nil), arr.Value...)
 		frozen := arr.Frozen
 		arr.mu.RUnlock()
-		n = codec.MarshalByte(n, b, _array)
-		n = codec.MarshalBool(n, b, frozen)
-		n = codec.MarshalSlice(n, b, snap, MarshalObject)
+		n := bvarint.Uint8.Marshal(_array, bs)
+		n += bvalues.Bool.Marshal(frozen, bs[n:])
+		return n + objectSliceCodec.Marshal(snap, bs[n:])
 	case _map:
 		m := o.(*Map)
 		m.mu.RLock()
@@ -362,464 +267,522 @@ func MarshalObject(n int, b []byte, o Object) int {
 		frozen := m.Frozen
 		modName := m.moduleName
 		m.mu.RUnlock()
-		n = codec.MarshalByte(n, b, _map)
-		n = codec.MarshalBool(n, b, frozen)
-		n = codec.MarshalString(n, b, modName)
-		n = codec.MarshalMap(n, b, snapM, codec.MarshalString, MarshalObject)
+		n := bvarint.Uint8.Marshal(_map, bs)
+		n += bvalues.Bool.Marshal(frozen, bs[n:])
+		n += bvalues.String.Marshal(modName, bs[n:])
+		return n + objectMapCodec.Marshal(snapM, bs[n:])
 	case _objectPtr:
-		n = codec.MarshalByte(n, b, _objectPtr)
-		if o.(*ObjectPtr).Value != nil {
-			n = MarshalObject(n, b, *o.(*ObjectPtr).Value)
+		op := o.(*ObjectPtr)
+		n := bvarint.Uint8.Marshal(_objectPtr, bs)
+		if op.Value != nil {
+			n += ObjectCodec{}.Marshal(*op.Value, bs[n:])
 		} else {
-			n = MarshalObject(n, b, nil)
+			n += ObjectCodec{}.Marshal(nil, bs[n:])
 		}
+		return n
 	case _compiledFunction:
 		v := o.(*CompiledFunction)
-		n = codec.MarshalByte(n, b, _compiledFunction)
-		n = codec.MarshalBytes(n, b, v.Instructions)
-		n = codec.MarshalInt(n, b, v.NumLocals)
-		n = codec.MarshalInt(n, b, v.NumParameters)
-		n = codec.MarshalBool(n, b, v.VarArgs)
-		n = codec.MarshalMap(n, b, v.SourceMap, codec.MarshalInt, parser.MarshalPos)
-		n = codec.MarshalSlice(n, b, v.Free, func(n int, b []byte, o *ObjectPtr) int { return MarshalObject(n, b, o) })
+		n := bvarint.Uint8.Marshal(_compiledFunction, bs)
+		n += bvalues.ByteSlice.Marshal(v.Instructions, bs[n:])
+		n += bvarint.Int.Marshal(v.NumLocals, bs[n:])
+		n += bvarint.Int.Marshal(v.NumParameters, bs[n:])
+		n += bvalues.Bool.Marshal(v.VarArgs, bs[n:])
+		n += sourceMapCodec.Marshal(v.SourceMap, bs[n:])
+		n += objectPtrSliceCodec.Marshal(v.Free, bs[n:])
+		return n
 	case _builtinFunction:
-		n = codec.MarshalByte(n, b, _builtinFunction)
-		n = codec.MarshalString(n, b, o.(*BuiltinFunction).Name)
+		n := bvarint.Uint8.Marshal(_builtinFunction, bs)
+		return n + bvalues.String.Marshal(o.(*BuiltinFunction).Name, bs[n:])
 	case _error:
-		n = codec.MarshalByte(n, b, _error)
-		n = MarshalObject(n, b, o.(*Error).Value)
+		n := bvarint.Uint8.Marshal(_error, bs)
+		return n + ObjectCodec{}.Marshal(o.(*Error).Value, bs[n:])
 	case _rangeObject:
 		r := o.(*RangeObject)
-		n = codec.MarshalByte(n, b, _rangeObject)
-		n = codec.MarshalInt64(n, b, r.Start)
-		n = codec.MarshalInt64(n, b, r.Stop)
-		n = codec.MarshalInt64(n, b, r.Step)
+		n := bvarint.Uint8.Marshal(_rangeObject, bs)
+		n += bvarint.Int64.Marshal(r.Start, bs[n:])
+		n += bvarint.Int64.Marshal(r.Stop, bs[n:])
+		n += bvarint.Int64.Marshal(r.Step, bs[n:])
+		return n
 	case _userType:
 		ut := o.(*UserType)
-		n = codec.MarshalByte(n, b, _userType)
-		n = codec.MarshalString(n, b, ut.Name)
-		n = codec.MarshalByte(n, b, byte(ut.Kind))
-		n = codec.MarshalSlice[string](n, b, ut.Fields, codec.MarshalString)
-		n = codec.MarshalSlice[string](n, b, ut.FieldTypes, codec.MarshalString)
-		n = codec.MarshalSlice[string](n, b, ut.Params, codec.MarshalString)
-		n = codec.MarshalSlice[string](n, b, ut.ParamTypes, codec.MarshalString)
-		n = codec.MarshalBool(n, b, ut.VarArgs)
-		n = codec.MarshalInt(n, b, ut.NumParams)
-		n = codec.MarshalString(n, b, ut.Result)
-		n = codec.MarshalString(n, b, ut.Underlying)
-	case _nativeLoader:
-		nl := o.(*Native)
-		n = codec.MarshalByte(n, b, _nativeLoader)
-		n = codec.MarshalString(n, b, nl.Path)
-		n = codec.MarshalInt(n, b, len(nl.Structs))
-		for _, st := range nl.Structs {
-			n = codec.MarshalString(n, b, st.Name)
-			n = codec.MarshalInt(n, b, len(st.Fields))
-			for _, f := range st.Fields {
-				n = codec.MarshalString(n, b, f.Name)
-				n = codec.MarshalByte(n, b, byte(f.Kind))
-				n = codec.MarshalInt(n, b, f.StructIdx)
-				n = codec.MarshalBool(n, b, f.Pointer)
-			}
-		}
-		n = codec.MarshalInt(n, b, len(nl.Funcs))
-		for _, f := range nl.Funcs {
-			n = codec.MarshalString(n, b, f.Name)
-			n = codec.MarshalByte(n, b, byte(f.Return))
-			n = codec.MarshalInt(n, b, f.ReturnStructIdx)
-			n = codec.MarshalBool(n, b, f.ReturnPointer)
-			n = codec.MarshalInt(n, b, len(f.Params))
-			for _, p := range f.Params {
-				n = codec.MarshalByte(n, b, byte(p))
-			}
-			n = codec.MarshalInt(n, b, len(f.ParamStructIdx))
-			for _, idx := range f.ParamStructIdx {
-				n = codec.MarshalInt(n, b, idx)
-			}
-			n = codec.MarshalInt(n, b, len(f.ParamPointer))
-			for _, p := range f.ParamPointer {
-				n = codec.MarshalBool(n, b, p)
-			}
-		}
+		n := bvarint.Uint8.Marshal(_userType, bs)
+		n += bvalues.String.Marshal(ut.Name, bs[n:])
+		n += bvarint.Uint8.Marshal(byte(ut.Kind), bs[n:])
+		n += stringSliceCodec.Marshal(ut.Fields, bs[n:])
+		n += stringSliceCodec.Marshal(ut.FieldTypes, bs[n:])
+		n += stringSliceCodec.Marshal(ut.Params, bs[n:])
+		n += stringSliceCodec.Marshal(ut.ParamTypes, bs[n:])
+		n += bvalues.Bool.Marshal(ut.VarArgs, bs[n:])
+		n += bvarint.Int.Marshal(ut.NumParams, bs[n:])
+		n += bvalues.String.Marshal(ut.Result, bs[n:])
+		n += bvalues.String.Marshal(ut.Underlying, bs[n:])
+		return n
 	default:
 		panic("marshal: unsupported type: " + o.TypeName())
 	}
-	return n
 }
 
-// UnmarshalObject unmarshals the given byte slice into an object.
-func UnmarshalObject(nn int, b []byte) (n int, o Object, err error) {
-	if nn >= len(b) {
-		return nn, nil, errors.New("unmarshal: buffer too small to read type code")
-	}
-	if b[nn] == 0 {
-		return nn + 1, nil, nil
-	}
-	var t byte
-	n, t, err = codec.UnmarshalByte(nn, b)
+// Unmarshal decodes one Object from bs and returns the bytes consumed.
+func (ObjectCodec) Unmarshal(bs []byte) (o Object, n int, err error) {
+	tag, n, err := bvarint.Uint8.Unmarshal(bs)
 	if err != nil {
-		return nn, nil, err
+		return nil, 0, err
 	}
-	o = MakeObject(t)
+	if tag == 0 {
+		return nil, n, nil
+	}
+	o = MakeObject(tag)
 	if o == nil {
-		return nn, nil, fmt.Errorf("unmarshal: unknown object type code: %d", t)
+		return nil, n, fmt.Errorf("unmarshal: unknown object type code: %d", tag)
 	}
-	switch t {
+	switch tag {
 	case _undefined:
-		return n, o, nil
+		return o, n, nil
 	case _bool:
-		n, o.(*Bool).value, err = codec.UnmarshalBool(n, b)
+		v, read, err := bvalues.Bool.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Bool).value = v
+		return o, n + read, nil
 	case _bytes:
-		n, o.(*Bytes).Value, err = codec.UnmarshalBytes(n, b)
+		v, read, err := bvalues.ByteSlice.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Bytes).Value = v
+		return o, n + read, nil
 	case _char:
-		n, o.(*Char).Value, err = codec.UnmarshalInt32(n, b)
+		v, read, err := bvarint.Int32.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Char).Value = v
+		return o, n + read, nil
 	case _int:
-		n, o.(*Int).Value, err = codec.UnmarshalInt64(n, b)
+		v, read, err := bvarint.Int64.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Int).Value = v
+		return o, n + read, nil
 	case _int8:
-		var u byte
-		n, u, err = codec.UnmarshalByte(n, b)
+		v, read, err := bscalar.Int8.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		o.(*Int8).Value = int8(u)
-		return n, o, nil
+		o.(*Int8).Value = v
+		return o, n + read, nil
 	case _int16:
-		n, o.(*Int16).Value, err = codec.UnmarshalInt16(n, b)
+		v, read, err := bvarint.Int16.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Int16).Value = v
+		return o, n + read, nil
 	case _int32:
-		n, o.(*Int32).Value, err = codec.UnmarshalInt32(n, b)
+		v, read, err := bvarint.Int32.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Int32).Value = v
+		return o, n + read, nil
 	case _byte:
-		n, o.(*Byte).Value, err = codec.UnmarshalByte(n, b)
+		v, read, err := bscalar.Byte.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Byte).Value = v
+		return o, n + read, nil
 	case _uint8:
-		n, o.(*Uint8).Value, err = codec.UnmarshalByte(n, b)
+		v, read, err := bscalar.Uint8.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Uint8).Value = v
+		return o, n + read, nil
 	case _uint16:
-		n, o.(*Uint16).Value, err = codec.UnmarshalUint16(n, b)
+		v, read, err := bvarint.Uint16.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Uint16).Value = v
+		return o, n + read, nil
 	case _uint:
-		n, o.(*Uint).Value, err = codec.UnmarshalUint32(n, b)
+		v, read, err := bvarint.Uint32.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Uint).Value = v
+		return o, n + read, nil
 	case _uint64:
-		n, o.(*Uint64).Value, err = codec.UnmarshalUint64(n, b)
+		v, read, err := bvarint.Uint64.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Uint64).Value = v
+		return o, n + read, nil
 	case _ptr:
 		// Ptr values are process-local and must never be deserialised from
 		// bytecode; a crafted bytecode file could otherwise inject arbitrary
 		// pointer constants.
-		return nn, nil, errors.New("unmarshal: Ptr cannot be deserialised from bytecode")
+		return nil, n, errors.New("unmarshal: Ptr cannot be deserialised from bytecode")
 	case _float64:
-		n, o.(*Float64).Value, err = codec.UnmarshalFloat64(n, b)
+		v, read, err := bvarint.Float64.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Float64).Value = v
+		return o, n + read, nil
 	case _float32:
-		n, o.(*Float32).Value, err = codec.UnmarshalFloat32(n, b)
+		v, read, err := bvarint.Float32.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Float32).Value = v
+		return o, n + read, nil
 	case _string:
-		n, o.(*String).Value, err = codec.UnmarshalString(n, b)
+		v, read, err := bvalues.String.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*String).Value = v
+		return o, n + read, nil
 	case _array:
 		arr := o.(*Array)
-		n, arr.Frozen, err = codec.UnmarshalBool(n, b)
+		frozen, read, err := bvalues.Bool.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, arr.Value, err = codec.UnmarshalSlice[Object](n, b, UnmarshalObject)
+		n += read
+		values, read, err := objectSliceCodec.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		arr.Frozen = frozen
+		arr.Value = values
+		return o, n + read, nil
 	case _map:
 		m := o.(*Map)
-		n, m.Frozen, err = codec.UnmarshalBool(n, b)
+		frozen, read, err := bvalues.Bool.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, m.moduleName, err = codec.UnmarshalString(n, b)
+		n += read
+		modName, read, err := bvalues.String.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, m.Value, err = codec.UnmarshalMap[string, Object](n, b, codec.UnmarshalString, UnmarshalObject)
+		n += read
+		values, read, err := objectMapCodec.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		m.Frozen = frozen
+		m.moduleName = modName
+		m.Value = values
+		return o, n + read, nil
 	case _objectPtr:
-		var v Object
-		n, v, err = UnmarshalObject(n, b)
+		op := o.(*ObjectPtr)
+		value, read, err := ObjectCodec{}.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		if _, isUndefined := v.(*Undefined); !isUndefined {
-			o.(*ObjectPtr).Value = &v
+		n += read
+		if _, isUndefined := value.(*Undefined); !isUndefined {
+			op.Value = &value
 		}
-		return n, o, nil
+		return op, n, nil
 	case _compiledFunction:
-		n, o.(*CompiledFunction).Instructions, err = codec.UnmarshalBytes(n, b)
+		v := o.(*CompiledFunction)
+		instructions, read, err := bvalues.ByteSlice.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, o.(*CompiledFunction).NumLocals, err = codec.UnmarshalInt(n, b)
+		n += read
+		numLocals, read, err := bvarint.Int.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, o.(*CompiledFunction).NumParameters, err = codec.UnmarshalInt(n, b)
+		n += read
+		numParameters, read, err := bvarint.Int.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, o.(*CompiledFunction).VarArgs, err = codec.UnmarshalBool(n, b)
+		n += read
+		varArgs, read, err := bvalues.Bool.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, o.(*CompiledFunction).SourceMap, err = codec.UnmarshalMap[int, parser.Pos](n, b, codec.UnmarshalInt, parser.UnmarshalPos)
+		n += read
+		sourceMap, read, err := sourceMapCodec.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, o.(*CompiledFunction).Free, err = codec.UnmarshalSlice[*ObjectPtr](n, b, func(nn int, b []byte) (n int, o *ObjectPtr, err error) {
-			var v Object
-			n, v, err = UnmarshalObject(nn, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			var ok bool
-			o, ok = v.(*ObjectPtr)
-			if !ok {
-				return nn, nil, errors.New("expected *ObjectPtr")
-			}
-			return n, o, nil
-		})
+		n += read
+		free, read, err := objectPtrSliceCodec.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
-
+		n += read
+		v.Instructions = instructions
+		v.NumLocals = numLocals
+		v.NumParameters = numParameters
+		v.VarArgs = varArgs
+		v.SourceMap = sourceMap
+		v.Free = free
+		return o, n, nil
 	case _builtinFunction:
-		n, o.(*BuiltinFunction).Name, err = codec.UnmarshalString(n, b)
+		v, read, err := bvalues.String.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*BuiltinFunction).Name = v
+		return o, n + read, nil
 	case _error:
-		n, o.(*Error).Value, err = UnmarshalObject(n, b)
+		v, read, err := ObjectCodec{}.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, o, nil
+		o.(*Error).Value = v
+		return o, n + read, nil
 	case _rangeObject:
 		r := o.(*RangeObject)
-		n, r.Start, err = codec.UnmarshalInt64(n, b)
+		start, read, err := bvarint.Int64.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, r.Stop, err = codec.UnmarshalInt64(n, b)
+		n += read
+		stop, read, err := bvarint.Int64.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, r.Step, err = codec.UnmarshalInt64(n, b)
+		n += read
+		step, read, err := bvarint.Int64.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, r, nil
+		n += read
+		r.Start = start
+		r.Stop = stop
+		r.Step = step
+		return r, n, nil
 	case _userType:
 		ut := o.(*UserType)
-		n, ut.Name, err = codec.UnmarshalString(n, b)
+		name, read, err := bvalues.String.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		var kindByte byte
-		n, kindByte, err = codec.UnmarshalByte(n, b)
+		n += read
+		kind, read, err := bvarint.Uint8.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		ut.Kind = UserTypeKind(kindByte)
-		n, ut.Fields, err = codec.UnmarshalSlice[string](n, b, codec.UnmarshalString)
+		n += read
+		fields, read, err := stringSliceCodec.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, ut.FieldTypes, err = codec.UnmarshalSlice[string](n, b, codec.UnmarshalString)
+		n += read
+		fieldTypes, read, err := stringSliceCodec.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, ut.Params, err = codec.UnmarshalSlice[string](n, b, codec.UnmarshalString)
+		n += read
+		params, read, err := stringSliceCodec.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, ut.ParamTypes, err = codec.UnmarshalSlice[string](n, b, codec.UnmarshalString)
+		n += read
+		paramTypes, read, err := stringSliceCodec.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, ut.VarArgs, err = codec.UnmarshalBool(n, b)
+		n += read
+		varArgs, read, err := bvalues.Bool.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, ut.NumParams, err = codec.UnmarshalInt(n, b)
+		n += read
+		numParams, read, err := bvarint.Int.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, ut.Result, err = codec.UnmarshalString(n, b)
+		n += read
+		result, read, err := bvalues.String.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		n, ut.Underlying, err = codec.UnmarshalString(n, b)
+		n += read
+		underlying, read, err := bvalues.String.Unmarshal(bs[n:])
 		if err != nil {
-			return nn, nil, err
+			return nil, n, err
 		}
-		return n, ut, nil
-	case _nativeLoader:
-		nl := o.(*Native)
-		n, nl.Path, err = codec.UnmarshalString(n, b)
-		if err != nil {
-			return nn, nil, err
-		}
-		var numStructs int
-		n, numStructs, err = codec.UnmarshalInt(n, b)
-		if err != nil {
-			return nn, nil, err
-		}
-		nl.Structs = make([]NativeStructSpec, numStructs)
-		for i := range nl.Structs {
-			n, nl.Structs[i].Name, err = codec.UnmarshalString(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			var numFields int
-			n, numFields, err = codec.UnmarshalInt(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			nl.Structs[i].Fields = make([]NativeStructFieldSpec, numFields)
-			for j := range nl.Structs[i].Fields {
-				n, nl.Structs[i].Fields[j].Name, err = codec.UnmarshalString(n, b)
-				if err != nil {
-					return nn, nil, err
-				}
-				var kb byte
-				n, kb, err = codec.UnmarshalByte(n, b)
-				if err != nil {
-					return nn, nil, err
-				}
-				nl.Structs[i].Fields[j].Kind = NativeKind(kb)
-				n, nl.Structs[i].Fields[j].StructIdx, err = codec.UnmarshalInt(n, b)
-				if err != nil {
-					return nn, nil, err
-				}
-				n, nl.Structs[i].Fields[j].Pointer, err = codec.UnmarshalBool(n, b)
-				if err != nil {
-					return nn, nil, err
-				}
-			}
-		}
-		var numFuncs int
-		n, numFuncs, err = codec.UnmarshalInt(n, b)
-		if err != nil {
-			return nn, nil, err
-		}
-		nl.Funcs = make([]NativeFuncSpec, numFuncs)
-		for i := range nl.Funcs {
-			n, nl.Funcs[i].Name, err = codec.UnmarshalString(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			var retByte byte
-			n, retByte, err = codec.UnmarshalByte(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			nl.Funcs[i].Return = NativeKind(retByte)
-			n, nl.Funcs[i].ReturnStructIdx, err = codec.UnmarshalInt(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			n, nl.Funcs[i].ReturnPointer, err = codec.UnmarshalBool(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			var numParams int
-			n, numParams, err = codec.UnmarshalInt(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			nl.Funcs[i].Params = make([]NativeKind, numParams)
-			for j := range nl.Funcs[i].Params {
-				var pb byte
-				n, pb, err = codec.UnmarshalByte(n, b)
-				if err != nil {
-					return nn, nil, err
-				}
-				nl.Funcs[i].Params[j] = NativeKind(pb)
-			}
-			var numIdx int
-			n, numIdx, err = codec.UnmarshalInt(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			nl.Funcs[i].ParamStructIdx = make([]int, numIdx)
-			for j := range nl.Funcs[i].ParamStructIdx {
-				n, nl.Funcs[i].ParamStructIdx[j], err = codec.UnmarshalInt(n, b)
-				if err != nil {
-					return nn, nil, err
-				}
-			}
-			var numPtr int
-			n, numPtr, err = codec.UnmarshalInt(n, b)
-			if err != nil {
-				return nn, nil, err
-			}
-			nl.Funcs[i].ParamPointer = make([]bool, numPtr)
-			for j := range nl.Funcs[i].ParamPointer {
-				n, nl.Funcs[i].ParamPointer[j], err = codec.UnmarshalBool(n, b)
-				if err != nil {
-					return nn, nil, err
-				}
-			}
-		}
-		return n, nl, nil
+		n += read
+		ut.Name = name
+		ut.Kind = UserTypeKind(kind)
+		ut.Fields = fields
+		ut.FieldTypes = fieldTypes
+		ut.Params = params
+		ut.ParamTypes = paramTypes
+		ut.VarArgs = varArgs
+		ut.NumParams = numParams
+		ut.Result = result
+		ut.Underlying = underlying
+		return ut, n, nil
 	}
-	return nn, nil, errors.New("unmarshal: unsupported type: " + o.TypeName())
+	return nil, n, errors.New("unmarshal: unsupported type: " + o.TypeName())
+}
+
+// Size reports the number of bytes Marshal writes for o.
+func (ObjectCodec) Size(o Object) int {
+	if o == nil {
+		return bvarint.Uint8.Size(0)
+	}
+	switch TypeOfObject(o) {
+	case _undefined:
+		return bvarint.Uint8.Size(_undefined)
+	case _bool:
+		return bvarint.Uint8.Size(_bool) + bvalues.Bool.Size(false)
+	case _bytes:
+		return bvarint.Uint8.Size(_bytes) + bvalues.ByteSlice.Size(o.(*Bytes).Value)
+	case _char:
+		return bvarint.Uint8.Size(_char) + bvarint.Int32.Size(o.(*Char).Value)
+	case _int:
+		return bvarint.Uint8.Size(_int) + bvarint.Int64.Size(o.(*Int).Value)
+	case _int8:
+		return bvarint.Uint8.Size(_int8) + bscalar.Int8.Size(o.(*Int8).Value)
+	case _int16:
+		return bvarint.Uint8.Size(_int16) + bvarint.Int16.Size(o.(*Int16).Value)
+	case _int32:
+		return bvarint.Uint8.Size(_int32) + bvarint.Int32.Size(o.(*Int32).Value)
+	case _byte:
+		return bvarint.Uint8.Size(_byte) + bscalar.Byte.Size(o.(*Byte).Value)
+	case _uint8:
+		return bvarint.Uint8.Size(_uint8) + bscalar.Uint8.Size(o.(*Uint8).Value)
+	case _uint16:
+		return bvarint.Uint8.Size(_uint16) + bvarint.Uint16.Size(o.(*Uint16).Value)
+	case _uint:
+		return bvarint.Uint8.Size(_uint) + bvarint.Uint32.Size(o.(*Uint).Value)
+	case _uint64:
+		return bvarint.Uint8.Size(_uint64) + bvarint.Uint64.Size(o.(*Uint64).Value)
+	case _ptr:
+		// Ptr values must never be serialised; refuse at size-computation time.
+		panic("sizeof: Ptr cannot be serialised into bytecode")
+	case _float64:
+		return bvarint.Uint8.Size(_float64) + bvarint.Float64.Size(o.(*Float64).Value)
+	case _float32:
+		return bvarint.Uint8.Size(_float32) + bvarint.Float32.Size(o.(*Float32).Value)
+	case _string:
+		return bvarint.Uint8.Size(_string) + bvalues.String.Size(o.(*String).Value)
+	case _array:
+		arr := o.(*Array)
+		arr.mu.RLock()
+		snap := append([]Object(nil), arr.Value...)
+		frozen := arr.Frozen
+		arr.mu.RUnlock()
+		return bvarint.Uint8.Size(_array) +
+			bvalues.Bool.Size(frozen) +
+			objectSliceCodec.Size(snap)
+	case _map:
+		m := o.(*Map)
+		m.mu.RLock()
+		snapM := make(map[string]Object, len(m.Value))
+		for k, v := range m.Value {
+			snapM[k] = v
+		}
+		frozen := m.Frozen
+		modName := m.moduleName
+		m.mu.RUnlock()
+		return bvarint.Uint8.Size(_map) +
+			bvalues.Bool.Size(frozen) +
+			bvalues.String.Size(modName) +
+			objectMapCodec.Size(snapM)
+	case _objectPtr:
+		op := o.(*ObjectPtr)
+		size := bvarint.Uint8.Size(_objectPtr)
+		if op.Value != nil {
+			return size + ObjectCodec{}.Size(*op.Value)
+		}
+		return size + ObjectCodec{}.Size(nil)
+	case _compiledFunction:
+		v := o.(*CompiledFunction)
+		return bvarint.Uint8.Size(_compiledFunction) +
+			bvalues.ByteSlice.Size(v.Instructions) +
+			bvarint.Int.Size(v.NumLocals) +
+			bvarint.Int.Size(v.NumParameters) +
+			bvalues.Bool.Size(v.VarArgs) +
+			sourceMapCodec.Size(v.SourceMap) +
+			objectPtrSliceCodec.Size(v.Free)
+	case _builtinFunction:
+		return bvarint.Uint8.Size(_builtinFunction) +
+			bvalues.String.Size(o.(*BuiltinFunction).Name)
+	case _error:
+		return bvarint.Uint8.Size(_error) + ObjectCodec{}.Size(o.(*Error).Value)
+	case _rangeObject:
+		r := o.(*RangeObject)
+		return bvarint.Uint8.Size(_rangeObject) +
+			bvarint.Int64.Size(r.Start) +
+			bvarint.Int64.Size(r.Stop) +
+			bvarint.Int64.Size(r.Step)
+	case _userType:
+		ut := o.(*UserType)
+		return bvarint.Uint8.Size(_userType) +
+			bvalues.String.Size(ut.Name) +
+			bvarint.Uint8.Size(byte(ut.Kind)) +
+			stringSliceCodec.Size(ut.Fields) +
+			stringSliceCodec.Size(ut.FieldTypes) +
+			stringSliceCodec.Size(ut.Params) +
+			stringSliceCodec.Size(ut.ParamTypes) +
+			bvalues.Bool.Size(ut.VarArgs) +
+			bvarint.Int.Size(ut.NumParams) +
+			bvalues.String.Size(ut.Result) +
+			bvalues.String.Size(ut.Underlying)
+	default:
+		panic("sizeof: unsupported type: " + o.TypeName())
+	}
+}
+
+// Skip advances over one encoded Object.
+func (c ObjectCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
+
+// Marshal writes p into bs.
+func (ObjectPtrCodec) Marshal(p *ObjectPtr, bs []byte) int {
+	if p == nil {
+		return ObjectCodec{}.Marshal(nil, bs)
+	}
+	return ObjectCodec{}.Marshal(p, bs)
+}
+
+// Size reports the number of bytes Marshal writes for p.
+func (ObjectPtrCodec) Size(p *ObjectPtr) int {
+	if p == nil {
+		return ObjectCodec{}.Size(nil)
+	}
+	return ObjectCodec{}.Size(p)
+}
+
+// Skip advances over one encoded *ObjectPtr.
+func (c ObjectPtrCodec) Skip(bs []byte) (int, error) {
+	_, n, err := c.Unmarshal(bs)
+	return n, err
+}
+
+// Unmarshal decodes one *ObjectPtr from bs.
+func (ObjectPtrCodec) Unmarshal(bs []byte) (*ObjectPtr, int, error) {
+	o, n, err := ObjectCodec{}.Unmarshal(bs)
+	if err != nil {
+		return nil, n, err
+	}
+	if o == nil {
+		return nil, n, nil
+	}
+	op, ok := o.(*ObjectPtr)
+	if !ok {
+		return nil, n, errors.New("expected *ObjectPtr")
+	}
+	return op, n, nil
 }

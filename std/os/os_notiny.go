@@ -17,7 +17,7 @@ func init() {
 		m := makeOSFileOrig(file)
 
 		// chown(uid int, gid int) => true/error
-		m["chown"] = &vm.BuiltinFunction{Name: "chown", Value: module.Func(file.Chown)}
+		m.Value["chown"] = &vm.BuiltinFunction{Name: "chown", Value: module.Func(file.Chown)}
 
 		return m
 	}
@@ -27,7 +27,7 @@ func init() {
 		m := makeOSProcessStateOrig(state)
 
 		// additional tinygo-specific modifications can be added here
-		m["pid"] = &vm.BuiltinFunction{Name: "pid", Value: module.Func(state.Pid)}
+		m.Value["pid"] = &vm.BuiltinFunction{Name: "pid", Value: module.Func(state.Pid)}
 
 		return m
 	}

@@ -1,8 +1,8 @@
 module github.com/malivvan/rumo
 
-go 1.26.2
+go 1.27.3
 
 require (
-	github.com/ebitengine/purego v0.10.0
+	github.com/malivvan/binco v1.2.0
 	golang.org/x/text v0.37.0
 )

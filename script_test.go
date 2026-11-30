@@ -3,7 +3,6 @@ package rumo_test
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash/crc64"
@@ -13,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
 
 	"github.com/malivvan/rumo"
 
@@ -54,7 +55,9 @@ func TestBytecodeIntegrity(t *testing.T) {
 	const headerSize = 10
 
 	// The body size is encoded in header bytes [6:10].
-	bodySize := int(binary.LittleEndian.Uint32(data[6:10]))
+	bodySizeU32, _, err := bscalar.Uint32.Unmarshal(data[6:10])
+	require.NoError(t, err)
+	bodySize := int(bodySizeU32)
 
 	// With SHA-256 the total file should be header + body + 32.
 	wantTotal := headerSize + bodySize + 32
@@ -99,7 +102,7 @@ func TestBytecodeIntegrity(t *testing.T) {
 	tbl := crc64.MakeTable(crc64.ECMA)
 	h := crc64.New(tbl)
 	_, _ = h.Write(tamperedBody)
-	binary.LittleEndian.PutUint64(crcTampered[len(crcTampered)-8:], h.Sum64())
+	bscalar.Uint64.Marshal(h.Sum64(), crcTampered[len(crcTampered)-8:])
 
 	cx2 := new(rumo.Program)
 	if err := cx2.Unmarshal(crcTampered); err == nil {
@@ -110,7 +113,7 @@ func TestBytecodeIntegrity(t *testing.T) {
 
 	oldFormat := make([]byte, len(data))
 	copy(oldFormat, data)
-	binary.LittleEndian.PutUint16(oldFormat[4:6], 1) // downgrade version to 1
+	bscalar.Uint16.Marshal(1, oldFormat[4:6]) // downgrade version to 1
 
 	cx3 := new(rumo.Program)
 	if err := cx3.Unmarshal(oldFormat); err == nil {

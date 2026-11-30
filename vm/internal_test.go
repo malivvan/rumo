@@ -644,11 +644,11 @@ func TestUnmarshalObjectUnknownTypeDoesNotPanic(t *testing.T) {
 // array constant from a buffer whose varint-encoded length far exceeds the
 // remaining bytes does not cause a giant backing-slice allocation.
 //
-// A varint-encoded claim of 1<<20 Objects in a tiny buffer should return
-// ErrBufTooSmall immediately.  Before the fix, codec.UnmarshalSlice calls
-// make([]Object, 1<<20) — allocating ~8 MB of interface{} pointers — before
-// discovering the buffer is empty.  With a claim of 1<<31-1 the allocation
-// would be ~16 GB and crash the host process.
+// A varint-encoded claim of 1<<20 Objects in a tiny buffer should be rejected
+// immediately.  A decoder that sizes its backing slice from the claimed
+// length would allocate ~8 MB of interface{} pointers before discovering the
+// buffer is empty.  With a claim of 1<<31-1 the allocation would be ~16 GB
+// and crash the host process.
 func TestUnmarshalSliceLengthBombDoesNotAllocate(t *testing.T) {
 	const claimedLen = 1 << 20 // 1 048 576 elements
 

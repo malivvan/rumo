@@ -71,7 +71,7 @@ func TestStringRuneStrIterateCorrectness(t *testing.T) {
 //
 // Bytes.Iterate passes the raw Value slice directly into BytesIterator; there
 // is no snapshot. Any mutation of Bytes.Value after the iterator is created
-// (e.g. from a native-FFI callback) is immediately visible to the iterator,
+// (e.g. from a host callback) is immediately visible to the iterator,
 // violating iterator-isolation semantics and constituting a data race under
 // concurrent access. The fix snapshots the slice inside Iterate so the
 // iterator always sees the state at construction time.
@@ -81,7 +81,7 @@ func TestBytesIterateIsSnapshot(t *testing.T) {
 	iter := b.Iterate()
 
 	// Mutate the underlying slice after creating the iterator —
-	// simulating a native-FFI write or a concurrent BinaryOp result
+	// simulating a host write or a concurrent BinaryOp result
 	// that reuses the same backing array.
 	b.Value[0] = 99
 

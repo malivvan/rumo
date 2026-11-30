@@ -2,12 +2,13 @@ package rumo
 
 import (
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
+
+	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
 
 	"github.com/malivvan/rumo/vm"
 )
@@ -51,24 +52,9 @@ type Info struct {
 	// FileSet, in the order they were compiled.  This includes the main script
 	// and any imported source-module files.
 	SourceFiles []FileInfo
-	// NativeLibs is the sorted list of native shared-library paths (as stored
-	// in the bytecode) that the script requires via `native` statements.  An
-	// empty slice means no native FFI is needed.
-	NativeLibs []string
 	// Embeds lists every file that was baked into the bytecode at compile time
 	// via an //embed directive, in the order they were embedded.
 	Embeds []EmbedInfo
-}
-
-// NativeAvailable reports whether the shared library identified by name is
-// loadable on the current system using the same dlopen logic as the vm
-// package.  If the library can be opened, the resolved path (which equals
-// name) is returned; otherwise an empty string is returned.
-//
-// NativeAvailable always returns an empty string when the interpreter was not
-// compiled with -tags native, regardless of name.
-func NativeAvailable(name string) string {
-	return vm.ResolveNativePath(name)
 }
 
 // ModuleAvailable reports whether the named module is registered in the
@@ -82,29 +68,20 @@ func ModuleAvailable(name string) bool {
 }
 
 // CanRun reports whether every requirement of the bytecode described by Info
-// is satisfied by the current interpreter:
-//   - every module in Modules is available (ModuleAvailable returns true), and
-//   - if NativeLibs is non-empty, the interpreter was compiled with native FFI
-//     support (NativeAvailable returns a non-empty string for at least one
-//     name).  Individual library paths are not checked because a script may
-//     use a fallback chain (e.g. try gtk4, fall back to gtk3) where only one
-//     of the listed libraries needs to be present at runtime.
+// is satisfied by the current interpreter: every module in Modules must be
+// available (ModuleAvailable returns true).
 func (i *Info) CanRun() bool {
 	for _, m := range i.Modules {
 		if !ModuleAvailable(m) {
 			return false
 		}
 	}
-	if len(i.NativeLibs) > 0 && !vm.NativeSupported() {
-		return false
-	}
 	return true
 }
 
 // String returns a human-readable summary of the Info suitable for display in
 // a terminal.  Each required module is listed with a ✓ or ✗ availability
-// mark, and a top-level "Can Run" line gives the overall verdict.  Native
-// library dependencies are listed with their resolved path (or ✗ if not found).
+// mark, and a top-level "Can Run" line gives the overall verdict.
 func (i *Info) String() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "File Size:       %d bytes\n", i.FileSize)
@@ -120,20 +97,6 @@ func (i *Info) String() string {
 		}
 	} else {
 		fmt.Fprintf(&sb, "Modules:         (none)\n")
-	}
-
-	if len(i.NativeLibs) > 0 {
-		fmt.Fprintf(&sb, "Native Libs (%d):\n", len(i.NativeLibs))
-		for _, lib := range i.NativeLibs {
-			resolved := NativeAvailable(lib)
-			if resolved != "" {
-				fmt.Fprintf(&sb, "  ✓ %s  →  %s\n", lib, resolved)
-			} else {
-				fmt.Fprintf(&sb, "  ✗ %s  (not found)\n", lib)
-			}
-		}
-	} else {
-		fmt.Fprintf(&sb, "Native Libs:     (none)\n")
 	}
 
 	if len(i.SourceFiles) > 0 {
@@ -166,7 +129,7 @@ func boolMark(v bool) string {
 
 // Stat reads the compiled rumo bytecode at path, validates its header and
 // checksum, and returns an Info struct describing the file's metadata,
-// required modules, embedded source files, and native library dependencies.
+// required modules, and embedded source files.
 func Stat(path string) (*Info, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -188,12 +151,18 @@ func Stat(path string) (*Info, error) {
 		return nil, fmt.Errorf("stat: not a rumo bytecode file (bad magic %q)", string(head[:4]))
 	}
 
-	ver := binary.LittleEndian.Uint16(head[4:6])
+	ver, _, err := bscalar.Uint16.Unmarshal(head[4:6])
+	if err != nil {
+		return nil, fmt.Errorf("stat: invalid bytecode version: %w", err)
+	}
 	if ver != FormatVersion {
 		return nil, fmt.Errorf("stat: incompatible bytecode version: got %d, want %d", ver, FormatVersion)
 	}
 
-	size := binary.LittleEndian.Uint32(head[6:10])
+	size, _, err := bscalar.Uint32.Unmarshal(head[6:10])
+	if err != nil {
+		return nil, fmt.Errorf("stat: invalid bytecode size: %w", err)
+	}
 	if size != uint32(len(body)) {
 		return nil, fmt.Errorf("stat: body size mismatch: header says %d, actual %d", size, len(body))
 	}
@@ -231,18 +200,12 @@ func Stat(path string) (*Info, error) {
 	}
 
 	// Scan constants for imported builtin modules (Frozen Map with a
-	// non-empty module name) and native FFI loader objects.
+	// non-empty module name).
 	modSet := make(map[string]struct{})
-	nativeSet := make(map[string]struct{})
 	for _, c := range bc.Constants {
-		switch obj := c.(type) {
-		case *vm.Map:
+		if obj, ok := c.(*vm.Map); ok {
 			if name := obj.ModuleName(); name != "" {
 				modSet[name] = struct{}{}
-			}
-		case *vm.Native:
-			if p := obj.NativePath(); p != "" {
-				nativeSet[p] = struct{}{}
 			}
 		}
 	}
@@ -251,11 +214,6 @@ func Stat(path string) (*Info, error) {
 		info.Modules = append(info.Modules, name)
 	}
 	sort.Strings(info.Modules)
-
-	for lib := range nativeSet {
-		info.NativeLibs = append(info.NativeLibs, lib)
-	}
-	sort.Strings(info.NativeLibs)
 
 	// Copy embed records from the bytecode.
 	for _, e := range bc.Embeds {

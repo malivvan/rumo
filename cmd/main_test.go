@@ -372,8 +372,8 @@ if len(a) != 2 { error("wrong arg count") }
 }
 
 // TestInfoCommandShowsCompatibility verifies that "rumo info <file>" prints
-// the per-module availability marks (✓/✗) and the native FFI line, and that
-// the Can Run line reflects the overall compatibility verdict.
+// the per-module availability marks (✓/✗), and that the Can Run line reflects
+// the overall compatibility verdict.
 func TestInfoCommandShowsCompatibility(t *testing.T) {
 	tempDir := t.TempDir()
 
@@ -409,10 +409,6 @@ func TestInfoCommandShowsCompatibility(t *testing.T) {
 	// Current interpreter has fmt, so the module should show ✓.
 	if !strings.Contains(output, "✓ fmt") {
 		t.Errorf("output missing '✓ fmt' for available module:\n%s", output)
-	}
-	// Native Libs line must be present.
-	if !strings.Contains(output, "Native Libs:") {
-		t.Errorf("output missing 'Native Libs:' line:\n%s", output)
 	}
 }
 
@@ -484,4 +480,3 @@ func TestSplitArgsHandlesSeparator(t *testing.T) {
 		}
 	}
 }
-

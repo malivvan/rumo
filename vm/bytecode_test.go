@@ -281,6 +281,17 @@ func testBytecodeRemoveDuplicates(
 	require.Equal(t, expected.Constants, input.Constants)
 }
 
+// TestObjectPtrRoundTrip verifies that a compiled function holding closure
+// free variables (ObjectPtr cells) survives a Marshal → Unmarshal round-trip.
+func TestObjectPtrRoundTrip(t *testing.T) {
+	freeValue := vm.Object(&vm.Int{Value: 7})
+	fn := compiledFunction(1, 0,
+		vm.MakeInstruction(parser.OpGetFree, 0))
+	fn.Free = []*vm.ObjectPtr{{Value: &freeValue}}
+
+	testBytecodeSerialization(t, bytecode(concatInsts(), objectsArray(fn)))
+}
+
 func testBytecodeSerialization(t *testing.T, b *vm.Bytecode) {
 	bc, err := b.Marshal()
 	require.NoError(t, err)

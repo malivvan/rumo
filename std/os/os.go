@@ -685,7 +685,7 @@ var makeOSFile = func(file *os.File) *vm.Map {
 	}
 }
 
-func makeOSProcessState(state *os.ProcessState) *vm.Map {
+var makeOSProcessState = func(state *os.ProcessState) *vm.Map {
 	return &vm.Map{Frozen: true,
 		Value: map[string]vm.Object{
 			"exited":  &vm.BuiltinFunction{Name: "exited", Value: module.Func(state.Exited)},

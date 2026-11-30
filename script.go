@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"io/fs"
@@ -14,8 +13,11 @@ import (
 	"sync/atomic"
 	"testing/fstest"
 
+	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
+
 	"github.com/malivvan/rumo/vm"
-	"github.com/malivvan/rumo/vm/codec"
 	"github.com/malivvan/rumo/vm/parser"
 )
 
@@ -39,6 +41,8 @@ const Magic = "RUMO"
 //	   indices are resolved by name at load time.  New builtins may now be
 //	   inserted anywhere in the registration list without corrupting compiled
 //	   bytecode (fixes issue 5.10: Builtin index baked into bytecode).
+//	5-6: see FormatVersion history below.
+//	7: binco serialisation; native FFI objects removed.
 //
 // FormatVersion history:
 //
@@ -49,7 +53,14 @@ const Magic = "RUMO"
 //	5 – Time encoding now includes timezone name (fixes silent UTC coercion)
 //	6 – Embed table appended to bytecode body; every //embed directive is
 //	     recorded so tools like rumo.Stat can report embedded files.
-const FormatVersion uint16 = 6
+//	7 – Serialisation moved to github.com/malivvan/binco; the native FFI
+//	     loader object was removed.
+const FormatVersion uint16 = 7
+
+var (
+	programGlobalIndicesCodec = bvalues.NewMapSerializer[string, int](bvalues.String, bvarint.Int, nil)
+	programGlobalsCodec       = bvalues.NewSliceSerializer[vm.Object](vm.ObjectCodec{}, nil)
+)
 
 // Script can simplify compilation and execution of embedded scripts.
 type Script struct {
@@ -411,11 +422,17 @@ func (p *Program) UnmarshalWithModules(b []byte, modules *vm.ModuleMap) (err err
 	if string(head[:4]) != Magic {
 		return fmt.Errorf("invalid magic number: %q", string(head[:4]))
 	}
-	ver := binary.LittleEndian.Uint16(head[4:6])
+	ver, _, err := bscalar.Uint16.Unmarshal(head[4:6])
+	if err != nil {
+		return fmt.Errorf("invalid bytecode version: %w", err)
+	}
 	if ver != FormatVersion {
 		return fmt.Errorf("incompatible bytecode version: got %d, want %d", ver, FormatVersion)
 	}
-	size := binary.LittleEndian.Uint32(head[6:10])
+	size, _, err := bscalar.Uint32.Unmarshal(head[6:10])
+	if err != nil {
+		return fmt.Errorf("invalid bytecode size: %w", err)
+	}
 	if size != uint32(len(body)) {
 		return fmt.Errorf("invalid size: %d != %d", size, len(body))
 	}
@@ -425,15 +442,19 @@ func (p *Program) UnmarshalWithModules(b []byte, modules *vm.ModuleMap) (err err
 	}
 
 	n := 0
-	n, p.globalIndices, err = codec.UnmarshalMap[string, int](n, body, codec.UnmarshalString, codec.UnmarshalInt)
+	var read int
+	p.globalIndices, read, err = programGlobalIndicesCodec.Unmarshal(body[n:])
+	n += read
 	if err != nil {
 		return err
 	}
-	n, p.globals, err = codec.UnmarshalSlice[vm.Object](n, body, vm.UnmarshalObject)
+	p.globals, read, err = programGlobalsCodec.Unmarshal(body[n:])
+	n += read
 	if err != nil {
 		return err
 	}
-	n, p.maxAllocs, err = codec.UnmarshalInt64(n, body)
+	p.maxAllocs, read, err = bvarint.Int64.Unmarshal(body[n:])
+	n += read
 	if err != nil {
 		return err
 	}
@@ -445,19 +466,6 @@ func (p *Program) UnmarshalWithModules(b []byte, modules *vm.ModuleMap) (err err
 	err = p.bytecode.Unmarshal(body[n:], modules)
 	if err != nil {
 		return err
-	}
-
-	// Refuse to run bytecode that requires native FFI support when the
-	// current interpreter was not compiled with -tags native.  A deserialized
-	// Native constant without the real implementation is a bare stub that
-	// panics or returns an opaque error on the first Call — surfacing the
-	// incompatibility here produces a clear, actionable error instead.
-	if !vm.NativeSupported() {
-		for _, c := range p.bytecode.Constants {
-			if _, ok := c.(*vm.Native); ok {
-				return fmt.Errorf("bytecode requires native FFI support; rebuild the interpreter with -tags native")
-			}
-		}
 	}
 
 	return nil
@@ -475,12 +483,12 @@ func (p *Program) Marshal() ([]byte, error) {
 
 	n := 0
 	data := make([]byte,
-		codec.SizeMap[string, int](p.globalIndices, codec.SizeString, codec.SizeInt)+
-			codec.SizeSlice[vm.Object](p.globals, vm.SizeOfObject)+
-			codec.SizeInt64())
-	n = codec.MarshalMap[string, int](n, data, p.globalIndices, codec.MarshalString, codec.MarshalInt)
-	n = codec.MarshalSlice[vm.Object](n, data, p.globals, vm.MarshalObject)
-	n = codec.MarshalInt64(n, data, p.maxAllocs)
+		programGlobalIndicesCodec.Size(p.globalIndices)+
+			programGlobalsCodec.Size(p.globals)+
+			bvarint.Int64.Size(p.maxAllocs))
+	n += programGlobalIndicesCodec.Marshal(p.globalIndices, data[n:])
+	n += programGlobalsCodec.Marshal(p.globals, data[n:])
+	n += bvarint.Int64.Marshal(p.maxAllocs, data[n:])
 	if n != len(data) {
 		return nil, fmt.Errorf("encoded length mismatch: %d != %d", n, len(data))
 	}
@@ -489,8 +497,8 @@ func (p *Program) Marshal() ([]byte, error) {
 
 	var head [10]byte
 	copy(head[0:4], Magic)
-	binary.LittleEndian.PutUint16(head[4:6], FormatVersion)
-	binary.LittleEndian.PutUint32(head[6:10], uint32(len(body)))
+	bscalar.Uint16.Marshal(FormatVersion, head[4:6])
+	bscalar.Uint32.Marshal(uint32(len(body)), head[6:10])
 
 	var tail [32]byte
 	sum := sha256.Sum256(body)

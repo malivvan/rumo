@@ -20,19 +20,17 @@ scripts are compiled to portable bytecode once and then executed by the VM.
    default configuration: deny-by-default permissions for privileged
    `std/os` operations (`vm.Permissions`, opt-in via
    `UnrestrictedPermissions()`), safe default resource limits
-   (`MaxStringLen` / `MaxBytesLen` / `MaxAllocs` / `MaxFrames` / stack),
-   and a deny-by-default allow-list for the `native` feature
-   (`vm.AllowNativePath`).
+   (`MaxStringLen` / `MaxBytesLen` / `MaxAllocs` / `MaxFrames` / stack).
 2. **Embeddable and interruptable.** A script acting as an HTTP handler can
    be compiled to bytecode first and then **cloned / instantiated per
    request** (`Program.Clone()`); the running VM can be interrupted
    (`Abort`, `RunContext` + context cancellation, `routine.stop()`) when
    the request is cancelled, for optimal resource/performance management.
    The VM observes context cancellation from the run loop.
-3. **Native shared libraries via purego.** The `native` statement loads
-   shared libraries at runtime through `github.com/ebitengine/purego`
-   (no cgo), gated by the host-controlled path allow-list. Only build with
-   `-tags native`; the stub build must keep bytecode portable.
+3. **Binary serialization via binco.** Bytecode and program payloads are
+   encoded with `github.com/malivvan/binco`; there is no in-tree codec
+   package, and ad-hoc `encoding/binary` use for the bytecode format is not
+   allowed.
 4. **Go-style concurrency.** `start fn(...)` launches routines (goroutine-
    backed child VMs) and `chan(n)` creates channels usable from `select`.
    Channel and routine implementations live in `vm/routinevm.go`,
@@ -62,9 +60,6 @@ scripts are compiled to portable bytecode once and then executed by the VM.
   SharedWorkers may host separate VM instances, but the VM core must not
   grow IPC machinery (a previous webworker attempt was removed for this
   reason).
-- **The `native` feature is an escape hatch, not a sandbox.** It is
-  disabled unless the host opts in per-path; inside an allowed library the
-  script has raw FFI power. It is not a goal to virtualise memory.
 - **No stable bytecode format guarantees** across releases (see
   `FormatVersion`); bytecode is an optimisation, not a public API.
 
@@ -75,8 +70,8 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 - `vm/` — the interpreter: `parser/` (lexer/parser/AST), `compiler*.go`,
   `bytecode.go` (marshalling/dedup), `vm.go` (run loop), `objects.go` /
   `types.go` / `numeric.go` (value types), `builtins*.go` (builtin table),
-  `routinevm.go` + `chan.go` + `select.go` (concurrency), `native*.go`
-  (purego FFI, `-tags native`), `module/` (Go-module helpers), `codec/`.
+  `routinevm.go` + `chan.go` + `select.go` (concurrency), `module/`
+  (Go-module helpers). Bytecode/object encoding uses `github.com/malivvan/binco`.
 - `std/` — standard library modules. `stdlib.go` at the repo root is
   **generated**: run `go run ./std` (or `make stdlib`) after adding a
   module under `std/<name>/`; `Func("name(params) (ret) description")`
@@ -91,16 +86,15 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 
 ```bash
 go test ./...                 # default build
-go test -tags native ./...    # with purego FFI
-make test                     # gotestsum + race + native tag + e2e CLI run
+make test                     # gotestsum + race + e2e CLI run
 make stdlib                   # regenerate stdlib.go + doc/std-*.md
 make js                       # GOOS=js GOARCH=wasm build + web bundle
 GOOS=js GOARCH=wasm go vet ./cmd   # quick wasm-target compile check
 ```
 
-Always run `go test ./...` and `go test -tags native ./...` after touching
-the VM; run the wasm check after touching anything used by `cmd/`.
-Concurrency work must pass `go test -race -tags native ./vm/...`.
+Always run `go test ./...` after touching the VM; run the wasm check after
+touching anything used by `cmd/`. Concurrency work must pass
+`go test -race ./vm/...`.
 
 ## Conventions and cautions
 

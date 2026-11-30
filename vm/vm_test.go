@@ -2066,17 +2066,16 @@ func TestFreeze(t *testing.T) {
 // The ptr() builtin previously allowed any integer value to be cast directly
 // to an unsafe.Pointer via ToPtr(*Int / *Uint / *Uint64). This meant that
 // a script could write `ptr(0xdeadbeef)` to fabricate an arbitrary memory
-// address and hand it to a native FFI function, yielding arbitrary memory
-// read/write or RCE with -tags native. Additionally, Ptr values were
-// serialised as plain uint64 addresses into bytecode files, so a crafted
-// .rumo bytecode blob could inject attacker-controlled pointer constants
-// that dereference into any address at load time.
+// address, yielding arbitrary memory read/write or RCE. Additionally, Ptr
+// values were serialised as plain uint64 addresses into bytecode files, so a
+// crafted .rumo bytecode blob could inject attacker-controlled pointer
+// constants that dereference into any address at load time.
 //
 // Fix: remove the *Int / *Uint / *Uint64 → unsafe.Pointer coercions from
-// ToPtr so that Ptr values can only be obtained from other Ptr values (FFI
-// return values) or from nil/undefined. Also refuse to marshal/unmarshal Ptr
-// values since a pointer address is inherently process-local and meaningless
-// (or dangerous) if persisted.
+// ToPtr so that Ptr values can only be obtained from other Ptr values or from
+// nil/undefined. Also refuse to marshal/unmarshal Ptr values since a pointer
+// address is inherently process-local and meaningless (or dangerous) if
+// persisted.
 func TestPtr(t *testing.T) {
 	// ptr(int) must NOT produce a valid Ptr – it must return undefined.
 	expectRun(t, `out = ptr(1234)`, nil, vm.UndefinedValue)

@@ -85,7 +85,6 @@ const (
 	Import
 	Go
 	Defer
-	Native
 	Type
 	Struct
 	Switch
@@ -169,7 +168,6 @@ var tokens = [...]string{
 	Import:       "import",
 	Go:           "start",
 	Defer:        "defer",
-	Native:       "native",
 	Type:         "type",
 	Struct:       "struct",
 	Switch:       "switch",

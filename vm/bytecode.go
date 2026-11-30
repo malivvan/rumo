@@ -7,7 +7,9 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/malivvan/rumo/vm/codec"
+	bvalues "github.com/malivvan/binco/pkg/byte/values"
+	bvarint "github.com/malivvan/binco/pkg/byte/varint"
+
 	"github.com/malivvan/rumo/vm/parser"
 )
 
@@ -77,9 +79,9 @@ func (b *Bytecode) gatherBuiltinIndices() []int {
 // sizeBuiltinNameTable returns the byte count needed to encode the builtin
 // name table for the given sorted slice of builtin indices.
 func sizeBuiltinNameTable(indices []int) int {
-	n := codec.SizeInt(len(indices))
+	n := bvarint.Int.Size(len(indices))
 	for _, idx := range indices {
-		n += codec.SizeByte() + codec.SizeString(builtinFuncs[idx].Name)
+		n += bvarint.Uint8.Size(byte(idx)) + bvalues.String.Size(builtinFuncs[idx].Name)
 	}
 	return n
 }
@@ -87,10 +89,10 @@ func sizeBuiltinNameTable(indices []int) int {
 // marshalBuiltinNameTable writes: [count varint] [(index byte, name string)…]
 // into b starting at offset n and returns the new offset.
 func marshalBuiltinNameTable(n int, b []byte, indices []int) int {
-	n = codec.MarshalInt(n, b, len(indices))
+	n += bvarint.Int.Marshal(len(indices), b[n:])
 	for _, idx := range indices {
-		n = codec.MarshalByte(n, b, byte(idx))
-		n = codec.MarshalString(n, b, builtinFuncs[idx].Name)
+		n += bvarint.Uint8.Marshal(byte(idx), b[n:])
+		n += bvalues.String.Marshal(builtinFuncs[idx].Name, b[n:])
 	}
 	return n
 }
@@ -106,9 +108,10 @@ func unmarshalBuiltinNameTable(n int, data []byte) (int, []int, error) {
 		remap[i] = i
 	}
 
-	var count int
+	var count, read int
 	var err error
-	n, count, err = codec.UnmarshalInt(n, data)
+	count, read, err = bvarint.Int.Unmarshal(data[n:])
+	n += read
 	if err != nil {
 		return n, nil, fmt.Errorf("builtin name table: %w", err)
 	}
@@ -124,12 +127,14 @@ func unmarshalBuiltinNameTable(n int, data []byte) (int, []int, error) {
 
 	for i := 0; i < count; i++ {
 		var serializedIdx byte
-		n, serializedIdx, err = codec.UnmarshalByte(n, data)
+		serializedIdx, read, err = bvarint.Uint8.Unmarshal(data[n:])
+		n += read
 		if err != nil {
 			return n, nil, fmt.Errorf("builtin name table entry %d index: %w", i, err)
 		}
 		var name string
-		n, name, err = codec.UnmarshalString(n, data)
+		name, read, err = bvalues.String.Unmarshal(data[n:])
+		n += read
 		if err != nil {
 			return n, nil, fmt.Errorf("builtin name table entry %d name: %w", i, err)
 		}
@@ -189,38 +194,46 @@ func (b *Bytecode) Equals(other *Bytecode) bool {
 
 // sizeEmbedTable returns the encoded byte size of the embed table.
 func sizeEmbedTable(embeds []EmbedFile) int {
-	n := codec.SizeInt(len(embeds))
+	n := bvarint.Int.Size(len(embeds))
 	for _, e := range embeds {
-		n += codec.SizeString(e.Name) + codec.SizeInt(e.Size)
+		n += bvalues.String.Size(e.Name) + bvarint.Int.Size(e.Size)
 	}
 	return n
 }
 
 // marshalEmbedTable writes the embed table into b starting at offset n.
 func marshalEmbedTable(n int, b []byte, embeds []EmbedFile) int {
-	n = codec.MarshalInt(n, b, len(embeds))
+	n += bvarint.Int.Marshal(len(embeds), b[n:])
 	for _, e := range embeds {
-		n = codec.MarshalString(n, b, e.Name)
-		n = codec.MarshalInt(n, b, e.Size)
+		n += bvalues.String.Marshal(e.Name, b[n:])
+		n += bvarint.Int.Marshal(e.Size, b[n:])
 	}
 	return n
 }
 
 // unmarshalEmbedTable reads the embed table produced by marshalEmbedTable.
 func unmarshalEmbedTable(n int, data []byte) (int, []EmbedFile, error) {
-	var count int
+	var count, read int
 	var err error
-	n, count, err = codec.UnmarshalInt(n, data)
+	count, read, err = bvarint.Int.Unmarshal(data[n:])
+	n += read
 	if err != nil {
 		return n, nil, fmt.Errorf("embed table: %w", err)
 	}
+	// Every entry needs at least one byte for its name length and one for its
+	// size, so a larger count cannot be satisfied by the remaining input.
+	if count < 0 || count > len(data)-n {
+		return n, nil, fmt.Errorf("embed table: invalid entry count %d", count)
+	}
 	embeds := make([]EmbedFile, count)
 	for i := range embeds {
-		n, embeds[i].Name, err = codec.UnmarshalString(n, data)
+		embeds[i].Name, read, err = bvalues.String.Unmarshal(data[n:])
+		n += read
 		if err != nil {
 			return n, nil, fmt.Errorf("embed table entry %d name: %w", i, err)
 		}
-		n, embeds[i].Size, err = codec.UnmarshalInt(n, data)
+		embeds[i].Size, read, err = bvarint.Int.Unmarshal(data[n:])
+		n += read
 		if err != nil {
 			return n, nil, fmt.Errorf("embed table entry %d size: %w", i, err)
 		}
@@ -244,12 +257,12 @@ func (b *Bytecode) Marshal() ([]byte, error) {
 	n := 0
 	c := make([]byte,
 		sizeBuiltinNameTable(indices)+
-			parser.SizeFileSet(b.FileSet)+SizeOfObject(b.MainFunction)+codec.SizeSlice[Object](b.Constants, SizeOfObject)+
+			parser.SizeFileSet(b.FileSet)+SizeOfObject(b.MainFunction)+objectSliceCodec.Size(b.Constants)+
 			sizeEmbedTable(b.Embeds))
 	n = marshalBuiltinNameTable(n, c, indices)
 	n = parser.MarshalFileSet(n, c, b.FileSet)
 	n = MarshalObject(n, c, b.MainFunction)
-	n = codec.MarshalSlice(n, c, b.Constants, MarshalObject)
+	n += objectSliceCodec.Marshal(b.Constants, c[n:])
 	n = marshalEmbedTable(n, c, b.Embeds)
 	if n != len(c) {
 		return nil, fmt.Errorf("encoded length mismatch: %d != %d", n, len(c))
@@ -325,7 +338,9 @@ func (b *Bytecode) Unmarshal(data []byte, modules *ModuleMap) (err error) {
 	}
 	b.MainFunction = mainFunc
 
-	n, b.Constants, err = codec.UnmarshalSlice[Object](n, data, UnmarshalObject)
+	var read int
+	b.Constants, read, err = objectSliceCodec.Unmarshal(data[n:])
+	n += read
 	if err != nil {
 		return err
 	}
@@ -493,12 +508,6 @@ func (b *Bytecode) RemoveDuplicates() {
 				indexMap[curIdx] = newIdx
 				deduped = append(deduped, c)
 			}
-		case *Native:
-			// Native loader constants carry per-statement bindings and a
-			// lazily-populated runtime handle; never attempt to share them.
-			newIdx := len(deduped)
-			indexMap[curIdx] = newIdx
-			deduped = append(deduped, c)
 		case *UserType:
 			// User-defined types are introduced once per `type` statement and
 			// referenced by pointer identity; always pass through.

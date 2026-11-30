@@ -426,8 +426,6 @@ func (c *Compiler) Compile(node parser.Node) error {
 		}
 	case *parser.EmbedStmt:
 		return c.compileEmbed(node)
-	case *parser.NativeStmt:
-		return c.compileNative(node)
 	case *parser.TypeStmt:
 		return c.compileType(node)
 	case *parser.Ident:

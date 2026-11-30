@@ -245,9 +245,6 @@ Script and Script Variable is doing internally.
   wrap zero-or-one-error Go functions rely on this so scripts can test
   `if file.close() == true`. "No error" is represented as `true`, an
   error as an `error` value.
-- **The native FFI is deny-by-default.** Every `dlopen` must be approved
-  with `vm.AllowNativePath` (paths are canonicalised on both sides); see
-  [native](native.md).
 - **Permissions deny by default.** The zero-value `vm.Permissions` denies
   every privileged `std/os` operation; grant capabilities explicitly or
   via `vm.UnrestrictedPermissions()`.

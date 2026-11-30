@@ -21,7 +21,6 @@ var stmtStart = map[token.Token]bool{
 	token.If:       true,
 	token.Return:   true,
 	token.Export:   true,
-	token.Native:   true,
 	token.Type:     true,
 	token.Switch:   true,
 	token.Select:   true,
@@ -708,8 +707,6 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 		return p.parseSelectStmt()
 	case token.Break, token.Continue, token.Fallthrough, token.Goto:
 		return p.parseBranchStmt(p.token)
-	case token.Native:
-		return p.parseNativeStmt()
 	case token.Type:
 		return p.parseTypeStmt()
 	case token.Semicolon:
