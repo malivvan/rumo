@@ -2220,7 +2220,7 @@ func (v *VM) run() {
 			v.err = fmt.Errorf("unknown opcode: %d", v.curInsts[v.ip])
 			return
 		}
-		if !v.checkGrowStack(0) {
+		if v.sp >= len(v.stack) && !v.checkGrowStack(0) {
 			return
 		}
 	}

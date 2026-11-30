@@ -407,7 +407,7 @@ make build       # build the CLI for this platform
 make release     # cross-compile every release target
 make cross       # build every target Go supports, test-compile a cross-section
 make bench       # run the benchmarks (BENCH=Fib, BENCH_COUNT=3, BENCH_TIME=1s)
-make bench-report  # render the last bench run as a Markdown table
+make report  # render the last bench run as a Markdown table
 make wasm        # js/wasm runtime plus the browser bundle in build/web/
 make serve       # build then serve build/web/ locally
 make docs        # assemble the documentation bundle
@@ -428,7 +428,7 @@ The benchmarks in `bench_test.go` are the workloads the other Go-embeddable
 interpreters publish, so their numbers can be read next to tengo's rather than
 only against rumo's own history: recursive `fib(35)`, tail-recursive `fibt(35)`,
 a million-step loop, a closure, array access, routine starts, channel round
-trips, and the compile versus compile-once/run-many split. `make bench-report`
+trips, and the compile versus compile-once/run-many split. `make report`
 renders the capture as a table of ns/op, µs/op, ops/sec, B/op and allocs/op, so
 throughput and allocation pressure are visible next to raw latency. CI writes
 that table to the job summary on every push, and every release body carries it.

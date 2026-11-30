@@ -98,7 +98,7 @@ GOOS=js GOARCH=wasm go vet ./cmd   # quick wasm-target compile check
 make cross-quick              # fast portability check (test-compile a few targets)
 make cross                    # build every Go target, test-compile the cross-section
 make bench                    # run the benchmarks (BENCH=Fib, BENCH_COUNT=3)
-make bench-report             # render the last bench run as a Markdown table
+make report             # render the last bench run as a Markdown table
 ```
 
 `make test` writes an atomic coverage profile to `build/coverage.out`, which CI

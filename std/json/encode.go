@@ -7,7 +7,6 @@
 package json
 
 import (
-	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -132,42 +131,42 @@ var hex = "0123456789abcdef"
 // pointer, which is comparable and needs no unsafe tricks.
 type encoder struct {
 	visited map[vm.Object]struct{}
+	buf     []byte
 }
 
 // Encode returns the JSON encoding of the object.
 func Encode(o vm.Object) ([]byte, error) {
 	e := &encoder{visited: make(map[vm.Object]struct{})}
-	return e.encode(o)
+	if err := e.encode(o); err != nil {
+		return nil, err
+	}
+	return e.buf, nil
 }
 
-func (e *encoder) encode(o vm.Object) ([]byte, error) {
-	var b []byte
-
+func (e *encoder) encode(o vm.Object) error {
 	switch o := o.(type) {
 	case *vm.Array:
 		if err := e.enter(o); err != nil {
-			return nil, err
+			return err
 		}
 		defer e.leave(o)
-		b = append(b, '[')
+		e.buf = append(e.buf, '[')
 		len1 := len(o.Value) - 1
 		for idx, elem := range o.Value {
-			eb, err := e.encode(elem)
-			if err != nil {
-				return nil, err
+			if err := e.encode(elem); err != nil {
+				return err
 			}
-			b = append(b, eb...)
 			if idx < len1 {
-				b = append(b, ',')
+				e.buf = append(e.buf, ',')
 			}
 		}
-		b = append(b, ']')
+		e.buf = append(e.buf, ']')
 	case *vm.Map:
 		if err := e.enter(o); err != nil {
-			return nil, err
+			return err
 		}
 		defer e.leave(o)
-		b = append(b, '{')
+		e.buf = append(e.buf, '{')
 		// Sort keys so the output is deterministic for the same input.
 		keys := make([]string, 0, len(o.Value))
 		for key := range o.Value {
@@ -175,42 +174,38 @@ func (e *encoder) encode(o vm.Object) ([]byte, error) {
 		}
 		sort.Strings(keys)
 		for idx, key := range keys {
-			b = encodeString(b, key)
-			b = append(b, ':')
-			eb, err := e.encode(o.Value[key])
-			if err != nil {
-				return nil, err
+			e.buf = encodeString(e.buf, key)
+			e.buf = append(e.buf, ':')
+			if err := e.encode(o.Value[key]); err != nil {
+				return err
 			}
-			b = append(b, eb...)
 			if idx < len(keys)-1 {
-				b = append(b, ',')
+				e.buf = append(e.buf, ',')
 			}
 		}
-		b = append(b, '}')
+		e.buf = append(e.buf, '}')
 	case *vm.StructInstance:
 		if err := e.enter(o); err != nil {
-			return nil, err
+			return err
 		}
 		defer e.leave(o)
-		b = append(b, '{')
+		e.buf = append(e.buf, '{')
 		keys := make([]string, 0, len(o.Values))
 		for key := range o.Values {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
 		for idx, key := range keys {
-			b = encodeString(b, key)
-			b = append(b, ':')
-			eb, err := e.encode(o.Values[key])
-			if err != nil {
-				return nil, err
+			e.buf = encodeString(e.buf, key)
+			e.buf = append(e.buf, ':')
+			if err := e.encode(o.Values[key]); err != nil {
+				return err
 			}
-			b = append(b, eb...)
 			if idx < len(keys)-1 {
-				b = append(b, ',')
+				e.buf = append(e.buf, ',')
 			}
 		}
-		b = append(b, '}')
+		e.buf = append(e.buf, '}')
 	case *vm.Error:
 		// Encode the error's message as a JSON string so error values
 		// produce valid JSON instead of `{"k":}`.
@@ -222,27 +217,23 @@ func (e *encoder) encode(o vm.Object) ([]byte, error) {
 				msg = o.Value.TypeName()
 			}
 		}
-		b = encodeString(b, msg)
+		e.buf = encodeString(e.buf, msg)
 	case *vm.Bool:
 		if o.IsFalsy() {
-			b = strconv.AppendBool(b, false)
+			e.buf = strconv.AppendBool(e.buf, false)
 		} else {
-			b = strconv.AppendBool(b, true)
+			e.buf = strconv.AppendBool(e.buf, true)
 		}
 	case *vm.Bytes:
-		b = append(b, '"')
-		encodedLen := base64.StdEncoding.EncodedLen(len(o.Value))
-		dst := make([]byte, encodedLen)
-		base64.StdEncoding.Encode(dst, o.Value)
-		b = append(b, dst...)
-		b = append(b, '"')
+		e.buf = append(e.buf, '"')
+		e.buf = base64.StdEncoding.AppendEncode(e.buf, o.Value)
+		e.buf = append(e.buf, '"')
 	case *vm.Char:
-		b = strconv.AppendInt(b, int64(o.Value), 10)
+		e.buf = strconv.AppendInt(e.buf, int64(o.Value), 10)
 	case *vm.Float32:
-		var y []byte
 		f := float64(o.Value)
 		if math.IsInf(f, 0) || math.IsNaN(f) {
-			return nil, errors.New("unsupported float value")
+			return errors.New("unsupported float value")
 		}
 		abs := math.Abs(f)
 		fmt := byte('f')
@@ -251,21 +242,18 @@ func (e *encoder) encode(o vm.Object) ([]byte, error) {
 				fmt = 'e'
 			}
 		}
-		y = strconv.AppendFloat(y, f, fmt, -1, 32)
+		e.buf = strconv.AppendFloat(e.buf, f, fmt, -1, 32)
 		if fmt == 'e' {
-			n := len(y)
-			if n >= 4 && y[n-4] == 'e' && y[n-3] == '-' && y[n-2] == '0' {
-				y[n-2] = y[n-1]
-				y = y[:n-1]
+			n := len(e.buf)
+			if n >= 4 && e.buf[n-4] == 'e' && e.buf[n-3] == '-' && e.buf[n-2] == '0' {
+				e.buf[n-2] = e.buf[n-1]
+				e.buf = e.buf[:n-1]
 			}
 		}
-		b = append(b, y...)
 	case *vm.Float64:
-		var y []byte
-
 		f := o.Value
 		if math.IsInf(f, 0) || math.IsNaN(f) {
-			return nil, errors.New("unsupported float value")
+			return errors.New("unsupported float value")
 		}
 
 		// Convert as if by ES6 number to string conversion.
@@ -277,47 +265,45 @@ func (e *encoder) encode(o vm.Object) ([]byte, error) {
 				fmt = 'e'
 			}
 		}
-		y = strconv.AppendFloat(y, f, fmt, -1, 64)
+		e.buf = strconv.AppendFloat(e.buf, f, fmt, -1, 64)
 		if fmt == 'e' {
 			// clean up e-09 to e-9
-			n := len(y)
-			if n >= 4 && y[n-4] == 'e' && y[n-3] == '-' && y[n-2] == '0' {
-				y[n-2] = y[n-1]
-				y = y[:n-1]
+			n := len(e.buf)
+			if n >= 4 && e.buf[n-4] == 'e' && e.buf[n-3] == '-' && e.buf[n-2] == '0' {
+				e.buf[n-2] = e.buf[n-1]
+				e.buf = e.buf[:n-1]
 			}
 		}
-
-		b = append(b, y...)
 	case *vm.Int:
-		b = strconv.AppendInt(b, o.Value, 10)
+		e.buf = strconv.AppendInt(e.buf, o.Value, 10)
 	case *vm.Int8:
-		b = strconv.AppendInt(b, int64(o.Value), 10)
+		e.buf = strconv.AppendInt(e.buf, int64(o.Value), 10)
 	case *vm.Int16:
-		b = strconv.AppendInt(b, int64(o.Value), 10)
+		e.buf = strconv.AppendInt(e.buf, int64(o.Value), 10)
 	case *vm.Int32:
-		b = strconv.AppendInt(b, int64(o.Value), 10)
+		e.buf = strconv.AppendInt(e.buf, int64(o.Value), 10)
 	case *vm.Byte:
-		b = strconv.AppendInt(b, int64(int8(o.Value)), 10)
+		e.buf = strconv.AppendInt(e.buf, int64(int8(o.Value)), 10)
 	case *vm.Uint8:
-		b = strconv.AppendUint(b, uint64(o.Value), 10)
+		e.buf = strconv.AppendUint(e.buf, uint64(o.Value), 10)
 	case *vm.Uint16:
-		b = strconv.AppendUint(b, uint64(o.Value), 10)
+		e.buf = strconv.AppendUint(e.buf, uint64(o.Value), 10)
 	case *vm.Uint:
-		b = strconv.AppendUint(b, uint64(o.Value), 10)
+		e.buf = strconv.AppendUint(e.buf, uint64(o.Value), 10)
 	case *vm.Uint64:
-		b = strconv.AppendUint(b, o.Value, 10)
+		e.buf = strconv.AppendUint(e.buf, o.Value, 10)
 	case *vm.String:
 		// string encoding bug is fixed with newly introduced function
 		// encodeString(). See: https://github.com/malivvan/rumo/issues/268
-		b = encodeString(b, o.Value)
+		e.buf = encodeString(e.buf, o.Value)
 	case *vm.Undefined:
-		b = append(b, "null"...)
+		e.buf = append(e.buf, "null"...)
 	default:
 		// Never silently drop a value: that produced invalid JSON like
 		// `[1,,3]` in the past. Report the offending type instead.
-		return nil, fmt.Errorf("unsupported type: %s", o.TypeName())
+		return fmt.Errorf("unsupported type: %s", o.TypeName())
 	}
-	return b, nil
+	return nil
 }
 
 // enter registers o in the visited set, failing on cyclic graphs.
@@ -343,26 +329,23 @@ func encodeString(b []byte, val string) []byte {
 		val = strings.ToValidUTF8(val, "\uFFFD")
 	}
 	valLen := len(val)
-	buf := bytes.NewBuffer(b)
-	buf.WriteByte('"')
+	b = append(b, '"')
 
 	// write string, the fast path, without utf8 and escape support
 	i := 0
 	for ; i < valLen; i++ {
 		c := val[i]
 		if c > 31 && c != '"' && c != '\\' {
-			buf.WriteByte(c)
+			b = append(b, c)
 		} else {
 			break
 		}
 	}
 	if i == valLen {
-		buf.WriteByte('"')
-		return buf.Bytes()
+		return append(b, '"')
 	}
-	encodeStringSlowPath(buf, i, val, valLen)
-	buf.WriteByte('"')
-	return buf.Bytes()
+	b = encodeStringSlowPath(b, i, val, valLen)
+	return append(b, '"')
 }
 
 // encodeStringSlowPath is ported from Go 1.14.2 encoding/json package.
@@ -370,36 +353,35 @@ func encodeString(b []byte, val string) []byte {
 // json.html_escape() thus it is removed from the implementation below.
 // Note: Invalid runes are not checked as they are checked in original
 // implementation.
-func encodeStringSlowPath(buf *bytes.Buffer, i int, val string, valLen int) {
+func encodeStringSlowPath(out []byte, i int, val string, valLen int) []byte {
 	start := i
 	for i < valLen {
-		if b := val[i]; b < utf8.RuneSelf {
-			if safeSet[b] {
+		if c := val[i]; c < utf8.RuneSelf {
+			if safeSet[c] {
 				i++
 				continue
 			}
 			if start < i {
-				buf.WriteString(val[start:i])
+				out = append(out, val[start:i]...)
 			}
-			buf.WriteByte('\\')
-			switch b {
+			out = append(out, '\\')
+			switch c {
 			case '\\', '"':
-				buf.WriteByte(b)
+				out = append(out, c)
 			case '\n':
-				buf.WriteByte('n')
+				out = append(out, 'n')
 			case '\r':
-				buf.WriteByte('r')
+				out = append(out, 'r')
 			case '\t':
-				buf.WriteByte('t')
+				out = append(out, 't')
 			default:
 				// This encodes bytes < 0x20 except for \t, \n and \r.
 				// If escapeHTML is set, it also escapes <, >, and &
 				// because they can lead to security holes when
 				// user-controlled strings are rendered into JSON
 				// and served to some browsers.
-				buf.WriteString(`u00`)
-				buf.WriteByte(hex[b>>4])
-				buf.WriteByte(hex[b&0xF])
+				out = append(out, `u00`...)
+				out = append(out, hex[c>>4], hex[c&0xF])
 			}
 			i++
 			start = i
@@ -409,6 +391,7 @@ func encodeStringSlowPath(buf *bytes.Buffer, i int, val string, valLen int) {
 		continue
 	}
 	if start < valLen {
-		buf.WriteString(val[start:])
+		out = append(out, val[start:]...)
 	}
+	return out
 }

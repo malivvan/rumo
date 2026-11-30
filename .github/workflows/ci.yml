@@ -362,7 +362,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          make bench-report BENCH_FILE=bench.txt BENCH_MD=bench.md
+          make report BENCH_FILE=bench.txt BENCH_MD=bench.md
           cat bench.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the benchmark output
@@ -430,7 +430,7 @@ jobs:
             echo
             echo '<details><summary>Click to expand the benchmark results</summary>'
             echo
-            make bench-report BENCH_FILE=bench.txt BENCH_MD=/dev/stdout
+            make report BENCH_FILE=bench.txt BENCH_MD=/dev/stdout
             echo
             echo '</details>'
           } > bench.md

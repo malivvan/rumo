@@ -71,13 +71,19 @@ test: stdlib ## Run tests and write a coverage profile to $(COVERAGE_FILE)
 BENCH ?= .
 BENCH_TIME ?= 200ms
 BENCH_COUNT ?= 1
-BENCH_PKGS ?= .
+BENCH_PKGS ?= ./...
 
 .PHONY: bench
 bench: ## Run benchmarks (BENCH=Fib to filter, BENCH_COUNT=n for statistics)
-	@$(GO) test -run='^$$' -bench='$(BENCH)' -benchmem -benchtime=$(BENCH_TIME) -count=$(BENCH_COUNT) $(BENCH_PKGS)
+	@set -e; \
+	output=$$(mktemp); trap 'rm -f "$$output"' EXIT; \
+	if ! $(GO) test -run='^$$' -bench='$(BENCH)' -benchmem -benchtime=$(BENCH_TIME) -count=$(BENCH_COUNT) $(BENCH_PKGS) >"$$output" 2>&1; then \
+		cat "$$output"; exit 1; \
+	fi; \
+	awk '/^pkg: / { pkg = $$2; shown = 0; next } \
+		/^Benchmark/ { if (!shown) print pkg; print; shown = 1 }' "$$output"
 
-# bench-report turns a `make bench` capture into a Markdown table with the
+# report turns a `make bench` capture into a Markdown table with the
 # columns an embedder actually compares on: nanoseconds per operation for
 # ordering, microseconds for reading, operations per second for throughput, and
 # the allocation figures that decide whether a workload is GC-bound. CI writes it
@@ -85,8 +91,8 @@ bench: ## Run benchmarks (BENCH=Fib to filter, BENCH_COUNT=n for statistics)
 BENCH_FILE ?= bench.txt
 BENCH_MD ?= bench.md
 
-.PHONY: bench-report
-bench-report: ## Render $(BENCH_FILE) as a Markdown table in $(BENCH_MD)
+.PHONY: report
+report: ## Render $(BENCH_FILE) as a Markdown table in $(BENCH_MD)
 	@set -e; \
 	{ \
 		echo 'Benchmarks'; \
@@ -103,7 +109,7 @@ bench-report: ## Render $(BENCH_FILE) as a Markdown table in $(BENCH_MD)
 		}' "$(BENCH_FILE)"; \
 		echo; \
 		echo 'Workload definitions and what each benchmark measures: see the'; \
-		echo 'benchmark block at the top of `rumo_test.go`.'; \
+		echo 'benchmark blocks in the package test files.'; \
 	} > "$(BENCH_MD)"
 	@cat "$(BENCH_MD)"
 

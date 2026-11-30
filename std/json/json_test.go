@@ -59,6 +59,37 @@ func TestJSON(t *testing.T) {
 		"arr": ARR{1, 2, 3, MAP{"a": false, "b": 109.4}}})
 }
 
+func BenchmarkEncode(b *testing.B) {
+	value, err := vm.FromInterface(MAP{
+		"name": "rumo",
+		"items": ARR{
+			MAP{"id": 1, "active": true},
+			MAP{"id": 2, "active": false},
+		},
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := json.Encode(value); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkDecode(b *testing.B) {
+	data := []byte(`{"name":"rumo","items":[{"id":1,"active":true},{"id":2,"active":false}]}`)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := json.Decode(data); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestDecode(t *testing.T) {
 	testDecodeError(t, `{`)
 	testDecodeError(t, `}`)

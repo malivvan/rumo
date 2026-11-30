@@ -26,6 +26,9 @@ import (
 //	BenchmarkArrayAccess  1000 passes over a nine-element array
 //	BenchmarkRoutine      ten routine starts, each joined with result()
 //	BenchmarkChannel      a hundred unbuffered channel round trips
+//	BenchmarkMapAccess    1000 passes over a three-entry map
+//	BenchmarkBuiltin      1000 calls to the len builtin
+//	BenchmarkIteration    1000 passes over a nine-element array
 //	BenchmarkCompile      parse + compile of the fib script
 //	BenchmarkCloneRun     compile once, then clone + run per iteration
 //
@@ -92,6 +95,27 @@ for i := 0; i < 100; i++ {
 	if got != i { out = -1 }
 }
 `
+
+	benchMapAccessSrc = `out := 0
+m := {"a": 1, "b": 2, "c": 3}
+for i := 0; i < 1000; i++ {
+	out += m["a"] + m["b"] + m["c"]
+}
+`
+
+	benchBuiltinSrc = `out := 0
+a := [1, 2, 3, 4, 5, 6, 7, 8, 9]
+for i := 0; i < 1000; i++ {
+	out += len(a)
+}
+`
+
+	benchIterationSrc = `out := 0
+a := [1, 2, 3, 4, 5, 6, 7, 8, 9]
+for i := 0; i < 1000; i++ {
+	for _, value in a { out += value }
+}
+`
 )
 
 // benchCompile compiles src once, failing the benchmark if it does not compile.
@@ -153,6 +177,18 @@ func BenchmarkRoutine(b *testing.B) {
 
 func BenchmarkChannel(b *testing.B) {
 	benchRun(b, benchChannelSrc)
+}
+
+func BenchmarkMapAccess(b *testing.B) {
+	benchRun(b, benchMapAccessSrc)
+}
+
+func BenchmarkBuiltin(b *testing.B) {
+	benchRun(b, benchBuiltinSrc)
+}
+
+func BenchmarkIteration(b *testing.B) {
+	benchRun(b, benchIterationSrc)
 }
 
 // BenchmarkCompile isolates the front end: parse, resolve and emit bytecode for
