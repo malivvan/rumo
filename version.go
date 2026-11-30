@@ -1,17 +1,14 @@
 package rumo
 
-import (
-	_ "embed"
-	"runtime/debug"
-	"strings"
-)
+import "runtime/debug"
 
-//go:embed VERSION
-var versionFile string
+// version is the current rumo release version. Bump it before tagging a
+// release; `rumo version` and the host API report this value verbatim.
+const version = "0.0.0-dev"
 
 // Version returns the version of rumo.
 func Version() string {
-	return strings.TrimSpace(versionFile)
+	return version
 }
 
 // Commit returns the VCS revision the binary was built from, or "unknown"
