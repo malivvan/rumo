@@ -67,7 +67,7 @@ func init() {
 	addBuiltinFunction("is_uint32", builtinIsUint32)
 	addBuiltinFunction("is_uint64", builtinIsUint64)
 	addBuiltinFunction("is_byte", builtinIsByte)
-	addBuiltinFunction("is_float", builtinIsFloat32)
+	addBuiltinFunction("is_float", builtinIsFloat)
 	addBuiltinFunction("is_float32", builtinIsFloat32)
 	addBuiltinFunction("is_float64", builtinIsFloat64)
 	addBuiltinFunction("is_double", builtinIsFloat64)

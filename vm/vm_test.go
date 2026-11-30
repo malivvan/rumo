@@ -3984,3 +3984,17 @@ func objectZeroCopy(o vm.Object) vm.Object {
 		panic(fmt.Errorf("unknown object type: %s", o.TypeName()))
 	}
 }
+
+// TestIsFloatMatchesFloatConversions guards the is_float predicate: rumo
+// literals and float()/float64() produce Float64 while float32() produces
+// Float32, so is_float must accept both widths. is_float32 and is_float64
+// remain width-specific.
+func TestIsFloatMatchesFloatConversions(t *testing.T) {
+	expectRun(t, `out = [
+	is_float(1.5),
+	is_float(float(1.5)),
+	is_float(float32(1.5)),
+	is_float(1),
+	is_float32(1.5),
+]`, nil, ARR{true, true, true, false, false})
+}
