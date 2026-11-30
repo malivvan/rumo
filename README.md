@@ -407,7 +407,7 @@ make build       # build the CLI for this platform
 make release     # cross-compile every release target
 make cross       # build every target Go supports, test-compile a cross-section
 make bench       # run the benchmarks (BENCH=Fib, BENCH_COUNT=3, BENCH_TIME=1s)
-make report  # render the last bench run as a Markdown table
+make report      # render the last bench run as a Markdown table
 make wasm        # js/wasm runtime plus the browser bundle in build/web/
 make serve       # build then serve build/web/ locally
 make docs        # assemble the documentation bundle
