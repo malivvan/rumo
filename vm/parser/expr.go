@@ -327,7 +327,7 @@ func (e *GoExpr) End() Pos {
 }
 
 func (e *GoExpr) String() string {
-	return "start " + e.Call.String()
+	return "go " + e.Call.String()
 }
 
 // ImportExpr represents an import expression

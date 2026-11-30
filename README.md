@@ -13,7 +13,7 @@ rumo is a small, fast and secure scripting language for Go, with routines and ch
   host grants it, and allocation/recursion budgets are enforced by the VM rather
   than trusted to the script.
 - **Go-flavoured.** Closures, first-class functions, arrays/maps/structs, routines
-  (`start`), channels and `select`, `defer`, `switch`, `goto`, tuple assignment
+  (`go`), channels and `select`, `defer`, `switch`, `goto`, tuple assignment
   and compile-time type checking.
 - **Pure Go.** No cgo and no JIT, so the same VM runs on `js/wasm` and 32-bit
   targets.
@@ -242,10 +242,10 @@ defers run, and the deferred expression must be a function call. `defer` and
 
 ### Routines
 
-`start fn(args...)` launches the call in a child VM and returns a handle:
+`go fn(args...)` launches the call in a child VM and returns a handle:
 
 ```golang
-r := start work(42)
+r := go work(42)
 r.wait(5)    // wait up to 5s; true when it finished
 r.result()   // value, or an error value if it failed
 r.stop()     // abort the routine and its descendants
@@ -348,7 +348,7 @@ a multi-file match for a single-file placeholder are compile-time errors.
 ### Differences from Go
 
 rumo deliberately borrows Go's syntax without copying its semantics. It adds
-structs, routines (`start`), channels and `select`, `switch`, `goto`, `defer`,
+structs, routines (`go`), channels and `select`, `switch`, `goto`, `defer`,
 tuple assignment and variadics — to the extent described above — but has no
 declaration syntax, imaginary values, Go pointers, `panic`, or type assertions.
 

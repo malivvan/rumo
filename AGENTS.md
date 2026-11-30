@@ -31,7 +31,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
    encoded with `github.com/malivvan/binco`; there is no in-tree codec
    package, and ad-hoc `encoding/binary` use for the bytecode format is not
    allowed.
-4. **Go-style concurrency.** `start fn(...)` launches routines (goroutine-
+4. **Go-style concurrency.** `go fn(...)` launches routines (goroutine-
    backed child VMs) and `chan(n)` creates channels usable from `select`.
    Channel and routine implementations live in `vm/routine.go`,
    `vm/chan.go` (channels and `select`).
@@ -50,7 +50,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 ## Non-goals
 
 - **Not a Go compiler / not Go-compatible.** The syntax is Go-flavoured but
-  the semantics are rumo's own (e.g. `start` instead of `go`, `stop()`
+  the semantics are rumo's own (e.g. `stop()`
   instead of cancel, string-keyed maps). Do not chase 100% Go spec
   conformance.
 - **No JIT / no native code generation for scripts.** Performance work

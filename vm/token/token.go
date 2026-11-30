@@ -166,7 +166,7 @@ var tokens = [...]string{
 	In:           "in",
 	Undefined:    "undefined",
 	Import:       "import",
-	Go:           "start",
+	Go:           "go",
 	Defer:        "defer",
 	Type:         "type",
 	Struct:       "struct",

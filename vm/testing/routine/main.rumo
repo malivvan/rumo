@@ -15,9 +15,9 @@ writeRoutine := func(num) {
     }
 }
 
-r1 := start writeRoutine(1)()
-r2 := start writeRoutine(2)()
-r3 := start writeRoutine(3)()
+r1 := go writeRoutine(1)()
+r2 := go writeRoutine(2)()
+r3 := go writeRoutine(3)()
 time.sleep(1 * time.second)
 fmt.println("Cancelling routine 1")
 r1.stop()

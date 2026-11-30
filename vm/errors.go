@@ -77,7 +77,7 @@ var (
 	ErrModifyFrozen = errors.New("cannot modify frozen object")
 
 	// ErrNoVM is returned when a builtin that requires a running VM (e.g.
-	// routine.start / routine.stop) is invoked from a context without one.
+	// the go statement / routine.stop) is invoked from a context without one.
 	ErrNoVM = errors.New("no VM in context")
 
 	// ErrTruncatedBytecode is returned when the instruction stream ends in
