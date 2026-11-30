@@ -131,7 +131,7 @@ touching anything used by `cmd/`. Concurrency work must pass
   surface.
 - **Docs are generated for std modules** — edit the `Func(...)` signature
   strings in the Go source, not `std/*/README.md` directly.
-- **The version is a Go constant** in `version.go`; bump it before tagging a
+- **The version is a Go constant** in `rumo.go`; bump it before tagging a
   release. There is no VERSION file and no `-X` version ldflag.
 
 ## Host embedding
