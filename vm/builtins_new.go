@@ -180,25 +180,6 @@ func builtinError(ctx context.Context, args ...Object) (Object, error) {
 	return &Error{Value: args[0]}, nil
 }
 
-// builtinPtr converts x to a Ptr.
-func builtinPtr(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if !(argsLen == 1 || argsLen == 2) {
-		return nil, ErrWrongNumArguments
-	}
-	if p, ok := args[0].(*Ptr); ok {
-		return p, nil
-	}
-	v, ok := ToPtr(args[0])
-	if ok {
-		return &Ptr{Value: v}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
 // builtinArray ensures the value is a mutable Array. A Frozen Array is
 // shallow-copied into a fresh, mutable Array.
 func builtinArray(ctx context.Context, args ...Object) (Object, error) {
@@ -369,16 +350,6 @@ func builtinIsByte(_ context.Context, args ...Object) (Object, error) {
 		return nil, ErrWrongNumArguments
 	}
 	if _, ok := args[0].(*Byte); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsPtr(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Ptr); ok {
 		return TrueValue, nil
 	}
 	return FalseValue, nil

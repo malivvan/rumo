@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"unsafe"
 )
 
 // Permissions controls which privileged operations in the os standard-library
@@ -388,22 +387,6 @@ func ToFloat64(o Object) (v float64, ok bool) {
 	return
 }
 
-// ToPtr tries to convert object o to an unsafe.Pointer value. Only an
-// existing Ptr or Undefined (nil) are accepted; integer-to-pointer coercion
-// is intentionally rejected to prevent scripts from fabricating arbitrary
-// memory addresses.
-func ToPtr(o Object) (v unsafe.Pointer, ok bool) {
-	switch o := o.(type) {
-	case *Ptr:
-		v = o.Value
-		ok = true
-	case *Undefined:
-		v = nil
-		ok = true
-	}
-	return
-}
-
 // ToBool will try to convert object o to bool value.
 func ToBool(o Object) (v bool, ok bool) {
 	// ok is always true: every Object has a well-defined truthiness
@@ -476,8 +459,6 @@ func toInterfaceWithMemo(o Object, memo map[Object]interface{}) (res interface{}
 		res = o.Value
 	case *Bytes:
 		res = o.Value
-	case *Ptr:
-		res = o.Value
 	case *Array:
 		key := Object(o)
 		if existing, ok := memo[key]; ok {
@@ -538,10 +519,6 @@ func FromInterface(v interface{}) (Object, error) {
 		return &Uint{Value: v}, nil
 	case uint64:
 		return &Uint64{Value: v}, nil
-	case uintptr:
-		return &Ptr{Value: unsafe.Pointer(v)}, nil
-	case unsafe.Pointer:
-		return &Ptr{Value: v}, nil
 	case bool:
 		if v {
 			return TrueValue, nil

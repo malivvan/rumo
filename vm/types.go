@@ -341,8 +341,6 @@ func valueTypeConverter(name string) (CallableFunc, bool) {
 		return builtinBytes, true
 	case "error":
 		return builtinError, true
-	case "ptr":
-		return builtinPtr, true
 	case "array":
 		return builtinArray, true
 	case "map":
@@ -421,9 +419,6 @@ func isOfType(typeName string, v Object) bool {
 		return ok
 	case "error":
 		_, ok := v.(*Error)
-		return ok
-	case "ptr":
-		_, ok := v.(*Ptr)
 		return ok
 	case "array":
 		_, ok := v.(*Array)

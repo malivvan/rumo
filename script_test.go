@@ -32,17 +32,14 @@ import (
 // trailer of every marshalled Program. CRC64 is a non-cryptographic checksum:
 // any attacker who can modify the bytecode bytes on disk can also trivially
 // recompute a new valid CRC64 to match, making the checksum useless as
-// tamper-detection. The fix replaces CRC64 with SHA-256 (32-byte trailer),
-// which provides a 256-bit digest and a vastly smaller collision probability,
-// and bumps FormatVersion so old CRC64-signed files are cleanly rejected.
+// tamper-detection. The format uses a SHA-256 trailer (32 bytes).
 //
 // The tests below cover:
 //  1. The marshalled trailer is exactly 32 bytes and equals sha256(body).
 //  2. A single intentional bit-flip in the body is detected.
-//  3. An attacker who recomputes the CRC64 over tampered bytes and patches
-//     the trailer cannot fool Unmarshal (the old 8-byte slot no longer lives
-//     in the last 8 bytes of the file – the hash is 32 bytes).
-//  4. A file produced with the old FormatVersion (1, CRC64) is rejected.
+//  3. An attacker who recomputes a CRC64 over tampered bytes and patches
+//     the trailer cannot fool Unmarshal (the hash is 32 bytes).
+//  4. A file with an unsupported format version is rejected.
 func TestBytecodeIntegrity(t *testing.T) {
 	p := compile(t, `a := 1 + 2`, nil)
 
@@ -109,15 +106,15 @@ func TestBytecodeIntegrity(t *testing.T) {
 		t.Error("Unmarshal: attacker-recomputed CRC64 patch was NOT detected – integrity check failed")
 	}
 
-	// --- 4. Old-format (version 1 / CRC64) files must be rejected -----------
+	// --- 4. Unsupported-version files must be rejected ---------------------
 
 	oldFormat := make([]byte, len(data))
 	copy(oldFormat, data)
-	bscalar.Uint16.Marshal(1, oldFormat[4:6]) // downgrade version to 1
+	bscalar.Uint16.Marshal(0, oldFormat[4:6]) // unsupported version
 
 	cx3 := new(rumo.Program)
 	if err := cx3.Unmarshal(oldFormat); err == nil {
-		t.Error("Unmarshal: file with old FormatVersion 1 (CRC64) was accepted – version gate missing")
+		t.Error("Unmarshal: file with unsupported FormatVersion 0 was accepted – version gate missing")
 	}
 }
 

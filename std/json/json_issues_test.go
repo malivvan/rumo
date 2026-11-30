@@ -44,7 +44,7 @@ func TestEncodeSortedKeys(t *testing.T) {
 func TestEncodeUnsupportedType(t *testing.T) {
 	if _, err := Encode(&vm.Array{Value: []vm.Object{
 		&vm.Int{Value: 1},
-		&vm.Ptr{},
+		&vm.CompiledFunction{},
 	}}); err == nil {
 		t.Fatal("expected error for unsupported type, got nil")
 	}

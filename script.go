@@ -25,37 +25,9 @@ import (
 // format: [4]MAGIC [2]VERSION [4]SIZE [N]DATA [32]SHA256(DATA)
 const Magic = "RUMO"
 
-// FormatVersion is the current bytecode format version.
-// It is stored as a little-endian uint16 in bytes [4:6] of the header.
-// Increment this constant whenever the on-disk format changes in an
-// incompatible way so that old compiled files produce a clear error
-// ("incompatible bytecode version") instead of cryptic decode failures.
-//
-// Version history:
-//
-//	1: initial format; trailer was an 8-byte CRC64/ECMA checksum.
-//	2: trailer replaced with a 32-byte SHA-256 digest.
-//	3: ImmutableMap encoding prepends an out-of-band module-name string so
-//	   the __module_name__ namespace cannot be spoofed by user script data.
-//	4: Bytecode encoding prepends a builtin name table so that OpGetBuiltin
-//	   indices are resolved by name at load time.  New builtins may now be
-//	   inserted anywhere in the registration list without corrupting compiled
-//	   bytecode (fixes issue 5.10: Builtin index baked into bytecode).
-//	5-6: see FormatVersion history below.
-//	7: binco serialisation; native FFI objects removed.
-//
-// FormatVersion history:
-//
-//	1 – original CRC64/ECMA trailer
-//	2 – SHA-256 trailer
-//	3 – Ptr serialisation removed
-//	4 – various encoding hardening
-//	5 – Time encoding now includes timezone name (fixes silent UTC coercion)
-//	6 – Embed table appended to bytecode body; every //embed directive is
-//	     recorded so tools like rumo.Stat can report embedded files.
-//	7 – Serialisation moved to github.com/malivvan/binco; the native FFI
-//	     loader object was removed.
-const FormatVersion uint16 = 7
+// FormatVersion is the current bytecode format version; bump on incompatible
+// format change.
+const FormatVersion uint16 = 1
 
 var (
 	programGlobalIndicesCodec = bvalues.NewMapSerializer[string, int](bvalues.String, bvarint.Int, nil)

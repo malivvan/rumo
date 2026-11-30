@@ -2,19 +2,9 @@ package vm
 
 import (
 	"strconv"
-	"unsafe"
 
 	"github.com/malivvan/rumo/vm/token"
 )
-
-// Double is an alias for Float64 (64-bit IEEE 754).
-type Double = Float64
-
-// Int64 is an alias for Int; Int is stored as int64 so Int64 is identical.
-type Int64 = Int
-
-// Rune is an alias for Char (Unicode code point).
-type Rune = Char
 
 // signedIntBinaryOp implements binary operators for signed integer types by
 // upcasting both operands to int64. wrap converts the int64 result back into
@@ -269,35 +259,4 @@ func (o *Uint64) BinaryOp(op token.Token, rhs Object) (Object, error) {
 		return nil, ErrInvalidOperator
 	}
 	return unsignedIntBinaryOp(op, o.Value, rv, 64, func(r uint64) Object { return &Uint64{Value: r} })
-}
-
-// Ptr represents an untyped pointer (unsafe.Pointer in Go, void* in C).
-type Ptr struct {
-	ObjectImpl
-	Value unsafe.Pointer
-}
-
-func (o *Ptr) String() string {
-	return "0x" + strconv.FormatUint(uint64(uintptr(o.Value)), 16)
-}
-func (o *Ptr) TypeName() string     { return "ptr" }
-func (o *Ptr) Copy() Object         { return &Ptr{Value: o.Value} }
-func (o *Ptr) IsFalsy() bool        { return o.Value == nil }
-func (o *Ptr) Equals(x Object) bool { t, ok := x.(*Ptr); return ok && o.Value == t.Value }
-func (o *Ptr) BinaryOp(op token.Token, rhs Object) (Object, error) {
-	t, ok := rhs.(*Ptr)
-	if !ok {
-		return nil, ErrInvalidOperator
-	}
-	switch op {
-	case token.Less:
-		return boolObject(uintptr(o.Value) < uintptr(t.Value)), nil
-	case token.Greater:
-		return boolObject(uintptr(o.Value) > uintptr(t.Value)), nil
-	case token.LessEq:
-		return boolObject(uintptr(o.Value) <= uintptr(t.Value)), nil
-	case token.GreaterEq:
-		return boolObject(uintptr(o.Value) >= uintptr(t.Value)), nil
-	}
-	return nil, ErrInvalidOperator
 }

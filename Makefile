@@ -1,6 +1,5 @@
 .DEFAULT_GOAL := help
 
-COMMIT = $(shell git rev-parse HEAD)
 ifeq ($(shell git status --porcelain),)
 	VERSION = $(shell git describe --tags --abbrev=0)
 endif
@@ -14,7 +13,7 @@ define build
 	$(eval SERIAL := $(shell if [ -z "$(VERSION)" ]; then uuidgen --random ; else uuidgen --sha1 --namespace @url --name $(URL); fi))
 	@echo "$(5) [$(TAGS)]"
 	@CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) GOFLAGS=-tags="$(TAGS)" cyclonedx-gomod app -json -packages -licenses -serial=$(SERIAL) -output build/$(5).json -main ./cmd > /dev/null 2>&1
-	@CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -tags="$(TAGS)" -ldflags="$(3) -buildid=$(SERIAL) -X github.com/malivvan/rumo.commit=$(COMMIT) -X github.com/malivvan/rumo.version=$(VERSION)" -o build/$(5) ./cmd
+	@CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -tags="$(TAGS)" -ldflags="$(3) -buildid=$(SERIAL)" -o build/$(5) ./cmd
 endef
 
 .PHONY: install/build
@@ -23,7 +22,6 @@ install/build: ## Install build dependencies
 
 .PHONY: install/test
 install/test: ## Install test dependencies
-	@go install golang.org/x/lint/golint@latest
 	@go install gotest.tools/gotestsum@latest
 
 .PHONY: install
@@ -31,7 +29,7 @@ install: install/build install/test ## Install all dependencies
 
 .PHONY: lint
 lint: ## Run linters
-	@golint -set_exit_status ./vm/...
+	@go vet ./...
 
 .PHONY: test
 test: stdlib ## Run tests
@@ -52,16 +50,16 @@ preview: clean ## Build the project for the current platform with optimizations
 
 .PHONY: release
 release: clean ## Build the project for all platforms with optimizations
-	$(call build,linux,386,-s -w,readline,rumo_linux_386)
-	$(call build,linux,amd64,-s -w,readline,rumo_linux_amd64)
-	$(call build,linux,arm,-s -w,readline,rumo_linux_arm)
-	$(call build,linux,arm64,-s -w,readline,rumo_linux_arm64)
-	$(call build,darwin,amd64,-s -w,readline,rumo_darwin_amd64)
-	$(call build,darwin,arm64,-s -w,readline,rumo_darwin_arm64)
-	$(call build,windows,amd64,-s -w,readline,rumo_windows_amd64.exe)
-	$(call build,windows,386,-s -w,readline,rumo_windows_386.exe)
-	$(call build,windows,arm,-s -w,readline,rumo_windows_arm.exe)
-	$(call build,windows,arm64,-s -w,readline,rumo_windows_arm64.exe)
+	$(call build,linux,386,-s -w,,rumo_linux_386)
+	$(call build,linux,amd64,-s -w,,rumo_linux_amd64)
+	$(call build,linux,arm,-s -w,,rumo_linux_arm)
+	$(call build,linux,arm64,-s -w,,rumo_linux_arm64)
+	$(call build,darwin,amd64,-s -w,,rumo_darwin_amd64)
+	$(call build,darwin,arm64,-s -w,,rumo_darwin_arm64)
+	$(call build,windows,amd64,-s -w,,rumo_windows_amd64.exe)
+	$(call build,windows,386,-s -w,,rumo_windows_386.exe)
+	$(call build,windows,arm,-s -w,,rumo_windows_arm.exe)
+	$(call build,windows,arm64,-s -w,,rumo_windows_arm64.exe)
 	$(call build,wasip1,wasm,-s -w,,rumo_wasip1.wasm)
 
 .PHONY: info
@@ -77,7 +75,7 @@ stdlib: ## Generates standard library
 .PHONY: js
 js: ## Build the js/wasm runtime + web bundle into build/web/
 	@mkdir -p build/web
-	@CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w -X github.com/malivvan/rumo.commit=$(COMMIT) -X github.com/malivvan/rumo.version=$(VERSION)" -o build/web/rumo.wasm ./cmd
+	@CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o build/web/rumo.wasm ./cmd
 	@install -m 0644 "$(shell go env GOROOT)/lib/wasm/wasm_exec.js" build/web/wasm_exec.js
 	@install -m 0644 cmd/web/index.html build/web/index.html
 	@install -m 0644 cmd/web/rumo.js build/web/rumo.js

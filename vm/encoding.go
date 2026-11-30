@@ -36,15 +36,15 @@ const (
 	_uint16           byte = 21
 	_uint             byte = 22
 	_uint64           byte = 23
-	_ptr              byte = 24
-	_int32            byte = 25
-	_arrayIterator    byte = 100
-	_mapIterator      byte = 101
-	_stringIterator   byte = 102
-	_bytesIterator    byte = 103
-	_builtinFunction  byte = 104
-	_rangeObject      byte = 105
-	_userType         byte = 106
+	//	_ptr              byte = 24 // reserved (the Ptr type was removed)
+	_int32           byte = 25
+	_arrayIterator   byte = 100
+	_mapIterator     byte = 101
+	_stringIterator  byte = 102
+	_bytesIterator   byte = 103
+	_builtinFunction byte = 104
+	_rangeObject     byte = 105
+	_userType        byte = 106
 )
 
 var _typeMap = map[byte]func() Object{
@@ -61,7 +61,6 @@ var _typeMap = map[byte]func() Object{
 	_uint16:           func() Object { return &Uint16{} },
 	_uint:             func() Object { return &Uint{} },
 	_uint64:           func() Object { return &Uint64{} },
-	_ptr:              func() Object { return &Ptr{} },
 	_float:            func() Object { return &Float64{} },
 	_float32:          func() Object { return &Float32{} },
 	_string:           func() Object { return &String{} },
@@ -141,8 +140,6 @@ func TypeOfObject(o Object) byte {
 		return _uint
 	case *Uint64:
 		return _uint64
-	case *Ptr:
-		return _ptr
 	case *Float64:
 		return _float64
 	case *Float32:
@@ -233,12 +230,6 @@ func (ObjectCodec) Marshal(o Object, bs []byte) int {
 	case _uint64:
 		n := bvarint.Uint8.Marshal(_uint64, bs)
 		return n + bvarint.Uint64.Marshal(o.(*Uint64).Value, bs[n:])
-	case _ptr:
-		// Ptr values are process-local and must never be serialised into
-		// bytecode; doing so would let a crafted bytecode file inject
-		// arbitrary pointer constants (see security issue: Ptr constructible
-		// from integer).
-		panic("marshal: Ptr cannot be serialised into bytecode")
 	case _float64:
 		n := bvarint.Uint8.Marshal(_float64, bs)
 		return n + bvarint.Float64.Marshal(o.(*Float64).Value, bs[n:])
@@ -422,11 +413,6 @@ func (ObjectCodec) Unmarshal(bs []byte) (o Object, n int, err error) {
 		}
 		o.(*Uint64).Value = v
 		return o, n + read, nil
-	case _ptr:
-		// Ptr values are process-local and must never be deserialised from
-		// bytecode; a crafted bytecode file could otherwise inject arbitrary
-		// pointer constants.
-		return nil, n, errors.New("unmarshal: Ptr cannot be deserialised from bytecode")
 	case _float64:
 		v, read, err := bvarint.Float64.Unmarshal(bs[n:])
 		if err != nil {
@@ -666,9 +652,6 @@ func (ObjectCodec) Size(o Object) int {
 		return bvarint.Uint8.Size(_uint) + bvarint.Uint32.Size(o.(*Uint).Value)
 	case _uint64:
 		return bvarint.Uint8.Size(_uint64) + bvarint.Uint64.Size(o.(*Uint64).Value)
-	case _ptr:
-		// Ptr values must never be serialised; refuse at size-computation time.
-		panic("sizeof: Ptr cannot be serialised into bytecode")
 	case _float64:
 		return bvarint.Uint8.Size(_float64) + bvarint.Float64.Size(o.(*Float64).Value)
 	case _float32:

@@ -52,7 +52,6 @@ func init() {
 	addBuiltinFunction("rune", builtinRune)
 	addBuiltinFunction("bytes", builtinBytes)
 	addBuiltinFunction("error", builtinError)
-	addBuiltinFunction("ptr", builtinPtr)
 	addBuiltinFunction("array", builtinArray)
 	addBuiltinFunction("map", builtinMap)
 
@@ -81,7 +80,6 @@ func init() {
 	addBuiltinFunction("is_map", builtinIsMap)
 	addBuiltinFunction("is_iterable", builtinIsIterable)
 	addBuiltinFunction("is_error", builtinIsError)
-	addBuiltinFunction("is_ptr", builtinIsPtr)
 	addBuiltinFunction("is_undefined", builtinIsUndefined)
 	addBuiltinFunction("is_function", builtinIsFunction)
 	addBuiltinFunction("is_callable", builtinIsCallable)

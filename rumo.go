@@ -15,27 +15,6 @@ import (
 	"github.com/malivvan/rumo/vm/parser"
 )
 
-var (
-	version string
-	commit  string
-)
-
-// Version returns the version of rumo.
-func Version() string {
-	if version == "" {
-		return "unknown"
-	}
-	return version
-}
-
-// Commit returns the commit hash of rumo.
-func Commit() string {
-	if commit == "" {
-		return "unknown"
-	}
-	return commit
-}
-
 // Modules returns a fresh module map containing all currently registered
 // standard library modules. A new map is built on every call so that modules
 // added to BuiltinModules or SourceModules after startup are always reflected.

@@ -11,6 +11,14 @@
 > changes are allowed. Do not preserve legacy format versions, deprecated
 > aliases, or removed-feature plumbing unless an item explicitly says to.
 
+## Progress log
+
+- **Gate A (V1–V6) — complete.** `FormatVersion` is now `v1` with no history or
+  migration paths; `Ptr`/`ptr`/`is_ptr`/`ToPtr` and unsafe-pointer reachability
+  are removed; the `readline` build tag and `golint` are gone; version reporting
+  uses the embedded `VERSION` file plus VCS build info; unused numeric aliases
+  are removed. `go test ./...` and `go vet ./...` pass.
+
 ---
 
 ## 0. Execution guide

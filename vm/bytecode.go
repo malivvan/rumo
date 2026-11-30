@@ -345,7 +345,7 @@ func (b *Bytecode) Unmarshal(data []byte, modules *ModuleMap) (err error) {
 		return err
 	}
 
-	// Embed table (append-only; present in format version 6+).
+	// Embed table (mandatory in the current format).
 	if n < len(data) {
 		n, b.Embeds, err = unmarshalEmbedTable(n, data)
 		if err != nil {
