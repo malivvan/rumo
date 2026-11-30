@@ -508,8 +508,9 @@ renders the capture as a table of ns/op, µs/op, ops/sec, B/op and allocs/op, so
 throughput and allocation pressure are visible next to raw latency. CI writes
 that table to the job summary on every push, and every release body carries it.
 
-Pushes to the default branch publish the playground to GitHub Pages. Configure
-the repository's Pages source as **GitHub Actions**.
+Pushing a release tag publishes the playground to GitHub Pages after the
+release succeeds. Configure the repository's Pages source as **GitHub Actions**;
+the `github-pages` environment must allow deployments from release tags.
 
 ## Documentation
 
