@@ -6,16 +6,14 @@
 importScripts("./wasm_exec.js");
 
 const go = new Go();
-function instantiateWasm() {
-    if (WebAssembly.instantiateStreaming) {
-        return WebAssembly.instantiateStreaming(fetch("./rumo.wasm"), go.importObject)
-            .catch(() => fetch("./rumo.wasm")
-                .then((r) => r.arrayBuffer())
-                .then((buf) => WebAssembly.instantiate(buf, go.importObject)));
+async function instantiateWasm() {
+    const response = await fetch("./rumo.wasm");
+    if (!response.ok) throw new Error(`fetching rumo.wasm: HTTP ${response.status}`);
+    if (WebAssembly.instantiateStreaming &&
+        response.headers.get("content-type")?.split(";")[0].trim() === "application/wasm") {
+        return WebAssembly.instantiateStreaming(response, go.importObject);
     }
-    return fetch("./rumo.wasm")
-        .then((r) => r.arrayBuffer())
-        .then((buf) => WebAssembly.instantiate(buf, go.importObject));
+    return WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
 }
 
 const pending = [];
@@ -28,20 +26,22 @@ function failStartup(err) {
     }
 }
 
-self.onconnect = (e) => {
+const queueConnection = (e) => {
     if (startupError) {
         e.ports[0].postMessage({ type: "startup-error", error: startupError });
     } else {
         pending.push(e);
     }
 };
+self.onconnect = queueConnection;
 
 instantiateWasm()
     .then((res) => {
-        // go.run never resolves under normal use - main() calls select{}.
-        // We deliberately don't await it; the Go side will wire onconnect
-        // synchronously during startup.
-        go.run(res.instance).catch(failStartup);
+        const running = go.run(res.instance);
+        if (self.onconnect === queueConnection) {
+            throw new Error("wasm did not install the SharedWorker connection handler");
+        }
+        running.then(() => failStartup(new Error("wasm runtime exited")), failStartup);
         for (const e of pending.splice(0)) {
             self.onconnect(e);
         }

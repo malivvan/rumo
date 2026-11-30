@@ -28,6 +28,7 @@
     "use strict";
 
     const COORD_NAME = "rumo-coordinator";
+    const STARTUP_TIMEOUT_MS = 30000;
 
     // -----------------------------------------------------------------------
     // PortClient - request/response over a SharedWorker MessagePort
@@ -45,6 +46,9 @@
                 this._readyResolve = resolve;
                 this._readyReject = reject;
             });
+            this._startupTimer = setTimeout(() => {
+                this._fail(new Error("rumo: worker startup timed out"));
+            }, STARTUP_TIMEOUT_MS);
             port.onmessage = (e) => this._dispatch(e.data);
             port.onmessageerror = () => this._fail(new Error("rumo: worker message could not be decoded"));
             worker.addEventListener("error", (e) => this._fail(new Error(e.message || "rumo: worker failed")));
@@ -53,10 +57,12 @@
         _fail(err) {
             if (this._error) return;
             this._error = err;
+            clearTimeout(this._startupTimer);
             if (this._readyReject) this._readyReject(err);
             this._readyResolve = this._readyReject = null;
             for (const p of this._pending.values()) p.reject(err);
             this._pending.clear();
+            this.port.close();
         }
         _dispatch(msg) {
             if (!msg) return;
@@ -66,6 +72,7 @@
             }
             if (msg.type === "ready") {
                 if (this._readyResolve) {
+                    clearTimeout(this._startupTimer);
                     this._readyResolve(msg);
                     this._readyResolve = this._readyReject = null;
                 }

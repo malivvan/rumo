@@ -460,7 +460,7 @@ restrict the host-provided source filesystem.
 
 ## Browser playground
 
-The [browser playground](https://malivvan.github.io/rumo/web/) runs rumo in
+The [browser playground](https://malivvan.github.io/rumo/) runs rumo in
 `js/wasm`. Select an example to load it into the editor (replacing its current
 contents), run source or bytecode, and inspect routines and the shared
 filesystem. Finished routines remain in the monitor until **clear routines**
@@ -508,8 +508,8 @@ renders the capture as a table of ns/op, µs/op, ops/sec, B/op and allocs/op, so
 throughput and allocation pressure are visible next to raw latency. CI writes
 that table to the job summary on every push, and every release body carries it.
 
-Releases publish the documentation and playground to the `gh-pages` branch.
-GitHub Pages must be configured to publish from that branch's root.
+Releases publish the playground to GitHub Pages. Configure the repository's
+Pages source as **GitHub Actions**.
 
 ## Documentation
 
