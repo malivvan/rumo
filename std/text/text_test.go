@@ -1,10 +1,13 @@
 package text_test
 
 import (
+	"context"
 	"math"
 	"regexp"
+	"strconv"
 	"testing"
 
+	text "github.com/malivvan/rumo/std/text"
 	"github.com/malivvan/rumo/vm"
 	"github.com/malivvan/rumo/vm/require"
 )
@@ -265,4 +268,202 @@ func TestPadLeft(t *testing.T) {
 	require.Module(t, "text").Call("pad_right", "ab", 7, 0).Expect("ab00000")
 	require.Module(t, "text").Call("pad_left", "ab", 7, "+-").Expect("-+-+-ab")
 	require.Module(t, "text").Call("pad_right", "ab", 7, "+-").Expect("ab+-+-+")
+}
+
+// callText invokes a module function through its registered builtin.
+func callText(t *testing.T, name string, args ...vm.Object) (vm.Object, error) {
+	t.Helper()
+	fn, ok := text.Module.Objects()[name].(*vm.BuiltinFunction)
+	if !ok {
+		t.Fatalf("%q is not a function", name)
+	}
+	return fn.Call(context.Background(), args...)
+}
+
+func strOf(t *testing.T, o vm.Object) string {
+	t.Helper()
+	s, ok := o.(*vm.String)
+	if !ok {
+		t.Fatalf("result %T is not a string", o)
+	}
+	return s.Value
+}
+
+func TestTextStringHelpers(t *testing.T) {
+	s := func(v string) vm.Object { return &vm.String{Value: v} }
+	i := func(v int64) vm.Object { return &vm.Int{Value: v} }
+
+	stringCases := []struct {
+		name string
+		args []vm.Object
+		want string
+	}{
+		{"to_lower", []vm.Object{s("AbC")}, "abc"},
+		{"to_upper", []vm.Object{s("AbC")}, "ABC"},
+		{"to_title", []vm.Object{s("abc")}, "ABC"},
+		{"title", []vm.Object{s("hello world")}, "Hello World"},
+		{"trim_space", []vm.Object{s("  x  ")}, "x"},
+		{"trim", []vm.Object{s("xxaxx"), s("x")}, "a"},
+		{"trim_left", []vm.Object{s("xxa"), s("x")}, "a"},
+		{"trim_right", []vm.Object{s("axx"), s("x")}, "a"},
+		{"trim_prefix", []vm.Object{s("pre-x"), s("pre-")}, "x"},
+		{"trim_suffix", []vm.Object{s("x-suf"), s("-suf")}, "x"},
+		{"repeat", []vm.Object{s("ab"), i(2)}, "abab"},
+		{"replace", []vm.Object{s("aaa"), s("a"), s("b"), i(-1)}, "bbb"},
+		{"substr", []vm.Object{s("hello"), i(1), i(3)}, "el"},
+		{"quote", []vm.Object{s("a\nb")}, strconv.Quote("a\nb")},
+		{"unquote", []vm.Object{s(`"a"`)}, "a"},
+		{"itoa", []vm.Object{i(42)}, "42"},
+		{"atoi", []vm.Object{s("42")}, "42"},
+		{"format_int", []vm.Object{i(255), i(16)}, "ff"},
+		{"format_bool", []vm.Object{vm.TrueValue}, "true"},
+		{"format_float", []vm.Object{&vm.Float64{Value: 1.5}, &vm.Char{Value: 'f'}, i(1), i(64)}, "1.5"},
+		{"parse_int", []vm.Object{s("ff"), i(16), i(64)}, "255"},
+		{"parse_float", []vm.Object{s("1.5"), i(64)}, "1.5"},
+		{"join", []vm.Object{&vm.Array{Value: []vm.Object{s("a"), s("b")}}, s("-")}, "a-b"},
+	}
+	for _, tc := range stringCases {
+		got, err := callText(t, tc.name, tc.args...)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if s, ok := got.(*vm.String); ok {
+			if s.Value != tc.want {
+				t.Fatalf("%s = %q, want %q", tc.name, s.Value, tc.want)
+			}
+			continue
+		}
+		v, ok := vm.ToString(got)
+		if !ok || v != tc.want {
+			t.Fatalf("%s = %v, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	// Integer/boolean results.
+	intCases := []struct {
+		name string
+		args []vm.Object
+		want int64
+	}{
+		{"compare", []vm.Object{s("a"), s("b")}, -1},
+		{"count", []vm.Object{s("banana"), s("a")}, 3},
+		{"index", []vm.Object{s("abc"), s("b")}, 1},
+		{"index_any", []vm.Object{s("abc"), s("cb")}, 1},
+		{"last_index", []vm.Object{s("abcabc"), s("b")}, 4},
+		{"last_index_any", []vm.Object{s("abcabc"), s("cb")}, 5},
+		{"index_byte", []vm.Object{s("abc"), &vm.Byte{Value: 'b'}}, 1},
+		{"last_index_byte", []vm.Object{s("abcabc"), &vm.Byte{Value: 'b'}}, 4},
+		{"atoi", []vm.Object{s("7")}, 7},
+		{"parse_int", []vm.Object{s("10"), i(10), i(64)}, 10},
+	}
+	for _, tc := range intCases {
+		got, err := callText(t, tc.name, tc.args...)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		n, ok := got.(*vm.Int)
+		if !ok || n.Value != tc.want {
+			t.Fatalf("%s = %v, want %d", tc.name, got, tc.want)
+		}
+	}
+
+	boolCases := []struct {
+		name string
+		args []vm.Object
+		want vm.Object
+	}{
+		{"contains", []vm.Object{s("abc"), s("b")}, vm.TrueValue},
+		{"contains_any", []vm.Object{s("abc"), s("xb")}, vm.TrueValue},
+		{"equal_fold", []vm.Object{s("AbC"), s("abc")}, vm.TrueValue},
+		{"has_prefix", []vm.Object{s("abc"), s("ab")}, vm.TrueValue},
+		{"has_suffix", []vm.Object{s("abc"), s("bc")}, vm.TrueValue},
+		{"has_prefix", []vm.Object{s("abc"), s("zz")}, vm.FalseValue},
+		{"parse_bool", []vm.Object{s("true")}, vm.TrueValue},
+	}
+	for _, tc := range boolCases {
+		got, err := callText(t, tc.name, tc.args...)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// Slice results.
+	sliceCases := []struct {
+		name string
+		args []vm.Object
+		want []string
+	}{
+		{"fields", []vm.Object{s(" a  b ")}, []string{"a", "b"}},
+		{"split", []vm.Object{s("a,b"), s(",")}, []string{"a", "b"}},
+		{"split_n", []vm.Object{s("a,b,c"), s(","), i(2)}, []string{"a", "b,c"}},
+		{"split_after", []vm.Object{s("a,b"), s(",")}, []string{"a,", "b"}},
+		{"split_after_n", []vm.Object{s("a,b,c"), s(","), i(2)}, []string{"a,", "b,c"}},
+	}
+	for _, tc := range sliceCases {
+		got, err := callText(t, tc.name, tc.args...)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		arr, ok := got.(*vm.Array)
+		if !ok {
+			t.Fatalf("%s = %T, want array", tc.name, got)
+		}
+		if len(arr.Value) != len(tc.want) {
+			t.Fatalf("%s = %v, want %v", tc.name, arr.Value, tc.want)
+		}
+		for i, want := range tc.want {
+			if v := strOf(t, arr.Value[i]); v != want {
+				t.Fatalf("%s[%d] = %q, want %q", tc.name, i, v, want)
+			}
+		}
+	}
+}
+
+func TestTextPadding(t *testing.T) {
+	got, err := callText(t, "pad_left", &vm.String{Value: "x"}, &vm.Int{Value: 3}, &vm.String{Value: "."})
+	if err != nil {
+		t.Fatalf("pad_left: %v", err)
+	}
+	if v := strOf(t, got); v != "..x" {
+		t.Fatalf("pad_left = %q", v)
+	}
+	got, err = callText(t, "pad_right", &vm.String{Value: "x"}, &vm.Int{Value: 3}, &vm.String{Value: "."})
+	if err != nil {
+		t.Fatalf("pad_right: %v", err)
+	}
+	if v := strOf(t, got); v != "x.." {
+		t.Fatalf("pad_right = %q", v)
+	}
+}
+
+func TestTextErrors(t *testing.T) {
+	if _, err := callText(t, "to_lower"); err == nil {
+		t.Fatal("to_lower(): expected an error")
+	}
+	if _, err := callText(t, "to_lower", vm.UndefinedValue); err == nil {
+		t.Fatal("to_lower(undefined): expected an error")
+	}
+	// Conversions that can fail report the failure as an error value, not a
+	// Go-level error (module.WrapError semantics).
+	// Conversions that can fail report the failure either as a Go-level error
+	// or as an error value, depending on how the wrapper converts it.
+	for _, tc := range []struct {
+		name string
+		arg  vm.Object
+	}{
+		{"atoi", &vm.String{Value: "not-a-number"}},
+		{"parse_bool", &vm.String{Value: "maybe"}},
+		{"unquote", &vm.String{Value: `"unterminated`}},
+	} {
+		got, err := callText(t, tc.name, tc.arg)
+		if err != nil {
+			continue // reported as a Go error
+		}
+		if _, ok := got.(*vm.Error); !ok {
+			t.Fatalf("%s(bad) = %T, want an error value or a Go error", tc.name, got)
+		}
+	}
 }

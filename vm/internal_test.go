@@ -985,3 +985,140 @@ func BenchmarkCountAllocs(b *testing.B) {
 		_ = CountAllocs(obj)
 	}
 }
+
+func TestMakeInstructionCheckedValidation(t *testing.T) {
+	// Valid: a 2-byte operand fits.
+	if _, err := MakeInstructionChecked(parser.OpConstant, 1); err != nil {
+		t.Fatalf("valid instruction: %v", err)
+	}
+	// Unknown opcode.
+	if _, err := MakeInstructionChecked(parser.Opcode(250), 0); err == nil {
+		t.Fatal("unknown opcode: expected an error")
+	}
+	// Missing operand.
+	if _, err := MakeInstructionChecked(parser.OpConstant); err == nil {
+		t.Fatal("missing operand: expected an error")
+	}
+	// Operand too large for a 2-byte field.
+	if _, err := MakeInstructionChecked(parser.OpConstant, 1<<20); err == nil {
+		t.Fatal("oversized operand: expected an error")
+	}
+	// The unchecked variant encodes the same bytes for a valid call.
+	if got, want := MakeInstruction(parser.OpConstant, 1), mustChecked(t, parser.OpConstant, 1); string(got) != string(want) {
+		t.Fatalf("MakeInstruction = %v, MakeInstructionChecked = %v", got, want)
+	}
+}
+
+func mustChecked(t *testing.T, op parser.Opcode, operands ...int) []byte {
+	t.Helper()
+	b, err := MakeInstructionChecked(op, operands...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestFormatInstructions(t *testing.T) {
+	code := append(mustChecked(t, parser.OpConstant, 7), mustChecked(t, parser.OpPop)...)
+	lines := FormatInstructions(code, 0)
+	if len(lines) == 0 {
+		t.Fatal("FormatInstructions returned nothing")
+	}
+	if _, err := FormatInstructionsChecked(code, 0); err != nil {
+		t.Fatalf("FormatInstructionsChecked valid: %v", err)
+	}
+	// A stray opcode byte must be reported instead of panicking.
+	if _, err := FormatInstructionsChecked([]byte{250}, 0); err == nil {
+		t.Fatal("FormatInstructionsChecked(unknown opcode): expected an error")
+	}
+}
+
+func TestModuleMapOperations(t *testing.T) {
+	m := NewModuleMap()
+	attrs := map[string]Object{"f": &BuiltinFunction{Name: "f"}}
+	m.AddBuiltinModule("builtin", attrs)
+	m.AddSourceModule("source", []byte(`export 1`))
+
+	if got := m.Get("builtin"); got == nil {
+		t.Fatal("Get(builtin) = nil")
+	}
+	if got := m.GetBuiltinModule("builtin"); got == nil || got.Attrs["f"] == nil {
+		t.Fatal("GetBuiltinModule(builtin) missing")
+	}
+	if got := m.GetBuiltinModule("source"); got != nil {
+		t.Fatal("GetBuiltinModule(source) should be nil")
+	}
+	if got := m.GetSourceModule("source"); got == nil || len(got.Src) == 0 {
+		t.Fatal("GetSourceModule(source) missing")
+	}
+	if got := m.GetSourceModule("builtin"); got != nil {
+		t.Fatal("GetSourceModule(builtin) should be nil")
+	}
+	if got := m.Get("nope"); got != nil {
+		t.Fatal("Get(nope) should be nil")
+	}
+
+	seen := 0
+	m.Each(func(name string, mod Importable) {
+		seen++
+		if name == "" || mod == nil {
+			t.Errorf("Each yielded %q/%v", name, mod)
+		}
+	})
+	if seen != 2 {
+		t.Fatalf("Each visited %d modules, want 2", seen)
+	}
+
+	c := m.Copy()
+	if c.Get("builtin") == nil || c.Get("source") == nil {
+		t.Fatal("Copy lost a module")
+	}
+	m.Remove("builtin")
+	if m.Get("builtin") != nil {
+		t.Fatal("Remove did not remove the module")
+	}
+	if c.Get("builtin") == nil {
+		t.Fatal("Remove affected the copy")
+	}
+}
+
+func TestCountAllocsAndAggregateCost(t *testing.T) {
+	inner := &Array{Value: []Object{&Int{Value: 1}, &String{Value: "s"}}}
+	outer := &Array{Value: []Object{inner, &Map{Value: map[string]Object{"k": inner}}}}
+	if got := CountAllocs(outer); got <= 0 {
+		t.Fatalf("CountAllocs = %d", got)
+	}
+	if got := AggregateCost(outer); got <= 0 {
+		t.Fatalf("AggregateCost = %d", got)
+	}
+
+	// A cycle must terminate and be counted once.
+	cyclic := &Array{}
+	cyclic.Value = []Object{cyclic, &Int{Value: 1}}
+	if got := CountAllocs(cyclic); got <= 0 {
+		t.Fatalf("CountAllocs(cycle) = %d", got)
+	}
+	if got := AggregateCost(cyclic); got <= 0 {
+		t.Fatalf("AggregateCost(cycle) = %d", got)
+	}
+}
+
+func TestCallFunc(t *testing.T) {
+	fn := &BuiltinFunction{Name: "double", Value: func(ctx context.Context, args ...Object) (Object, error) {
+		return &Int{Value: 2}, nil
+	}}
+	got, err := CallFunc(context.Background(), fn)
+	if err != nil {
+		t.Fatalf("CallFunc: %v", err)
+	}
+	if v, ok := got.(*Int); !ok || v.Value != 2 {
+		t.Fatalf("CallFunc = %v", got)
+	}
+	if _, err := CallFunc(context.Background(), nil); err == nil {
+		t.Fatal("CallFunc(nil): expected an error")
+	}
+	// A compiled function needs a VM in the context to clone.
+	if _, err := CallFunc(context.Background(), &CompiledFunction{}); err == nil {
+		t.Fatal("CallFunc(compiled, no VM): expected an error")
+	}
+}

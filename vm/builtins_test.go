@@ -683,3 +683,132 @@ func Test_builtinRange(t *testing.T) {
 		})
 	}
 }
+
+// callBuiltin invokes a registered builtin by name, exercising the same
+// function values the VM dispatches to.
+func callBuiltin(t *testing.T, name string, args ...vm.Object) (vm.Object, error) {
+	t.Helper()
+	for _, fn := range vm.GetAllBuiltinFunctions() {
+		if fn.Name == name {
+			return fn.Value(context.Background(), args...)
+		}
+	}
+	t.Fatalf("no builtin named %q", name)
+	return nil, nil
+}
+
+func TestBuiltinPredicates(t *testing.T) {
+	type predCase struct {
+		name  string
+		match vm.Object
+		other vm.Object
+	}
+	cases := []predCase{
+		{"is_int", &vm.Int{Value: 1}, &vm.String{Value: "x"}},
+		{"is_int8", &vm.Int8{Value: 1}, &vm.Int{Value: 1}},
+		{"is_int16", &vm.Int16{Value: 1}, &vm.Int{Value: 1}},
+		{"is_int32", &vm.Int32{Value: 1}, &vm.Int{Value: 1}},
+		{"is_int64", &vm.Int{Value: 1}, &vm.String{Value: "x"}},
+		{"is_uint", &vm.Uint{Value: 1}, &vm.Int{Value: 1}},
+		{"is_uint8", &vm.Uint8{Value: 1}, &vm.Int{Value: 1}},
+		{"is_uint16", &vm.Uint16{Value: 1}, &vm.Int{Value: 1}},
+		{"is_uint32", &vm.Uint{Value: 1}, &vm.Int{Value: 1}},
+		{"is_uint64", &vm.Uint64{Value: 1}, &vm.Int{Value: 1}},
+		{"is_byte", &vm.Byte{Value: 1}, &vm.Int{Value: 1}},
+		{"is_float", &vm.Float32{Value: 1}, &vm.Int{Value: 1}},
+		{"is_float32", &vm.Float32{Value: 1}, &vm.Float64{Value: 1}},
+		{"is_float64", &vm.Float64{Value: 1}, &vm.Float32{Value: 1}},
+		{"is_double", &vm.Float64{Value: 1}, &vm.Float32{Value: 1}},
+		{"is_string", &vm.String{Value: "x"}, &vm.Bytes{}},
+		{"is_bool", vm.TrueValue, &vm.Int{Value: 1}},
+		{"is_char", &vm.Char{Value: 'a'}, &vm.String{Value: "a"}},
+		{"is_rune", &vm.Char{Value: 'a'}, &vm.String{Value: "a"}},
+		{"is_bytes", &vm.Bytes{}, &vm.String{Value: ""}},
+		{"is_array", &vm.Array{}, &vm.Map{}},
+		{"is_map", &vm.Map{}, &vm.Array{}},
+		{"is_error", &vm.Error{}, &vm.Int{Value: 1}},
+		{"is_undefined", vm.UndefinedValue, &vm.Int{Value: 1}},
+		{"is_function", &vm.CompiledFunction{}, &vm.BuiltinFunction{}},
+		{"is_callable", &vm.BuiltinFunction{}, &vm.Int{Value: 1}},
+		{"is_iterable", &vm.Array{}, &vm.Int{Value: 1}},
+	}
+	for _, tc := range cases {
+		got, err := callBuiltin(t, tc.name, tc.match)
+		if err != nil {
+			t.Fatalf("%s(match): %v", tc.name, err)
+		}
+		if got != vm.TrueValue {
+			t.Fatalf("%s(%v) = %v, want true", tc.name, tc.match, got)
+		}
+		got, err = callBuiltin(t, tc.name, tc.other)
+		if err != nil {
+			t.Fatalf("%s(other): %v", tc.name, err)
+		}
+		if got != vm.FalseValue {
+			t.Fatalf("%s(%v) = %v, want false", tc.name, tc.other, got)
+		}
+		if _, err := callBuiltin(t, tc.name); err != vm.ErrWrongNumArguments {
+			t.Fatalf("%s(): err = %v, want ErrWrongNumArguments", tc.name, err)
+		}
+	}
+}
+
+func TestBuiltinConversionsFromUndefined(t *testing.T) {
+	// Every conversion returns undefined (or its fallback) for a value it
+	// cannot convert, rather than failing.
+	conversions := []string{
+		"string", "int", "int8", "int16", "int32", "int64", "uint", "uint8",
+		"uint16", "uint64", "byte", "float", "float32", "float64", "double",
+		"char", "rune", "bytes", "error", "array", "map",
+	}
+	for _, name := range conversions {
+		got, err := callBuiltin(t, name, vm.UndefinedValue)
+		if err != nil {
+			t.Fatalf("%s(undefined): %v", name, err)
+		}
+		if name == "error" {
+			if _, ok := got.(*vm.Error); !ok {
+				t.Fatalf("error(undefined) = %T, want *vm.Error", got)
+			}
+			continue
+		}
+		if got != vm.UndefinedValue {
+			t.Fatalf("%s(undefined) = %v, want undefined", name, got)
+		}
+		fallback, err := callBuiltin(t, name, vm.UndefinedValue, &vm.String{Value: "fb"})
+		if err != nil {
+			t.Fatalf("%s(undefined, fallback): %v", name, err)
+		}
+		if s, ok := fallback.(*vm.String); !ok || s.Value != "fb" {
+			t.Fatalf("%s fallback = %v", name, fallback)
+		}
+	}
+}
+
+func TestBuiltinConversionsRounding(t *testing.T) {
+	cases := []struct {
+		name string
+		arg  vm.Object
+		want string
+	}{
+		{"int8", &vm.Int{Value: 130}, "-126"}, // wraps within 8 bits
+		{"int16", &vm.Int{Value: 40000}, "-25536"},
+		{"uint8", &vm.Int{Value: 300}, "44"},
+		{"uint16", &vm.Int{Value: 70000}, "4464"},
+		{"float32", &vm.Float64{Value: 1.5}, "1.5"},
+		{"float64", &vm.Float32{Value: 1.5}, "1.5"},
+		{"bool", &vm.Int{Value: 0}, "false"},
+		{"bool", &vm.Int{Value: 1}, "true"},
+		{"char", &vm.Int{Value: 65}, "A"},
+		{"string", &vm.Int{Value: 42}, "42"},
+	}
+	for _, tc := range cases {
+		got, err := callBuiltin(t, tc.name, tc.arg)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if s, ok := vm.ToString(got); !ok || s != tc.want {
+			t.Fatalf("%s(%v) = %v, want %q", tc.name, tc.arg, got, tc.want)
+		}
+	}
+}

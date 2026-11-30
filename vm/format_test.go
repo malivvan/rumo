@@ -1,6 +1,7 @@
 package vm_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -111,4 +112,166 @@ func formatWidthString(n int) string {
 		n /= 10
 	}
 	return string(buf)
+}
+
+// TestFormatMatchesGoFmt checks the formatter against Go's own fmt for the
+// values whose rumo type maps directly onto a Go value. Cases that rumo
+// customises (%v for its object types) are asserted separately below.
+func TestFormatMatchesGoFmt(t *testing.T) {
+	type testCase struct {
+		spec string
+		obj  vm.Object
+		val  interface{}
+	}
+	cases := []testCase{
+		// integers
+		{"%d", &vm.Int{Value: 42}, int64(42)},
+		{"%5d", &vm.Int{Value: 42}, int64(42)},
+		{"%-5d|", &vm.Int{Value: 42}, int64(42)},
+		{"%05d", &vm.Int{Value: 42}, int64(42)},
+		{"%+d", &vm.Int{Value: 42}, int64(42)},
+		{"% d", &vm.Int{Value: 42}, int64(42)},
+		{"%8.3d", &vm.Int{Value: 42}, int64(42)},
+		{"%x", &vm.Int{Value: 255}, int64(255)},
+		{"%#x", &vm.Int{Value: 255}, int64(255)},
+		{"%X", &vm.Int{Value: 255}, int64(255)},
+		{"%o", &vm.Int{Value: 8}, int64(8)},
+		{"%#o", &vm.Int{Value: 8}, int64(8)},
+		{"%O", &vm.Int{Value: 8}, int64(8)},
+		{"%b", &vm.Int{Value: 5}, int64(5)},
+		{"%#b", &vm.Int{Value: 5}, int64(5)},
+		{"%c", &vm.Int{Value: 97}, int64(97)},
+		{"%q", &vm.Int{Value: 97}, int64(97)},
+		{"%U", &vm.Int{Value: 65}, int64(65)},
+		{"%#U", &vm.Int{Value: 65}, int64(65)},
+		{"%d", &vm.Int{Value: -7}, int64(-7)},
+		{"%x", &vm.Int{Value: -255}, int64(-255)},
+		{"%d", &vm.Int8{Value: -3}, int64(-3)},
+		{"%d", &vm.Int16{Value: 300}, int64(300)},
+		{"%d", &vm.Uint{Value: 7}, uint32(7)},
+		{"%d", &vm.Uint8{Value: 200}, uint8(200)},
+		{"%d", &vm.Uint16{Value: 1000}, uint16(1000)},
+		{"%d", &vm.Uint64{Value: 99}, uint64(99)},
+		{"%x", &vm.Uint64{Value: 99}, uint64(99)},
+		// floats
+		{"%f", &vm.Float64{Value: 1.5}, float64(1.5)},
+		{"%.2f", &vm.Float64{Value: 1.567}, float64(1.567)},
+		{"%8.2f", &vm.Float64{Value: 1.5}, float64(1.5)},
+		{"%-8.2f|", &vm.Float64{Value: 1.5}, float64(1.5)},
+		{"%e", &vm.Float64{Value: 1234.5}, float64(1234.5)},
+		{"%E", &vm.Float64{Value: 1234.5}, float64(1234.5)},
+		{"%g", &vm.Float64{Value: 1234.5}, float64(1234.5)},
+		{"%G", &vm.Float64{Value: 1234.5}, float64(1234.5)},
+		{"%F", &vm.Float64{Value: 2.0}, float64(2.0)},
+		{"%x", &vm.Float64{Value: 1.5}, float64(1.5)},
+		{"%+.2f", &vm.Float64{Value: 1.5}, float64(1.5)},
+		// float32 goes through the same path
+		{"%f", &vm.Float32{Value: 1.5}, float64(float32(1.5))},
+		// strings
+		{"%s", &vm.String{Value: "hi"}, "hi"},
+		{"%8s|", &vm.String{Value: "hi"}, "hi"},
+		{"%-8s|", &vm.String{Value: "hi"}, "hi"},
+		{"%.1s", &vm.String{Value: "hi"}, "hi"},
+		{"%q", &vm.String{Value: "hi"}, "hi"},
+		{"%+q", &vm.String{Value: "hi"}, "hi"},
+		{"%#q", &vm.String{Value: "hi"}, "hi"},
+		{"%x", &vm.String{Value: "hi"}, "hi"},
+		{"%X", &vm.String{Value: "hi"}, "hi"},
+		// bytes
+		{"%s", &vm.Bytes{Value: []byte("hi")}, []byte("hi")},
+		{"%q", &vm.Bytes{Value: []byte("hi")}, []byte("hi")},
+		{"%x", &vm.Bytes{Value: []byte{0xab, 0xcd}}, []byte{0xab, 0xcd}},
+		{"% X", &vm.Bytes{Value: []byte{0xab, 0xcd}}, []byte{0xab, 0xcd}},
+		{"%.1s", &vm.Bytes{Value: []byte("hi")}, []byte("hi")},
+		// bools
+		{"%t", vm.TrueValue, true},
+		{"%t", vm.FalseValue, false},
+		// chars behave as their code point for integer verbs
+		{"%d", &vm.Char{Value: 'A'}, rune('A')},
+		{"%c", &vm.Char{Value: 'A'}, rune('A')},
+		{"%q", &vm.Char{Value: 'A'}, rune('A')},
+		{"%U", &vm.Char{Value: 'A'}, rune('A')},
+	}
+
+	for _, tc := range cases {
+		got, err := vm.Format(tc.spec, tc.obj)
+		if err != nil {
+			t.Fatalf("Format(%q, %v): %v", tc.spec, tc.obj, err)
+		}
+		want := fmt.Sprintf(tc.spec, tc.val)
+		if got != want {
+			t.Fatalf("Format(%q, %v) = %q, want %q", tc.spec, tc.obj, got, want)
+		}
+	}
+}
+
+func TestFormatObjectTypes(t *testing.T) {
+	arr := &vm.Array{Value: []vm.Object{&vm.Int{Value: 1}, &vm.String{Value: "a"}}}
+	m := &vm.Map{Value: map[string]vm.Object{"k": &vm.Int{Value: 2}}}
+	errVal := &vm.Error{Value: &vm.String{Value: "boom"}}
+
+	cases := []struct {
+		spec string
+		obj  vm.Object
+		want string
+	}{
+		{"%v", arr, "[1, \"a\"]"},
+		{"%v", m, "{k: 2}"},
+		{"%s", errVal, `error: "boom"`},
+		{"%v", vm.UndefinedValue, "<undefined>"},
+		{"%T", arr, "array"},
+		{"%T", &vm.Int{Value: 1}, "int"},
+		{"%v", &vm.String{Value: "x"}, `"x"`},
+		{"%v", &vm.Char{Value: 'A'}, "A"},
+		{"%v", &vm.Bytes{Value: []byte("ab")}, "ab"},
+		{"%v", vm.TrueValue, "true"},
+	}
+	for _, tc := range cases {
+		got, err := vm.Format(tc.spec, tc.obj)
+		if err != nil {
+			t.Fatalf("Format(%q): %v", tc.spec, err)
+		}
+		if got != tc.want {
+			t.Fatalf("Format(%q, %v) = %q, want %q", tc.spec, tc.obj, got, tc.want)
+		}
+	}
+}
+
+func TestFormatErrorsAndEdgeCases(t *testing.T) {
+	// An unknown verb is rendered as the fmt-style badVerb marker.
+	got, err := vm.Format("%z", &vm.Int{Value: 1})
+	if err != nil {
+		t.Fatalf("bad verb: %v", err)
+	}
+	if !strings.HasPrefix(got, "%!z(") || !strings.HasSuffix(got, ")") {
+		t.Fatalf("bad verb rendered as %q", got)
+	}
+
+	// A missing argument is reported, not panicked on.
+	got, err = vm.Format("%d")
+	if err != nil {
+		t.Fatalf("missing arg: %v", err)
+	}
+	if !strings.Contains(got, "%!d(") {
+		t.Fatalf("missing arg rendered as %q", got)
+	}
+
+	// Excess arguments are flagged.
+	got, err = vm.Format("%d", &vm.Int{Value: 1}, &vm.Int{Value: 2})
+	if err != nil {
+		t.Fatalf("excess arg: %v", err)
+	}
+	if !strings.Contains(got, "EXTRA") {
+		t.Fatalf("excess arg rendered as %q", got)
+	}
+
+	// A literal percent survives.
+	if got, err := vm.Format("100%%"); err != nil || got != "100%" {
+		t.Fatalf("literal percent = %q, %v", got, err)
+	}
+
+	// No verbs at all.
+	if got, err := vm.Format("plain"); err != nil || got != "plain" {
+		t.Fatalf("plain format = %q, %v", got, err)
+	}
 }

@@ -277,6 +277,10 @@ func Equal(t *testing.T, expected, actual interface{}, msg ...interface{}) {
 		if expected != actual.(int64) {
 			failExpectedActual(t, expected, actual, msg...)
 		}
+	case float32:
+		if expected != actual.(float32) {
+			failExpectedActual(t, expected, actual, msg...)
+		}
 	case float64:
 		if expected != actual.(float64) {
 			failExpectedActual(t, expected, actual, msg...)
