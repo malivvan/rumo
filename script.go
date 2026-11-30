@@ -618,7 +618,17 @@ func (p *Program) RunContext(ctx context.Context) (err error) {
 		// cancellation reason, so the value is intentionally discarded.
 		<-ch //nolint:errcheck // deliberate discard of the abort error
 		err = ctx.Err()
-	case err = <-ch:
+	case runErr := <-ch:
+		// The run loop observes the same context, so when the deadline
+		// expires it can return ErrVMAborted before this select runs. Both
+		// cases are then ready and Go picks one at random, which used to
+		// surface the abort error instead of the context error. Prefer the
+		// context's error whenever the context is already done.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			err = ctxErr
+		} else {
+			err = runErr
+		}
 	}
 
 	// Write back modified globals under a brief write lock.
