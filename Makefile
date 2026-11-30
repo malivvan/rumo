@@ -95,7 +95,12 @@ serve/js: js ## Build then serve build/web/ at http://localhost:$(JS_SERVE_PORT)
 .PHONY: docs
 docs: ## Generate documentation bundle and release notes
 	@mkdir -p build/docs
-	@cp -R doc/* build/docs/
+	@cp README.md AGENTS.md build/docs/
+	@cp cmd/README.md build/docs/CLI.md
+	@for f in std/*/README.md; do \
+		name=$$(basename $$(dirname $$f)); \
+		cp "$$f" "build/docs/STD-$$name.md"; \
+	done
 	@printf '# rumo %s\n\nSee the bundled documentation in this directory.\n' "$(VERSION)" > build/release.md
 	@echo "build/docs/ and build/release.md ready"
 

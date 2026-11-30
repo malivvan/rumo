@@ -1,6 +1,4 @@
----
-title: cli
----
+# rumo CLI
 
 rumo is designed as an embedding script language for Go, but it also ships with a small CLI in `cmd/` for running source files, running compiled bytecode, building compiled bytecode files, and starting a REPL.
 
