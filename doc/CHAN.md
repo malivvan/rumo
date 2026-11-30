@@ -27,5 +27,5 @@ bufferedChan.close()
 
 When the VM that the channel is running in is cancelled, the sending or
 receiving call returns immediately.
-See also: [select](select.md) for waiting on multiple channel operations
+See also: [select](SELECT.md) for waiting on multiple channel operations
 in a single statement.

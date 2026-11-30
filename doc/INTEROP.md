@@ -139,7 +139,7 @@ Users can add and use a custom user type in rumo code by implementing
 [Object](https://godoc.org/github.com/malivvan/rumo#Object) interface. rumo runtime
 will treat the user types in the same way it does to the runtime types with no
 performance overhead. See
-[Object Types](objects.md) for
+[Object Types](OBJECTS.md) for
 more details.
 
 ## Sandbox Environments

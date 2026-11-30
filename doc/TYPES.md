@@ -121,7 +121,7 @@ should evaluate to `false` (e.g. for condition expression of `if` statement).
 - `error(x)`: tries to convert `x` into error; returns `undefined` if failed
 - `array(x)`: tries to convert `x` into array; returns `undefined` if failed
 - `map(x)`: tries to convert `x` into map; returns `undefined` if failed
-- See [Builtins](builtins.md) for the full list of builtin functions.
+- See [Builtins](BUILTINS.md) for the full list of builtin functions.
 
 ## Type Checking Builtin Functions
 
@@ -144,7 +144,7 @@ should evaluate to `false` (e.g. for condition expression of `if` statement).
 - `is_map(x)`: return `true` if `x` is map; `false` otherwise
 - `is_error(x)`: returns `true` if `x` is error; `false` otherwise
 - `is_undefined(x)`: returns `true` if `x` is undefined; `false` otherwise
-- See [Builtins](builtins.md) for the full list of builtin functions.
+- See [Builtins](BUILTINS.md) for the full list of builtin functions.
 
 ## Bitwise Operators
 Bitwise operators `&`, `|`, `^`, `&^`, `<<`, `>>` are only defined for integer types (Byte, Int8, Uint8, Int16, Uint16, Int, Uint, Int64, Uint64) and will cause panic if used with other types. The operands will be converted to the same type before the operation. For shift operators `<<` and `>>`, the right operand must be of integer type and the left operand must be of integer type or rune type; otherwise a panic will occur. The right operand will be converted to `int` before shifting.

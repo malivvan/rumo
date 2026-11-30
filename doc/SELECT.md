@@ -78,5 +78,5 @@ case v, ok := c.recv():
 }
 ```
 
-See also: [chan](chan.md).
+See also: [chan](CHAN.md).
 

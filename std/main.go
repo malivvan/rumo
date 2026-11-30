@@ -311,11 +311,11 @@ func GetExportMap(names ...string) map[string]map[string]*module.Export {
 	}
 	println("generated " + target + " (" + strconv.Itoa(len(out.Bytes())) + ")")
 
-	// Generate doc/std-*.md for each builtin module
+	// Generate doc/STD-<NAME>.md for each builtin module
 	for _, name := range builtins {
 		docs := extractModuleDocs(name)
 		docContent := generateModuleDoc(name, docs)
-		docPath := filepath.Join("./doc", "std-"+name+".md")
+		docPath := filepath.Join("./doc", strings.ToUpper("std-"+name)+".md")
 		if err := os.WriteFile(docPath, []byte(docContent), 0644); err != nil {
 			log.Fatal(err)
 		}

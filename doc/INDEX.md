@@ -6,22 +6,22 @@ rumo's syntax is designed to be familiar to Go developers while being a bit simp
 
 ## std library
 
-- [`os`](std-os.md): platform-independent interface to operating system functionality.
-- [`text`](std-text.md): regular expressions, string conversion, and manipulation
-- [`math`](std-math.md): mathematical constants and functions
-- [`time`](std-time.md): time-related functions
-- [`rand`](std-rand.md): random functions
-- [`fmt`](std-fmt.md): formatting functions
-- [`json`](std-json.md): JSON functions
-- [`enum`](std-enum.md): enumeration functions
-- [`hex`](std-hex.md): hex encoding and decoding functions
-- [`base64`](std-base64.md): base64 encoding and decoding functions
-- [`crand`](std-crand.md): cryptographic randomness
-- [`sort`](std-sort.md): sorting helpers
-- [`hash`](std-hash.md): cryptographic digests and HMAC
-- [`url`](std-url.md): URL escaping helpers
-- [`path`](std-path.md): slash-separated path helpers
-- [`sys`](std-sys.md): operating-system and runtime information
+- [`os`](STD-OS.md): platform-independent interface to operating system functionality.
+- [`text`](STD-TEXT.md): regular expressions, string conversion, and manipulation
+- [`math`](STD-MATH.md): mathematical constants and functions
+- [`time`](STD-TIME.md): time-related functions
+- [`rand`](STD-RAND.md): random functions
+- [`fmt`](STD-FMT.md): formatting functions
+- [`json`](STD-JSON.md): JSON functions
+- [`enum`](STD-ENUM.md): enumeration functions
+- [`hex`](STD-HEX.md): hex encoding and decoding functions
+- [`base64`](STD-BASE64.md): base64 encoding and decoding functions
+- [`crand`](STD-CRAND.md): cryptographic randomness
+- [`sort`](STD-SORT.md): sorting helpers
+- [`hash`](STD-HASH.md): cryptographic digests and HMAC
+- [`url`](STD-URL.md): URL escaping helpers
+- [`path`](STD-PATH.md): slash-separated path helpers
+- [`sys`](STD-SYS.md): operating-system and runtime information
 
 ## Values and Value Types
 
@@ -224,7 +224,7 @@ a = [1, 2, 3]   // re-assigned 'array'
 
 Although the type is not directly specified in rumo, one can use type
 conversion
-[builtin functions](builtins.md)
+[builtin functions](BUILTINS.md)
 to convert between value types.
 
 ```golang
@@ -235,7 +235,7 @@ b4 := bool(1)         // true
 c5 := char("X")       // 'X'
 ```
 
-See [Operators](operators.md)
+See [Operators](OPERATORS.md)
 for more details on type coercions.
 
 ## Operators
@@ -275,7 +275,7 @@ _In rumo, all values can be either
 | `>`   | greater than | int, float, char, time, string |
 | `>=`   | greater than or equal to | int, float, char, time, string |
 
-_See [Operators](operators.md)
+_See [Operators](OPERATORS.md)
 for more details._
 
 ### Ternary Operators

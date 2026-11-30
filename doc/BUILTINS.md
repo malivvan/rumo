@@ -174,7 +174,7 @@ v = string(undefined, "foo")  // v == "foo"
 v = string(undefined, false)  // v == false
 ```
 ## byte
-Tries to convert an object to byte object. See [this](types.md) for more details on type conversion.
+Tries to convert an object to byte object. See [this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := byte("123") //  v == 123
@@ -190,7 +190,7 @@ v = byte(undefined, false) // v == false
 ```
 
 ## int8
-Tries to convert an object to int8 object. See [this](types.md) for more details on type conversion.
+Tries to convert an object to int8 object. See [this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := int8("123") //  v == 123
@@ -206,7 +206,7 @@ v = int8(undefined, false) // v == false
 ```
 
 ## int16
-Tries to convert an object to int16 object. See [this](types.md) for more details on type conversion.
+Tries to convert an object to int16 object. See [this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := int16("123") //  v == 123
@@ -220,7 +220,7 @@ v = int16(undefined, 10)    // v == 10
 v = int16(undefined, false) // v == false
 ```
 ## uint 
-Tries to convert an object to uint object. See [this](types.md) for more details on type conversion.
+Tries to convert an object to uint object. See [this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := uint("123") //  v == 123
@@ -234,7 +234,7 @@ v = uint(undefined, false) // v == false
 ```
 
 ## uint8
-Tries to convert an object to uint8 object. See [this](types.md) for
+Tries to convert an object to uint8 object. See [this](TYPES.md) for
 more details on type conversion.
 
 ```golang
@@ -251,7 +251,7 @@ v = uint8(undefined, false) // v == false
 ```
 
 ## uint16
-Tries to convert an object to uint16 object. See [this](types.md) for
+Tries to convert an object to uint16 object. See [this](TYPES.md) for
 more details on type conversion.
 
 ```golang
@@ -267,7 +267,7 @@ v = uint16(undefined, false) // v == false
 ```
     
 ## uint64
-Tries to convert an object to uint64 object. See [this](types.md) for
+Tries to convert an object to uint64 object. See [this](TYPES.md) for
 more details on type conversion.
 
 ```golang
@@ -281,7 +281,7 @@ v = uint64(undefined, 10)    // v == 10
 v = uint64(undefined, false) // v == false
 ```
 ## int
-Tries to convert an object to int object. See [this](types.md) for more details on type conversion.
+Tries to convert an object to int object. See [this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := int("123") //  v == 123
@@ -294,7 +294,7 @@ v = int(undefined, false) // v == false
 ```
 
 ## int64
-Tries to convert an object to int64 object. See [this](types.md) for
+Tries to convert an object to int64 object. See [this](TYPES.md) for
 more details on type conversion.
 
 ```golang
@@ -306,14 +306,14 @@ to be int64.
 
 ## bool
 
-Tries to convert an object to bool object. See[this](types.md) for more details on type conversion.
+Tries to convert an object to bool object. See[this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := bool(1) //  v == true
 ```
 
 ## float
-Tries to convert an object to float object. See [this](types.md) for more details on type conversion.
+Tries to convert an object to float object. See [this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := float("19.84") //  v == 19.84
@@ -328,7 +328,7 @@ v = float(undefined, false)    // v == false
 ```
 
 ## double
-Tries to convert an object to double object. See [this](types.md) for more details on type conversion.
+Tries to convert an object to double object. See [this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := double("19.84") //  v == 19.84
@@ -344,7 +344,7 @@ v = double(undefined, false)    // v == false
 ```
 
 ## rune
-Tries to convert an object to char object. See [this](types.md) for more details on type conversion.
+Tries to convert an object to char object. See [this](TYPES.md) for more details on type conversion.
 
 ```golang
 v := rune(89) //  v == 'Y'
@@ -360,7 +360,7 @@ v = rune(undefined, false)  // v == false
 ```
 
 ## bytes
-Tries to convert an object to bytes object. See [this](types.md) for more  details on type conversion.
+Tries to convert an object to bytes object. See [this](TYPES.md) for more  details on type conversion.
 
 ```golang
 v := bytes("foo") //  v == [102 111 111]
