@@ -2,6 +2,7 @@ package vm
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"strings"
 	"sync"
@@ -695,5 +696,292 @@ func TestUnmarshalSliceLengthBombDoesNotAllocate(t *testing.T) {
 				"length cap missing: should reject s > len(b) without allocating",
 			allocatedBytes, claimedLen,
 		)
+	}
+}
+
+// ── 3.3 Map/Array partial locking in encoding ────────────────────────────
+//
+// SizeOfObject and MarshalObject walk Array.Value and Map.Value without
+// acquiring the object's sync.RWMutex. A concurrent IndexSet (or any other
+// write that holds the mutex) races with the encoding path. The fix takes a
+// snapshot under RLock before processing each mutable collection, preventing
+// the data race and ensuring consistent size/marshal views.
+
+func TestMapSizeOfObjectRace(t *testing.T) {
+	m := &Map{Value: make(map[string]Object)}
+	m.Value["key"] = &Int{Value: 1}
+
+	const N = 80
+	var wg sync.WaitGroup
+	wg.Add(N * 2)
+	for i := 0; i < N; i++ {
+		go func() {
+			defer wg.Done()
+			SizeOfObject(m)
+		}()
+		go func() {
+			defer wg.Done()
+			m.mu.Lock()
+			m.Value["extra"] = &Int{Value: 2}
+			m.mu.Unlock()
+		}()
+	}
+	wg.Wait()
+}
+
+func TestArraySizeOfObjectRace(t *testing.T) {
+	arr := &Array{Value: []Object{&Int{Value: 1}}}
+
+	const N = 80
+	var wg sync.WaitGroup
+	wg.Add(N * 2)
+	for i := 0; i < N; i++ {
+		go func() {
+			defer wg.Done()
+			SizeOfObject(arr)
+		}()
+		go func() {
+			defer wg.Done()
+			arr.mu.Lock()
+			arr.Value = append(arr.Value, &Int{Value: 2})
+			arr.mu.Unlock()
+		}()
+	}
+	wg.Wait()
+}
+
+// ── 3.4 vmChildCtl.cancelFns grows without bound ─────────────────────────
+//
+// addChild appends every non-nil stop function to a flat slice; delChild
+// calls the functions for prompt resource release but never removes the
+// entries. After N add/del pairs the slice still holds N dead entries.
+// Abort() then iterates all N entries on every invocation — O(N) wasted
+// work — and the memory is never reclaimed. The fix tracks stop functions
+// in a map keyed by a monotonic sequence token; delChild removes the entry,
+// keeping the collection bounded.
+
+func TestCancelFnsDoNotGrowAfterDelChild(t *testing.T) {
+	v := makeTestVM()
+	const N = 100
+	for i := 0; i < N; i++ {
+		fn := func() {}
+		tok, err := v.addChild(nil, fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.delChild(nil, tok)
+	}
+	v.childCtl.Lock()
+	n := len(v.childCtl.cancelFns)
+	v.childCtl.Unlock()
+	if n > 0 {
+		t.Fatalf("cancelFns grew to %d after %d add/del cycles; expected 0.\n"+
+			"delChild must remove entries instead of leaving them in the slice.", n, N)
+	}
+}
+
+// Abort() must not invoke any stop function already removed by delChild.
+func TestAbortDoesNotCallRemovedCancelFns(t *testing.T) {
+	v := makeTestVM()
+	var callCount int64
+	fn := func() { atomic.AddInt64(&callCount, 1) }
+
+	tok, err := v.addChild(nil, fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.delChild(nil, tok) // fn called once here, entry should be removed
+
+	// Reset; Abort must NOT call fn again.
+	atomic.StoreInt64(&callCount, 0)
+	v.Abort()
+
+	if n := atomic.LoadInt64(&callCount); n != 0 {
+		t.Fatalf("Abort() called a stop function %d extra time(s) after delChild removed it", n)
+	}
+}
+
+// ── 3.7 Routine return value double-locking pattern ───────────────────────
+//
+// The goroutine in builtinStart previously set gvm.ret under gvm.mu then
+// immediately closed doneChan. A reader waiting on doneChan could acquire
+// gvm.mu for the ret read between the two separate gvm.mu lock/unlock blocks
+// (one for ret, one for VM=nil). Correctness relied on the channel-close
+// memory barrier; a future refactor removing the channel would silently break
+// the ordering. The fix stores ret through atomic.Pointer[ret], making the
+// happens-before guarantee self-contained and explicit.
+
+func TestRoutineVMRetOrderingIsCorrect(t *testing.T) {
+	// Exercise the write/read pattern directly without going through the full
+	// VM to avoid test-infra overhead, while still validating the ordering.
+	const iterations = 500
+	for iter := 0; iter < iterations; iter++ {
+		gvm := &routineVM{
+			doneChan: make(chan struct{}),
+		}
+		want := &Int{Value: int64(iter)}
+
+		go func() {
+			gvm.retPtr.Store(&ret{val: want, err: nil})
+			atomic.StoreInt64(&gvm.done, 1)
+			close(gvm.doneChan)
+		}()
+
+		const readers = 5
+		var rg sync.WaitGroup
+		rg.Add(readers)
+		var bad int64
+		for range readers {
+			go func() {
+				defer rg.Done()
+				gvm.wait(context.Background(), -1)
+				r := gvm.retPtr.Load()
+				if r == nil || r.val != want {
+					atomic.AddInt64(&bad, 1)
+				}
+			}()
+		}
+		rg.Wait()
+		if bad != 0 {
+			t.Fatalf("iter %d: %d reader(s) saw wrong/nil ret after wait()", iter, bad)
+		}
+	}
+}
+
+// ── 3.5 BuiltinModule.AsFrozenMap shares ObjectPtr references ─────────
+//
+// ObjectPtr.Copy() returns the receiver itself (same pointer). When
+// AsFrozenMap calls v.Copy() for each attribute, ObjectPtr attributes are
+// shared across every Map it produces. Two VMs importing the same
+// module therefore hold identical ObjectPtr cells; a write through one VM's
+// cell is immediately visible in the other, causing a silent data race. The
+// fix creates a new ObjectPtr cell containing a Copy() of the pointed-to
+// value, so each caller gets an independent cell.
+
+func TestObjectPtrCopyReturnsNewCell(t *testing.T) {
+	val := Object(&Int{Value: 42})
+	op := &ObjectPtr{Value: &val}
+
+	got := op.Copy().(*ObjectPtr)
+	if got == op {
+		t.Fatal("ObjectPtr.Copy() returned the same pointer.\n" +
+			"Two VMs importing the same module will share a mutable free-variable cell.")
+	}
+}
+
+// The copied cell must also be independent: mutating the copy must not
+// affect the original, and vice versa.
+func TestObjectPtrCopyCellIsIndependent(t *testing.T) {
+	orig := Object(&Int{Value: 1})
+	op := &ObjectPtr{Value: &orig}
+
+	copied := op.Copy().(*ObjectPtr)
+	// Mutate via the copy.
+	newVal := Object(&Int{Value: 99})
+	copied.Value = &newVal
+
+	// Original must be unaffected.
+	if (*op.Value).(*Int).Value != 1 {
+		t.Fatal("mutating the copied ObjectPtr cell affected the original")
+	}
+}
+
+// Two calls to AsFrozenMap must produce independently-celled ObjectPtr
+// attributes.
+func TestBuiltinModuleObjectPtrAttrsAreIndependent(t *testing.T) {
+	val := Object(&Int{Value: 1})
+	mod := &BuiltinModule{Attrs: map[string]Object{
+		"cell": &ObjectPtr{Value: &val},
+	}}
+	m1 := mod.AsFrozenMap("mymod")
+	m2 := mod.AsFrozenMap("mymod")
+
+	ptr1 := m1.Value["cell"].(*ObjectPtr)
+	ptr2 := m2.Value["cell"].(*ObjectPtr)
+	if ptr1 == ptr2 {
+		t.Fatal("AsFrozenMap returned the same ObjectPtr for two callers.\n" +
+			"Concurrent VMs will share a mutable free-variable cell.")
+	}
+}
+
+// TestCallFuncWithBuiltinFunction verifies that CallFunc correctly
+// dispatches to a BuiltinFunction's Call method.
+func TestCallFuncWithBuiltinFunction(t *testing.T) {
+	called := false
+	fn := &BuiltinFunction{
+		Name: "test",
+		Value: func(ctx context.Context, args ...Object) (Object, error) {
+			called = true
+			if len(args) != 1 {
+				return nil, fmt.Errorf("expected 1 arg, got %d", len(args))
+			}
+			return args[0], nil
+		},
+	}
+
+	ctx := context.Background()
+	result, err := CallFunc(ctx, fn, &Int{Value: 42})
+	if err != nil {
+		t.Fatalf("CallFunc with builtin: unexpected error: %v", err)
+	}
+	if !called {
+		t.Fatal("CallFunc with builtin: function was not called")
+	}
+	intVal, ok := result.(*Int)
+	if !ok || intVal.Value != 42 {
+		t.Fatalf("CallFunc with builtin: expected Int(42), got %v", result)
+	}
+}
+
+// TestCallFuncWithCompiledFunctionNoVM verifies that CallFunc returns a
+// clear error when asked to run a CompiledFunction but no VM is present
+// in the context.
+func TestCallFuncWithCompiledFunctionNoVM(t *testing.T) {
+	fn := &CompiledFunction{}
+	ctx := context.Background()
+
+	_, err := CallFunc(ctx, fn, &Int{Value: 1})
+	if err == nil {
+		t.Fatal("CallFunc with compiled fn and no VM: expected error, got nil")
+	}
+}
+
+// TestCallFuncWithNilFunction verifies that CallFunc returns an error
+// when called with a nil function object.
+func TestCallFuncWithNilFunction(t *testing.T) {
+	ctx := context.Background()
+	_, err := CallFunc(ctx, nil)
+	if err == nil {
+		t.Fatal("CallFunc with nil: expected error, got nil")
+	}
+}
+
+func BenchmarkMakeInstruction(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		_ = vm.MakeInstruction(parser.OpConstant, 42)
+	}
+}
+
+func BenchmarkObjectMarshal(b *testing.B) {
+	obj := &vm.Array{Value: []vm.Object{
+		&vm.Int{Value: 1}, &vm.String{Value: "two"}, &vm.Bool{},
+	}}
+	size := vm.SizeOfObject(obj)
+	buf := make([]byte, size)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if n := vm.MarshalObject(0, buf, obj); n != size {
+			b.Fatalf("wrote %d, want %d", n, size)
+		}
+	}
+}
+
+func BenchmarkCountAllocs(b *testing.B) {
+	obj := &vm.Array{Value: []vm.Object{
+		&vm.Int{Value: 1}, &vm.String{Value: "two"}, &vm.Int{Value: 3},
+	}}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = vm.CountAllocs(obj)
 	}
 }

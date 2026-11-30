@@ -3998,3 +3998,611 @@ func TestIsFloatMatchesFloatConversions(t *testing.T) {
 	is_float32(1.5),
 ]`, nil, ARR{true, true, true, false, false})
 }
+
+func TestInstructions_String(t *testing.T) {
+	assertInstructionString(t,
+		[][]byte{
+			vm.MakeInstruction(parser.OpConstant, 1),
+			vm.MakeInstruction(parser.OpConstant, 2),
+			vm.MakeInstruction(parser.OpConstant, 65535),
+		},
+		`0000 CONST   1    
+0003 CONST   2    
+0006 CONST   65535`)
+
+	assertInstructionString(t,
+		[][]byte{
+			vm.MakeInstruction(parser.OpBinaryOp, 11),
+			vm.MakeInstruction(parser.OpConstant, 2),
+			vm.MakeInstruction(parser.OpConstant, 65535),
+		},
+		`0000 BINARYOP 11   
+0002 CONST   2    
+0005 CONST   65535`)
+
+	assertInstructionString(t,
+		[][]byte{
+			vm.MakeInstruction(parser.OpBinaryOp, 11),
+			vm.MakeInstruction(parser.OpGetLocal, 1),
+			vm.MakeInstruction(parser.OpConstant, 2),
+			vm.MakeInstruction(parser.OpConstant, 65535),
+		},
+		`0000 BINARYOP 11   
+0002 GETL    1    
+0004 CONST   2    
+0007 CONST   65535`)
+}
+
+func TestMakeInstruction(t *testing.T) {
+	makeInstruction(t, []byte{parser.OpConstant, 0, 0},
+		parser.OpConstant, 0)
+	makeInstruction(t, []byte{parser.OpConstant, 0, 1},
+		parser.OpConstant, 1)
+	makeInstruction(t, []byte{parser.OpConstant, 255, 254},
+		parser.OpConstant, 65534)
+	makeInstruction(t, []byte{parser.OpPop}, parser.OpPop)
+	makeInstruction(t, []byte{parser.OpTrue}, parser.OpTrue)
+	makeInstruction(t, []byte{parser.OpFalse}, parser.OpFalse)
+}
+
+func TestNumObjects(t *testing.T) {
+	testCountObjects(t, &vm.Array{}, 1)
+	testCountObjects(t, &vm.Array{Value: []vm.Object{
+		&vm.Int{Value: 1},
+		&vm.Int{Value: 2},
+		&vm.Array{Value: []vm.Object{
+			&vm.Int{Value: 3},
+			&vm.Int{Value: 4},
+			&vm.Int{Value: 5},
+		}},
+	}}, 7)
+	testCountObjects(t, vm.TrueValue, 1)
+	testCountObjects(t, vm.FalseValue, 1)
+	testCountObjects(t, &vm.BuiltinFunction{}, 1)
+	testCountObjects(t, &vm.Bytes{Value: []byte("foobar")}, 1)
+	testCountObjects(t, &vm.Char{Value: '가'}, 1)
+	testCountObjects(t, &vm.CompiledFunction{}, 1)
+	testCountObjects(t, &vm.Error{Value: &vm.Int{Value: 5}}, 2)
+	testCountObjects(t, &vm.Float{Value: 19.84}, 1)
+	testCountObjects(t, &vm.Array{Frozen: true, Value: []vm.Object{
+		&vm.Int{Value: 1},
+		&vm.Int{Value: 2},
+		&vm.Array{Frozen: true, Value: []vm.Object{
+			&vm.Int{Value: 3},
+			&vm.Int{Value: 4},
+			&vm.Int{Value: 5},
+		}},
+	}}, 7)
+	testCountObjects(t, &vm.Map{Frozen: true,
+		Value: map[string]vm.Object{
+			"k1": &vm.Int{Value: 1},
+			"k2": &vm.Int{Value: 2},
+			"k3": &vm.Array{Value: []vm.Object{
+				&vm.Int{Value: 3},
+				&vm.Int{Value: 4},
+				&vm.Int{Value: 5},
+			}},
+		}}, 7)
+	testCountObjects(t, &vm.Int{Value: 1984}, 1)
+	testCountObjects(t, &vm.Map{Value: map[string]vm.Object{
+		"k1": &vm.Int{Value: 1},
+		"k2": &vm.Int{Value: 2},
+		"k3": &vm.Array{Value: []vm.Object{
+			&vm.Int{Value: 3},
+			&vm.Int{Value: 4},
+			&vm.Int{Value: 5},
+		}},
+	}}, 7)
+	testCountObjects(t, &vm.String{Value: "foo bar"}, 1)
+	testCountObjects(t, vm.UndefinedValue, 1)
+}
+
+func testCountObjects(t *testing.T, o vm.Object, expected int) {
+	require.Equal(t, expected, vm.CountObjects(o))
+}
+
+func assertInstructionString(
+	t *testing.T,
+	instructions [][]byte,
+	expected string,
+) {
+	concatted := make([]byte, 0)
+	for _, e := range instructions {
+		concatted = append(concatted, e...)
+	}
+	require.Equal(t, expected, strings.Join(
+		vm.FormatInstructions(concatted, 0), "\n"))
+}
+
+func makeInstruction(
+	t *testing.T,
+	expected []byte,
+	opcode parser.Opcode,
+	operands ...int,
+) {
+	inst := vm.MakeInstruction(opcode, operands...)
+	require.Equal(t, expected, inst)
+}
+
+func TestSelectBasic(t *testing.T) {
+	// Single recv case fires after the channel receives a value.
+	expectRun(t, `
+	c := chan(1)
+	c.send(42)
+	out = 0
+	select {
+	case v := c.recv():
+		out = v
+	}
+	`, nil, 42)
+
+	// Single send case fires when the buffered chan has room.
+	expectRun(t, `
+	c := chan(1)
+	out = 0
+	select {
+	case c.send(7):
+		out = 1
+	}
+	if c.recv() == 7 {
+		out = out + 10
+	}
+	`, nil, 11)
+
+	// Recv with discard (no LHS).
+	expectRun(t, `
+	c := chan(1)
+	c.send(99)
+	out = 0
+	select {
+	case c.recv():
+		out = 1
+	}
+	`, nil, 1)
+}
+
+func TestSelectDefault(t *testing.T) {
+	// Default fires when no case is ready.
+	expectRun(t, `
+	c := chan(0)
+	out = "none"
+	select {
+	case v := c.recv():
+		out = string(v)
+	default:
+		out = "default"
+	}
+	`, nil, "default")
+
+	// Default with send: full buffered chan triggers default.
+	expectRun(t, `
+	c := chan(1)
+	c.send(1)
+	out = "none"
+	select {
+	case c.send(2):
+		out = "sent"
+	default:
+		out = "default"
+	}
+	`, nil, "default")
+}
+
+func TestSelectMultiCase(t *testing.T) {
+	// Two recv cases — only one is ready, so it must fire.
+	expectRun(t, `
+	a := chan(1)
+	b := chan(1)
+	b.send(2)
+	out = 0
+	select {
+	case v := a.recv():
+		out = v
+	case v := b.recv():
+		out = v + 100
+	}
+	`, nil, 102)
+
+	// Mixed send/recv — only the send is ready.
+	expectRun(t, `
+	a := chan(0)
+	b := chan(1)
+	out = 0
+	select {
+	case v := a.recv():
+		out = v
+	case b.send(5):
+		out = 9
+	}
+	`, nil, 9)
+}
+
+func TestSelectRecvOk(t *testing.T) {
+	// v, ok form with closed channel: recv returns undefined and ok==false.
+	expectRun(t, `
+	c := chan(0)
+	c.close()
+	out = ""
+	select {
+	case v, ok := c.recv():
+		if ok {
+			out = "open"
+		} else {
+			out = "closed"
+		}
+		v = v
+	}
+	`, nil, "closed")
+
+	// v, ok form with a sent value: ok==true.
+	expectRun(t, `
+	c := chan(1)
+	c.send(11)
+	out = 0
+	select {
+	case v, ok := c.recv():
+		if ok {
+			out = v
+		}
+	}
+	`, nil, 11)
+}
+
+func TestSelectBlockingViaRoutine(t *testing.T) {
+	// No case is ready initially; a goroutine sends after a moment.  The
+	// select should block until the value arrives.
+	expectRun(t, `
+	c := chan(0)
+	g := start func() {
+		c.send(123)
+	}()
+	out = 0
+	select {
+	case v := c.recv():
+		out = v
+	}
+	g.wait()
+	`, nil, 123)
+}
+
+func TestSelectBreak(t *testing.T) {
+	// `break` exits the select (not the surrounding loop).
+	expectRun(t, `
+	out = 0
+	for i := 0; i < 3; i++ {
+		c := chan(1)
+		c.send(i)
+		select {
+		case v := c.recv():
+			out = out + v
+			break
+		}
+	}
+	`, nil, 3) // 0 + 1 + 2
+}
+
+func TestSelectErrors(t *testing.T) {
+	// Two `default` clauses are not allowed.
+	expectError(t, `
+	c := chan(1)
+	select {
+	default:
+		_ = c
+	default:
+		_ = c
+	}
+	`, nil, "multiple default clauses in select")
+
+	// A case must be a chan send/recv expression.
+	expectError(t, `
+	select {
+	case 1 + 1:
+	}
+	`, nil, "select case")
+}
+
+func TestSwitch(t *testing.T) {
+	// Basic tag switch
+	expectRun(t, `
+	x := 2
+	out = ""
+	switch x {
+	case 1:
+		out = "one"
+	case 2:
+		out = "two"
+	case 3:
+		out = "three"
+	}
+	`, nil, "two")
+
+	// Default branch
+	expectRun(t, `
+	x := 99
+	out = ""
+	switch x {
+	case 1:
+		out = "one"
+	default:
+		out = "other"
+	}
+	`, nil, "other")
+
+	// Multi-expression case
+	expectRun(t, `
+	x := 5
+	out = ""
+	switch x {
+	case 1, 2:
+		out = "small"
+	case 3, 4, 5:
+		out = "med"
+	default:
+		out = "big"
+	}
+	`, nil, "med")
+
+	// First of multi-expression case matches
+	expectRun(t, `
+	x := 3
+	out = ""
+	switch x {
+	case 3, 4, 5:
+		out = "med"
+	}
+	`, nil, "med")
+
+	// Tagless switch (boolean cases)
+	expectRun(t, `
+	out = ""
+	switch {
+	case 1 > 2:
+		out = "gt"
+	case 1 < 2:
+		out = "lt"
+	default:
+		out = "eq"
+	}
+	`, nil, "lt")
+
+	// Init statement
+	expectRun(t, `
+	out = ""
+	switch x := 7; x {
+	case 7:
+		out = "seven"
+	default:
+		out = "other"
+	}
+	`, nil, "seven")
+
+	// Init with tagless switch
+	expectRun(t, `
+	out = ""
+	switch x := 3; {
+	case x < 5:
+		out = "low"
+	default:
+		out = "high"
+	}
+	`, nil, "low")
+
+	// Auto-break (no implicit fallthrough)
+	expectRun(t, `
+	x := 1
+	out = ""
+	switch x {
+	case 1:
+		out += "a"
+	case 2:
+		out += "b"
+	}
+	`, nil, "a")
+
+	// Explicit fallthrough
+	expectRun(t, `
+	x := 1
+	out = ""
+	switch x {
+	case 1:
+		out += "a"
+		fallthrough
+	case 2:
+		out += "b"
+	case 3:
+		out += "c"
+	}
+	`, nil, "ab")
+
+	// Fallthrough chain
+	expectRun(t, `
+	x := 1
+	out = ""
+	switch x {
+	case 1:
+		out += "a"
+		fallthrough
+	case 2:
+		out += "b"
+		fallthrough
+	case 3:
+		out += "c"
+	case 4:
+		out += "d"
+	}
+	`, nil, "abc")
+
+	// Fallthrough into default
+	expectRun(t, `
+	x := 1
+	out = ""
+	switch x {
+	case 1:
+		out += "a"
+		fallthrough
+	default:
+		out += "d"
+	}
+	`, nil, "ad")
+
+	// break inside switch exits switch (not enclosing loop)
+	expectRun(t, `
+	out = 0
+	for i := 0; i < 5; i++ {
+		switch i {
+		case 2:
+			break
+		}
+		out += i
+	}
+	`, nil, 10) // 0+1+2+3+4
+
+	// Per-case lexical scope
+	expectRun(t, `
+	x := 1
+	out = ""
+	switch x {
+	case 1:
+		y := "a"
+		out = y
+	case 2:
+		y := "b"
+		out = y
+	}
+	`, nil, "a")
+
+	// Nested switch
+	expectRun(t, `
+	x := 1
+	y := 2
+	out = ""
+	switch x {
+	case 1:
+		switch y {
+		case 1:
+			out = "1-1"
+		case 2:
+			out = "1-2"
+		}
+	case 2:
+		out = "2"
+	}
+	`, nil, "1-2")
+
+	// Empty case body
+	expectRun(t, `
+	x := 1
+	out = "ok"
+	switch x {
+	case 1:
+	case 2:
+		out = "no"
+	}
+	`, nil, "ok")
+
+	// Switch over strings
+	expectRun(t, `
+	s := "hello"
+	out = 0
+	switch s {
+	case "hi":
+		out = 1
+	case "hello":
+		out = 2
+	case "hey":
+		out = 3
+	}
+	`, nil, 2)
+}
+
+func TestSwitchErrors(t *testing.T) {
+	expectError(t, `fallthrough`, nil,
+		"fallthrough not allowed outside switch")
+	expectError(t, `switch 1 { case 1: fallthrough }`, nil,
+		"cannot fallthrough final case in switch")
+	// Multiple defaults
+	expectError(t, `switch 1 { default: a := 1; default: a := 2 }`, nil,
+		"multiple default clauses in switch")
+}
+
+func TestGoto(t *testing.T) {
+	// simple forward jump skips intermediate code
+	expectRun(t, `
+	out = 0
+	goto end
+	out = 1
+end:
+	out = 2
+`, nil, 2)
+
+	// backward jump forms a loop
+	expectRun(t, `
+	out = 0
+	i := 0
+loop:
+	i++
+	out += i
+	if i < 3 {
+		goto loop
+	}
+`, nil, 6) // 1+2+3
+
+	// forward jump out of an if-block
+	expectRun(t, `
+	out = 0
+	x := 5
+	if x > 0 {
+		out = 1
+		goto done
+	}
+	out = 99
+done:
+`, nil, 1)
+
+	// goto inside a function (function-scoped labels)
+	expectRun(t, `
+	f := func() {
+		x := 0
+	again:
+		x++
+		if x < 5 { goto again }
+		return x
+	}
+	out = f()
+`, nil, 5)
+
+	// goto used to break out of a for loop
+	expectRun(t, `
+	out = 0
+	for i := 0; i < 10; i++ {
+		out = i
+		if i == 3 { goto exit }
+	}
+	out = 99
+exit:
+`, nil, 3)
+}
+
+func TestGotoErrors(t *testing.T) {
+	// undefined label
+	expectError(t, `goto missing`, nil, "label 'missing' not defined")
+
+	// duplicate label
+	expectError(t, `
+L:
+	a := 1
+L:
+	a = 2
+	goto L
+`, nil, "label 'L' already defined")
+
+	// labels are function-scoped: a label in the outer scope is not visible
+	// from inside a nested function literal.
+	expectError(t, `
+outer:
+	f := func() {
+		goto outer
+	}
+	f()
+`, nil, "label 'outer' not defined")
+}
