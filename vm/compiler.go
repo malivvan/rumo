@@ -898,7 +898,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 
 // Bytecode returns a compiled bytecode.
 func (c *Compiler) Bytecode() *Bytecode {
-	return &Bytecode{
+	bytecode := &Bytecode{
 		FileSet: c.file.Set(),
 		MainFunction: &CompiledFunction{
 			Instructions: append(c.currentInstructions(), parser.OpSuspend),
@@ -907,6 +907,11 @@ func (c *Compiler) Bytecode() *Bytecode {
 		Constants: c.constants,
 		Embeds:    c.embeds,
 	}
+	// The compiler emits instruction boundaries, operand ranges and stack
+	// depths the dispatch backstop exists to catch, so its output runs without
+	// that per-instruction re-check.
+	bytecode.MarkVerified()
+	return bytecode
 }
 
 // EnableFileImport enables or disables module loading from local files.

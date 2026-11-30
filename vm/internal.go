@@ -135,6 +135,9 @@ func (b *Bytecode) Clone() *Bytecode {
 		MainFunction: cloneCompiledFunction(b.MainFunction, make(map[Object]Object)),
 		Embeds:       append([]EmbedFile(nil), b.Embeds...),
 	}
+	if b.IsVerified() {
+		clone.MarkVerified()
+	}
 	if b.Constants != nil {
 		clone.Constants = make([]Object, len(b.Constants))
 		memo := make(map[Object]Object)

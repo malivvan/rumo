@@ -362,17 +362,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          {
-            echo '| Benchmark | ns/op | B/op | allocs/op |'
-            echo '|:--|--:|--:|--:|'
-            awk '
-              /^Benchmark/ {
-                name=$1
-                sub(/-[0-9]+$/, "", name)
-                printf "| `%s` | %s | %s | %s |\n", name, $(NF-5), $(NF-3), $(NF-1)
-              }
-            ' bench.txt
-          } > bench.md
+          make bench-report BENCH_FILE=bench.txt BENCH_MD=bench.md
           cat bench.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the benchmark output
@@ -438,20 +428,9 @@ jobs:
           {
             echo '## Benchmarks'
             echo
-            echo 'amd64, `ubuntu-latest`; the same workloads the other Go-embeddable'
-            echo 'interpreters publish, defined in `bench_test.go`.'
-            echo
             echo '<details><summary>Click to expand the benchmark results</summary>'
             echo
-            echo '| Benchmark | ns/op | B/op | allocs/op |'
-            echo '|:--|--:|--:|--:|'
-            awk '
-              /^Benchmark/ {
-                name=$1
-                sub(/-[0-9]+$/, "", name)
-                printf "| `%s` | %s | %s | %s |\n", name, $(NF-5), $(NF-3), $(NF-1)
-              }
-            ' bench.txt
+            make bench-report BENCH_FILE=bench.txt BENCH_MD=/dev/stdout
             echo
             echo '</details>'
           } > bench.md

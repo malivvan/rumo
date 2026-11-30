@@ -196,19 +196,68 @@ func ReadOperands(numOperands []int, ins []byte) (operands []int, offset int) {
 	return
 }
 
+// MaxOperands is the largest number of operands any opcode carries. The VM
+// dispatch loop decodes into locals of this bound, so it neither allocates per
+// instruction nor grows.
+const MaxOperands = 2
+
+// OpcodeLayout is one instruction's operand layout, precomputed from
+// OpcodeOperands so the VM dispatch loop can size and decode an instruction
+// with a single array load instead of walking a slice per instruction.
+type OpcodeLayout struct {
+	Size   uint8 // opcode byte plus operand bytes; 0 marks an unknown opcode
+	Count  uint8 // number of operands
+	Width0 uint8 // byte width of the first operand
+	Width1 uint8 // byte width of the second operand
+}
+
+// OpcodeLayouts is indexed by opcode byte, so a lookup is always in range.
+var OpcodeLayouts [256]OpcodeLayout
+
+func init() {
+	for op, widths := range OpcodeOperands {
+		layout := OpcodeLayout{Size: 1, Count: uint8(len(widths))}
+		for i, width := range widths {
+			layout.Size += uint8(width)
+			switch i {
+			case 0:
+				layout.Width0 = uint8(width)
+			case 1:
+				layout.Width1 = uint8(width)
+			}
+		}
+		OpcodeLayouts[op] = layout
+	}
+}
+
 // ReadOperandsChecked validates the opcode and that ins contains all operand
 // bytes before reading them.
 func ReadOperandsChecked(op Opcode, ins []byte) (operands []int, offset int, err error) {
-	widths, ok := OpcodeOperandWidths(op)
-	if !ok {
+	layout := OpcodeLayouts[op]
+	if layout.Size == 0 {
 		return nil, 0, fmt.Errorf("%w: %d", ErrInvalidOpcode, op)
 	}
-	length, _ := InstructionLength(op)
-	payload := length - 1
-	if payload < 0 || len(ins) < payload {
+	payload := int(layout.Size) - 1
+	if len(ins) < payload {
 		return nil, 0, fmt.Errorf("%w: opcode %d needs %d operand bytes, have %d",
 			ErrInvalidOpcode, op, payload, len(ins))
 	}
-	operands, _ = ReadOperands(widths, ins)
-	return operands, payload, nil
+	operands = make([]int, 0, layout.Count)
+	// At most two operands exist (MaxOperands), so the decode is unrolled rather
+	// than looped.
+	take := func(width uint8) {
+		if width == 1 {
+			operands = append(operands, int(ins[offset]))
+		} else {
+			operands = append(operands, int(ins[offset+1])|int(ins[offset])<<8)
+		}
+		offset += int(width)
+	}
+	if layout.Count > 0 {
+		take(layout.Width0)
+	}
+	if layout.Count > 1 {
+		take(layout.Width1)
+	}
+	return operands, offset, nil
 }

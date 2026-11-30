@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
 	bvalues "github.com/malivvan/binco/pkg/byte/values"
@@ -37,6 +38,25 @@ type Bytecode struct {
 	// the bytecode body so that tools like rumo.Stat can report embedded
 	// files without re-running the compiler.
 	Embeds []EmbedFile
+
+	// verified records that this bytecode came out of the compiler in this
+	// process or passed VerifyBytecode, which is what lets the VM dispatch loop
+	// skip its per-instruction static backstop. Bytecode assembled by hand stays
+	// unverified and keeps every check.
+	verified atomic.Bool
+}
+
+// MarkVerified records that b passed structural verification, or was produced by
+// the compiler, so the dispatch loop may run it without the static backstop.
+func (b *Bytecode) MarkVerified() {
+	if b != nil {
+		b.verified.Store(true)
+	}
+}
+
+// IsVerified reports whether b may be run without the dispatch-side backstop.
+func (b *Bytecode) IsVerified() bool {
+	return b != nil && b.verified.Load()
 }
 
 // EmbedFile describes a single file that was baked into the bytecode by an

@@ -110,46 +110,49 @@ func benchCompile(b *testing.B, src string) *rumo.Program {
 	return program
 }
 
-// benchRunCompiled times the compile-once/run-many pattern: one clone and one
-// run per iteration, from a program that was compiled before the timer started.
-func benchRunCompiled(b *testing.B, src string) {
+// benchRun times the compile-once/run-many pattern over one program compiled
+// before the timer started, reusing the instance the way tengo's and the other
+// interpreters' benchmark harnesses do. Cloning per run is what an embedder pays
+// for concurrent requests; BenchmarkCloneRun measures that on its own instead of
+// folding it into every language benchmark.
+func benchRun(b *testing.B, src string) {
 	b.Helper()
 	program := benchCompile(b, src)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if err := program.Clone().Run(); err != nil {
+		if err := program.Run(); err != nil {
 			b.Fatalf("run: %v", err)
 		}
 	}
 }
 
 func BenchmarkFib(b *testing.B) {
-	benchRunCompiled(b, benchFibSrc)
+	benchRun(b, benchFibSrc)
 }
 
 func BenchmarkFibT(b *testing.B) {
-	benchRunCompiled(b, benchFibTSrc)
+	benchRun(b, benchFibTSrc)
 }
 
 func BenchmarkLoop(b *testing.B) {
-	benchRunCompiled(b, benchLoopSrc)
+	benchRun(b, benchLoopSrc)
 }
 
 func BenchmarkClosure(b *testing.B) {
-	benchRunCompiled(b, benchClosureSrc)
+	benchRun(b, benchClosureSrc)
 }
 
 func BenchmarkArrayAccess(b *testing.B) {
-	benchRunCompiled(b, benchArraySrc)
+	benchRun(b, benchArraySrc)
 }
 
 func BenchmarkRoutine(b *testing.B) {
-	benchRunCompiled(b, benchRoutineSrc)
+	benchRun(b, benchRoutineSrc)
 }
 
 func BenchmarkChannel(b *testing.B) {
-	benchRunCompiled(b, benchChannelSrc)
+	benchRun(b, benchChannelSrc)
 }
 
 // BenchmarkCompile isolates the front end: parse, resolve and emit bytecode for
@@ -165,7 +168,7 @@ func BenchmarkCompile(b *testing.B) {
 	}
 }
 
-// BenchmarkCloneRun is the loop body of benchRunCompiled on its own workload:
+// BenchmarkCloneRun is the clone-per-run pattern on the loop workload:
 // it measures instantiating and running an already-compiled program, which is
 // the cost an embedder pays per request.
 func BenchmarkCloneRun(b *testing.B) {

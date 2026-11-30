@@ -77,6 +77,36 @@ BENCH_PKGS ?= .
 bench: ## Run benchmarks (BENCH=Fib to filter, BENCH_COUNT=n for statistics)
 	@$(GO) test -run='^$$' -bench='$(BENCH)' -benchmem -benchtime=$(BENCH_TIME) -count=$(BENCH_COUNT) $(BENCH_PKGS)
 
+# bench-report turns a `make bench` capture into a Markdown table with the
+# columns an embedder actually compares on: nanoseconds per operation for
+# ordering, microseconds for reading, operations per second for throughput, and
+# the allocation figures that decide whether a workload is GC-bound. CI writes it
+# to the job summary and the release workflow pastes it into the release body.
+BENCH_FILE ?= bench.txt
+BENCH_MD ?= bench.md
+
+.PHONY: bench-report
+bench-report: ## Render $(BENCH_FILE) as a Markdown table in $(BENCH_MD)
+	@set -e; \
+	{ \
+		echo 'Benchmarks'; \
+		echo; \
+		printf 'Measured with %s on %s/%s.\n\n' \
+			"$$($(GO) env GOVERSION)" "$$($(GO) env GOOS)" "$$($(GO) env GOARCH)"; \
+		echo '| Benchmark | ns/op | µs/op | ops/sec | B/op | allocs/op |'; \
+		echo '|:--|--:|--:|--:|--:|--:|'; \
+		awk '/^Benchmark/ { \
+			name = $$1; sub(/-[0-9]+$$/, "", name); \
+			ns = $$(NF-5); b = $$(NF-3); allocs = $$(NF-1); \
+			printf "| `%s` | %s | %.2f | %.0f | %s | %s |\n", \
+				name, ns, ns / 1000, 1000000000 / ns, b, allocs; \
+		}' "$(BENCH_FILE)"; \
+		echo; \
+		echo 'Workload definitions and what each benchmark measures: see the'; \
+		echo 'benchmark block at the top of `rumo_test.go`.'; \
+	} > "$(BENCH_MD)"
+	@cat "$(BENCH_MD)"
+
 .PHONY: fmt
 fmt: ## Format code
 	@go fmt ./...

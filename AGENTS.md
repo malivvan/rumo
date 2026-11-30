@@ -98,6 +98,7 @@ GOOS=js GOARCH=wasm go vet ./cmd   # quick wasm-target compile check
 make cross-quick              # fast portability check (test-compile a few targets)
 make cross                    # build every Go target, test-compile the cross-section
 make bench                    # run the benchmarks (BENCH=Fib, BENCH_COUNT=3)
+make bench-report             # render the last bench run as a Markdown table
 ```
 
 `make test` writes an atomic coverage profile to `build/coverage.out`, which CI
@@ -134,9 +135,15 @@ touching anything used by `cmd/`. Concurrency work must pass
   keys.
 - **Untrusted bytecode is verified before it runs**: `vm.VerifyBytecode`
   (`vm/verify.go`) checks instruction widths, operand/index ranges, jump
-  targets and stack depth on decode and again before `RunCompiled`. Values
-  whose type is only known at run time still get dispatch-side checks, so
-  truncated or crafted bytecode never panics the host.
+  targets and stack depth on decode and again before `RunCompiled`. Passing
+  verification marks the bytecode (`Bytecode.MarkVerified`), and the dispatch
+  loop skips its per-instruction static backstop for marked bytecode — which
+  includes everything the compiler emits — because re-checking those invariants
+  per instruction cost more than the instructions they guard. Bytecode assembled
+  by hand stays unmarked and gets the full backstop. Values whose type is only
+  known at run time (map keys, iterator operands) are checked where they are
+  used, so truncated or crafted bytecode still fails cleanly instead of
+  panicking the host.
 - **Channels are typed `*Chan`** wrapping a local Go channel; script
   syntax `c.send(v)` / `c.recv()` / `c.close()` is the compatibility
   surface.

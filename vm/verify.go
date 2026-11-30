@@ -59,6 +59,9 @@ func VerifyBytecode(b *Bytecode, opts VerifyOptions) error {
 			return err
 		}
 	}
+	// Every static invariant the dispatch loop would otherwise re-check per
+	// instruction holds for this bytecode now, so the loop may skip it.
+	b.MarkVerified()
 	return nil
 }
 
