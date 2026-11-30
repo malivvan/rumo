@@ -305,8 +305,8 @@ func (p *Parser) expectComma(closing token.Token, want string) bool {
 	if p.token == token.Comma {
 		p.next()
 
+		// A trailing comma before the closing token is allowed.
 		if p.token == closing {
-			p.errorExpected(p.pos, want)
 			return false
 		}
 		return true
@@ -335,8 +335,16 @@ func (p *Parser) parseIndexOrSlice(x Expr) Expr {
 		numColons++
 		p.next()
 
-		if p.token != token.RBrack && p.token != token.EOF {
+		if p.token != token.RBrack && p.token != token.EOF && p.token != token.Colon {
 			index[1] = p.parseExpr()
+		}
+	}
+	var maxExpr Expr
+	if p.token == token.Colon {
+		numColons++
+		p.next()
+		if p.token != token.RBrack && p.token != token.EOF {
+			maxExpr = p.parseExpr()
 		}
 	}
 
@@ -351,6 +359,7 @@ func (p *Parser) parseIndexOrSlice(x Expr) Expr {
 			RBrack: rbrack,
 			Low:    index[0],
 			High:   index[1],
+			Max:    maxExpr,
 		}
 	}
 	return &IndexExpr{
@@ -383,7 +392,10 @@ func (p *Parser) parseOperand() Expr {
 	case token.Ident:
 		return p.parseIdent()
 	case token.Int:
-		v, _ := strconv.ParseInt(p.tokenLit, 10, 64)
+		v, err := strconv.ParseInt(p.tokenLit, 0, 64)
+		if err != nil {
+			p.error(p.pos, fmt.Sprintf("invalid integer literal %q: %v", p.tokenLit, err))
+		}
 		x := &IntLit{
 			Value:    v,
 			ValuePos: p.pos,
@@ -392,7 +404,10 @@ func (p *Parser) parseOperand() Expr {
 		p.next()
 		return x
 	case token.Float:
-		v, _ := strconv.ParseFloat(p.tokenLit, 64)
+		v, err := strconv.ParseFloat(p.tokenLit, 64)
+		if err != nil {
+			p.error(p.pos, fmt.Sprintf("invalid float literal %q: %v", p.tokenLit, err))
+		}
 		x := &FloatLit{
 			Value:    v,
 			ValuePos: p.pos,
@@ -403,7 +418,10 @@ func (p *Parser) parseOperand() Expr {
 	case token.Char:
 		return p.parseCharLit()
 	case token.String:
-		v, _ := strconv.Unquote(p.tokenLit)
+		v, err := strconv.Unquote(p.tokenLit)
+		if err != nil {
+			p.error(p.pos, fmt.Sprintf("invalid string literal: %v", err))
+		}
 		x := &StringLit{
 			Value:    v,
 			ValuePos: p.pos,
@@ -1088,7 +1106,6 @@ func (p *Parser) parseReturnStmt() Stmt {
 	}
 }
 
-
 func (p *Parser) parseDeferStmt() Stmt {
 	if p.trace {
 		defer untracep(tracep(p, "DeferStmt"))
@@ -1249,20 +1266,29 @@ func (p *Parser) parseMapElementLit() *MapElementLit {
 	}
 
 	pos := p.pos
-	name := "_"
+	name := ""
+	var keyExpr Expr
 	if p.token == token.Ident {
 		name = p.tokenLit
+		p.next()
 	} else if p.token == token.String {
-		v, _ := strconv.Unquote(p.tokenLit)
+		v, err := strconv.Unquote(p.tokenLit)
+		if err != nil {
+			p.error(pos, fmt.Sprintf("invalid map key string: %v", err))
+		}
 		name = v
+		p.next()
 	} else {
-		p.errorExpected(pos, "map key")
+		keyExpr = p.parseExpr()
+		if keyExpr != nil {
+			name = keyExpr.String()
+		}
 	}
-	p.next()
 	colonPos := p.expect(token.Colon)
 	valueExpr := p.parseExpr()
 	return &MapElementLit{
 		Key:      name,
+		KeyExpr:  keyExpr,
 		KeyPos:   pos,
 		ColonPos: colonPos,
 		Value:    valueExpr,

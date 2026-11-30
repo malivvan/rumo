@@ -1020,8 +1020,8 @@ func TestCompilerErrorReport(t *testing.T) {
 
 	expectCompileError(t, `a = 1`,
 		"Compile Error: unresolved reference 'a'\n\tat test:1:1")
-	expectCompileError(t, `a, b := 1, 2`,
-		"Compile Error: tuple assignment not allowed\n\tat test:1:1")
+	expectCompileError(t, `a, b := 1`,
+		"assignment mismatch")
 	expectCompileError(t, `a.b := 1`,
 		"not allowed with selector")
 	expectCompileError(t, `a:=1; a:=3`,

@@ -408,6 +408,7 @@ func (e *IntLit) String() string {
 // MapElementLit represents a map element.
 type MapElementLit struct {
 	Key      string
+	KeyExpr  Expr // non-nil for a non-identifier/non-string key expression
 	KeyPos   Pos
 	ColonPos Pos
 	Value    Expr
@@ -507,6 +508,7 @@ type SliceExpr struct {
 	LBrack Pos
 	Low    Expr
 	High   Expr
+	Max    Expr
 	RBrack Pos
 }
 

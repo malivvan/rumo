@@ -380,7 +380,7 @@ func (s *Scanner) scanIdentifier() string {
 }
 
 func (s *Scanner) scanMantissa(base int) {
-	for digitVal(s.ch) < base {
+	for digitVal(s.ch) < base || s.ch == '_' {
 		s.next()
 	}
 }
@@ -408,12 +408,43 @@ func (s *Scanner) scanNumber(
 		offs := s.offset
 		s.next()
 		if s.ch == 'x' || s.ch == 'X' {
-			// hexadecimal int
+			// hexadecimal int or float
 			s.next()
+			digits := s.offset
 			s.scanMantissa(16)
-			if s.offset-offs <= 2 {
-				// only scanned "0x" or "0X"
+			if s.ch == '.' {
+				tok = token.Float
+				s.next()
+				s.scanMantissa(16)
+			}
+			if s.ch == 'p' || s.ch == 'P' {
+				tok = token.Float
+				s.next()
+				if s.ch == '-' || s.ch == '+' {
+					s.next()
+				}
+				if digitVal(s.ch) >= 10 {
+					s.error(offs, "illegal hexadecimal floating-point exponent")
+				} else {
+					s.scanMantissa(10)
+				}
+			}
+			if s.offset == digits {
 				s.error(offs, "illegal hexadecimal number")
+			}
+		} else if s.ch == 'b' || s.ch == 'B' {
+			s.next()
+			digits := s.offset
+			s.scanMantissa(2)
+			if s.offset == digits {
+				s.error(offs, "illegal binary number")
+			}
+		} else if s.ch == 'o' || s.ch == 'O' {
+			s.next()
+			digits := s.offset
+			s.scanMantissa(8)
+			if s.offset == digits {
+				s.error(offs, "illegal octal number")
 			}
 		} else {
 			// octal int or float

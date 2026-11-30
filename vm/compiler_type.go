@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/malivvan/rumo/vm/parser"
 )
@@ -29,6 +30,9 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 			if err != nil {
 				return c.errorf(node, "type %s: %v", name, err)
 			}
+			if !c.isKnownType(typeName) {
+				return c.errorf(node, "type %s: unknown field type %q", name, typeName)
+			}
 			for _, id := range group.Names {
 				if id == nil || id.Name == "" {
 					continue
@@ -53,6 +57,9 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 			if err != nil {
 				return c.errorf(node, "type %s: %v", name, err)
 			}
+			if !c.isKnownType(typeName) {
+				return c.errorf(node, "type %s: unknown parameter type %q", name, typeName)
+			}
 			pname := ""
 			if p.Name != nil {
 				pname = p.Name.Name
@@ -69,20 +76,31 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 			if err != nil {
 				return c.errorf(node, "type %s: %v", name, err)
 			}
+			if !c.isKnownType(res) {
+				return c.errorf(node, "type %s: unknown result type %q", name, res)
+			}
 			ut.Result = res
 		}
 
 	case *parser.Ident:
 		ut.Kind = UserTypeValue
 		ut.Underlying = t.Name
-		if _, ok := valueTypeConverter(t.Name); !ok {
+		if !c.isKnownType(t.Name) {
 			return c.errorf(node, "type %s: unknown underlying type %q", name, t.Name)
 		}
+	case *parser.SelectorExpr:
+		typeName, err := typeExprName(t)
+		if err != nil {
+			return c.errorf(node, "type %s: %v", name, err)
+		}
+		ut.Kind = UserTypeValue
+		ut.Underlying = typeName
 
 	default:
 		return c.errorf(node, "type %s: unsupported underlying expression", name)
 	}
 
+	c.knownTypes[name] = true
 	c.emit(node, parser.OpConstant, c.addConstant(ut))
 
 	symbol, depth, exists := c.symbolTable.Resolve(name, false)
@@ -106,8 +124,35 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 // inside a type statement (for struct fields or func parameters/results).
 // Currently only identifiers are supported.
 func typeExprName(e parser.Expr) (string, error) {
-	if id, ok := e.(*parser.Ident); ok {
-		return id.Name, nil
+	switch t := e.(type) {
+	case *parser.Ident:
+		return t.Name, nil
+	case *parser.SelectorExpr:
+		left, err := typeExprName(t.Expr)
+		if err != nil {
+			return "", err
+		}
+		sel, ok := t.Sel.(*parser.StringLit)
+		if !ok {
+			return "", fmt.Errorf("unsupported selector in type expression %q", e.String())
+		}
+		return left + "." + sel.Value, nil
 	}
-	return "", fmt.Errorf("unsupported type expression %q (only simple identifiers are allowed)", e.String())
+	return "", fmt.Errorf("unsupported type expression %q", e.String())
+}
+
+// isKnownType reports whether a simple type name is a builtin or a declared
+// user type. Dotted names (pkg.Type) are accepted without resolution.
+func (c *Compiler) isKnownType(name string) bool {
+	if name == "" || strings.Contains(name, ".") {
+		return true
+	}
+	if _, ok := valueTypeConverter(name); ok {
+		return true
+	}
+	switch name {
+	case "any", "object", "undefined":
+		return true
+	}
+	return c.knownTypes[name]
 }

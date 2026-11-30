@@ -110,20 +110,6 @@ func TestParseArray(t *testing.T) {
 				p(1, 3)))
 	})
 
-	expectParseError(t, `[1, 2, 3,]`)
-	expectParseError(t, `
-[
-	1, 
-	2, 
-	3,
-]`)
-	expectParseError(t, `
-[
-	1, 
-	2, 
-	3,
-
-]`)
 	expectParseError(t, `[1, 2, 3, ,]`)
 }
 
@@ -1249,18 +1235,6 @@ func TestParseMap(t *testing.T) {
 					"key3", p(5, 2), p(5, 6), boolLit(true, p(5, 8))))))
 	})
 
-	expectParseError(t, `
-{
-	key1: 1,
-	key2: "2",
-	key3: true,
-}`) // unlike Go, trailing comma for the last element is illegal
-
-	expectParseError(t, `{ key1: 1, }`)
-	expectParseError(t, `{
-key1: 1,
-key2: 2,
-}`)
 }
 
 func TestParsePrecedence(t *testing.T) {

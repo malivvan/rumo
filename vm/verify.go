@@ -413,6 +413,8 @@ func instructionStackEffect(in decodedInstr) (pops, pushes int, unknown bool, er
 		return 2, 1, false, nil
 	case parser.OpSliceIndex:
 		return 3, 1, false, nil
+	case parser.OpSliceIndexMax:
+		return 4, 1, false, nil
 	case parser.OpJumpFalsy:
 		return 1, 0, false, nil
 	case parser.OpArray, parser.OpMap:

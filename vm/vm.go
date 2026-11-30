@@ -902,6 +902,91 @@ func (v *VM) run() {
 				v.stack[v.sp] = val
 				v.sp++
 			}
+		case parser.OpSliceIndexMax:
+			maxObj := v.stack[v.sp-1]
+			high := v.stack[v.sp-2]
+			low := v.stack[v.sp-3]
+			left := v.stack[v.sp-4]
+			v.sp -= 4
+			maxIdx, ok := maxObj.(*Int)
+			if !ok {
+				v.err = fmt.Errorf("invalid slice max type: %s", maxObj.TypeName())
+				return
+			}
+			maxVal := maxIdx.Value
+			lowIdx := int64(0)
+			if low != UndefinedValue {
+				l, ok := low.(*Int)
+				if !ok {
+					v.err = fmt.Errorf("invalid slice index type: %s", low.TypeName())
+					return
+				}
+				lowIdx = l.Value
+			}
+			highIdx := int64(-1)
+			if high != UndefinedValue {
+				h, ok := high.(*Int)
+				if !ok {
+					v.err = fmt.Errorf("invalid slice index type: %s", high.TypeName())
+					return
+				}
+				highIdx = h.Value
+			}
+			switch src := left.(type) {
+			case *Array:
+				n := int64(len(src.Value))
+				if highIdx < 0 {
+					highIdx = n
+				}
+				if lowIdx < 0 {
+					lowIdx = 0
+				} else if lowIdx > n {
+					lowIdx = n
+				}
+				if highIdx < 0 {
+					highIdx = 0
+				} else if highIdx > n {
+					highIdx = n
+				}
+				if maxVal < highIdx {
+					maxVal = highIdx
+				}
+				if maxVal > n {
+					maxVal = n
+				}
+				v.stack[v.sp] = &Array{Value: src.Value[lowIdx:highIdx:maxVal]}
+			case *Bytes:
+				n := int64(len(src.Value))
+				if highIdx < 0 {
+					highIdx = n
+				}
+				if lowIdx < 0 {
+					lowIdx = 0
+				} else if lowIdx > n {
+					lowIdx = n
+				}
+				if highIdx < 0 {
+					highIdx = 0
+				} else if highIdx > n {
+					highIdx = n
+				}
+				if maxVal < highIdx {
+					maxVal = highIdx
+				}
+				if maxVal > n {
+					maxVal = n
+				}
+				v.stack[v.sp] = &Bytes{Value: src.Value[lowIdx:highIdx:maxVal]}
+			default:
+				v.err = fmt.Errorf("3-index slice not supported for %s", left.TypeName())
+				return
+			}
+			v.allocs--
+			if v.allocs == 0 {
+				v.err = ErrObjectAllocLimit
+				return
+			}
+			v.sp++
 		case parser.OpCall:
 			numArgs := int(v.curInsts[v.ip+1])
 			spread := int(v.curInsts[v.ip+2])
@@ -1006,6 +1091,7 @@ func (v *VM) run() {
 				v.ip = -1
 				v.framesIndex++
 				v.sp = v.sp - numArgs + callee.NumLocals
+				v.initLocals(numArgs)
 			} else {
 				callArgs := v.stack[v.sp-numArgs : v.sp]
 				ret, e := value.Call(v.ctx, callArgs...)
@@ -1489,6 +1575,7 @@ func (v *VM) runNextDefer(f *frame) bool {
 			v.ip = -1
 			v.framesIndex++
 			v.sp = v.sp - numArgs + callee.NumLocals
+			v.initLocals(numArgs)
 			return true
 		}
 
@@ -1500,6 +1587,17 @@ func (v *VM) runNextDefer(f *frame) bool {
 		}
 	}
 	return false
+}
+
+// initLocals initializes freshly allocated local slots after a call, preserving
+// the argument slots.
+func (v *VM) initLocals(numArgs int) {
+	if v.curFrame == nil {
+		return
+	}
+	for i := v.curFrame.basePointer + numArgs; i < v.sp && i < len(v.stack); i++ {
+		v.stack[i] = UndefinedValue
+	}
 }
 
 func (v *VM) checkGrowStack(added int) bool {
@@ -1669,6 +1767,10 @@ func (v *VM) validateDispatch(op parser.Opcode, operands []int) error {
 		}
 	case parser.OpSliceIndex:
 		if err := needStack(3); err != nil {
+			return err
+		}
+	case parser.OpSliceIndexMax:
+		if err := needStack(4); err != nil {
 			return err
 		}
 	case parser.OpArray, parser.OpMap:

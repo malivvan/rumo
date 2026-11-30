@@ -41,6 +41,15 @@
   cases; bounded child-error history; added `MaxRoutines`; and cached channel
   method objects. `go test -race ./vm/...` passes, including new channel/select
   regression tests.
+- **Gate E (language/compiler) — complete.** Literals now parse with the
+  correct base/value/error (hex/binary/octal/hex-float/digit separators);
+  compound-assignment and switch-tag operands evaluate once; select `=`
+  assigns existing variables; labeled break/continue and continue-through-
+  switch/select work; goto-over-declaration and module top-level return/defer
+  are rejected; locals are zero-initialized; `_` is a true discard; tuple
+  assignment, trailing commas, 3-index slices, expression map keys, and
+  selector-chain type names are implemented; type declarations validate known
+  field/parameter/result/underlying types. New language regression tests pass.
 
 ---
 

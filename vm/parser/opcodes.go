@@ -56,6 +56,7 @@ const (
 	OpSuspend                     // Suspend VM
 	OpRoutine                     // Start routine (go statement)
 	OpDefer                       // Defer function call
+	OpSliceIndexMax               // Full slice operation (low:high:max)
 )
 
 // OpcodeNames are string representation of opcodes.
@@ -103,6 +104,7 @@ var OpcodeNames = [...]string{
 	OpSuspend:       "SUSPEND",
 	OpRoutine:       "ROUTINE",
 	OpDefer:         "DEFER",
+	OpSliceIndexMax: "SLICE3",
 }
 
 // OpcodeOperands is the number of operands.
@@ -150,6 +152,7 @@ var OpcodeOperands = [...][]int{
 	OpSuspend:       {},
 	OpRoutine:       {1, 1},
 	OpDefer:         {1, 1},
+	OpSliceIndexMax: {},
 }
 
 // OpcodeOperandWidths returns the operand widths for op and reports whether

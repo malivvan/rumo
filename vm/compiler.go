@@ -27,6 +27,7 @@ type compilationScope struct {
 	selfCall     bool
 	labels       map[string]int
 	pendingGotos map[string][]pendingGoto
+	decls        []int // instruction offsets of user variable declarations
 }
 
 // pendingGoto records an unresolved goto jump waiting for its label.
@@ -50,8 +51,10 @@ func (w *CompilerWarning) String() string {
 // loop represents a loop construct that the compiler uses to track the current
 // loop.
 type loop struct {
-	Continues []int
-	Breaks    []int
+	Continues       []int
+	Breaks          []int
+	ContinueAllowed bool
+	Label           string
 }
 
 // switchCtx tracks state needed while compiling a switch statement so that
@@ -81,28 +84,32 @@ func (e *CompilerError) Error() string {
 
 // Compiler compiles the AST into a bytecode.
 type Compiler struct {
-	file            *parser.SourceFile
-	parent          *Compiler
-	modulePath      string
-	importDir       string
-	importBase      string
-	importEntryDir  string // directory of the entrypoint file; used as base for display paths in FileSet
-	importFS        fs.FS  // virtualised filesystem for imports and embeds; nil falls back to os.*
-	constants       []Object
-	symbolTable     *SymbolTable
-	scopes          []compilationScope
-	scopeIndex      int
-	modules         *ModuleMap
-	compiledModules map[string]*CompiledFunction
-	allowFileImport bool
-	loops           []*loop
-	loopIndex       int
-	switches        []*switchCtx
-	trace           io.Writer
-	indent          int
-	warnings        []*CompilerWarning
-	embeds          []EmbedFile // files baked in via //embed directives
-	pendingFnName   string      // name of the FuncLit about to be compiled ("" if anonymous)
+	file             *parser.SourceFile
+	parent           *Compiler
+	modulePath       string
+	importDir        string
+	importBase       string
+	importEntryDir   string // directory of the entrypoint file; used as base for display paths in FileSet
+	importFS         fs.FS  // virtualised filesystem for imports and embeds; nil falls back to os.*
+	constants        []Object
+	symbolTable      *SymbolTable
+	scopes           []compilationScope
+	scopeIndex       int
+	modules          *ModuleMap
+	compiledModules  map[string]*CompiledFunction
+	allowFileImport  bool
+	loops            []*loop
+	loopIndex        int
+	switches         []*switchCtx
+	trace            io.Writer
+	indent           int
+	warnings         []*CompilerWarning
+	embeds           []EmbedFile // files baked in via //embed directives
+	pendingFnName    string      // name of the FuncLit about to be compiled ("" if anonymous)
+	functionDepth    int         // >0 while compiling a function body
+	tempCounter      int
+	pendingLoopLabel string
+	knownTypes       map[string]bool
 }
 
 // Warnings returns all non-fatal diagnostics emitted during compilation.
@@ -164,6 +171,7 @@ func NewCompiler(file *parser.SourceFile, symbolTable *SymbolTable, constants []
 		trace:           trace,
 		modules:         modules,
 		compiledModules: make(map[string]*CompiledFunction),
+		knownTypes:      make(map[string]bool),
 	}
 }
 
@@ -193,6 +201,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 
 	switch node := node.(type) {
 	case *parser.File:
+		c.collectTypeNames(node)
 		for _, stmt := range node.Stmts {
 			if err := c.Compile(stmt); err != nil {
 				return err
@@ -367,29 +376,58 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		// patch any pending forward gotos to this label
 		if pending, ok := scope.pendingGotos[name]; ok {
 			for _, pg := range pending {
+				for _, decl := range scope.decls {
+					if decl > pg.pos && decl <= target {
+						return c.errorf(pg.node, "goto jumps over variable declaration")
+					}
+				}
 				c.changeOperand(pg.pos, target)
 			}
 			delete(scope.pendingGotos, name)
 		}
+		switch node.Stmt.(type) {
+		case *parser.ForStmt, *parser.SwitchStmt, *parser.SelectStmt:
+			c.pendingLoopLabel = name
+		}
 		if err := c.Compile(node.Stmt); err != nil {
 			return err
 		}
+		c.pendingLoopLabel = ""
 	case *parser.BranchStmt:
 		if node.Token == token.Break {
-			curLoop := c.currentLoop()
+			var curLoop *loop
+			if node.Label != nil {
+				curLoop = c.findLoop(node.Label.Name, false)
+				if curLoop == nil {
+					return c.errorf(node, "label '%s' not found for break", node.Label.Name)
+				}
+			} else {
+				curLoop = c.currentLoop()
+			}
 			if curLoop == nil {
 				return c.errorf(node, "break not allowed outside loop")
 			}
 			pos := c.emit(node, parser.OpJump, 0)
 			curLoop.Breaks = append(curLoop.Breaks, pos)
 		} else if node.Token == token.Continue {
-			curLoop := c.currentLoop()
+			var curLoop *loop
+			if node.Label != nil {
+				curLoop = c.findLoop(node.Label.Name, true)
+				if curLoop == nil {
+					return c.errorf(node, "label '%s' not found for continue", node.Label.Name)
+				}
+			} else {
+				curLoop = c.currentContinueLoop()
+			}
 			if curLoop == nil {
 				return c.errorf(node, "continue not allowed outside loop")
 			}
 			pos := c.emit(node, parser.OpJump, 0)
 			curLoop.Continues = append(curLoop.Continues, pos)
 		} else if node.Token == token.Fallthrough {
+			if node.Label != nil {
+				return c.errorf(node, "labeled fallthrough is not allowed")
+			}
 			sw := c.currentSwitch()
 			if sw == nil {
 				return c.errorf(node, "fallthrough not allowed outside switch")
@@ -468,11 +506,17 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 	case *parser.MapLit:
 		for _, elt := range node.Elements {
 			// key
-			if len(elt.Key) > DefaultConfig.MaxStringLen {
-				return c.error(node, ErrStringLimit)
+			if elt.KeyExpr != nil {
+				if err := c.Compile(elt.KeyExpr); err != nil {
+					return err
+				}
+			} else {
+				if len(elt.Key) > DefaultConfig.MaxStringLen {
+					return c.error(node, ErrStringLimit)
+				}
+				c.emit(node, parser.OpConstant,
+					c.addConstant(&String{Value: elt.Key}))
 			}
-			c.emit(node, parser.OpConstant,
-				c.addConstant(&String{Value: elt.Key}))
 
 			// value
 			if err := c.Compile(elt.Value); err != nil {
@@ -515,9 +559,17 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		} else {
 			c.emit(node, parser.OpNull)
 		}
-		c.emit(node, parser.OpSliceIndex)
+		if node.Max != nil {
+			if err := c.Compile(node.Max); err != nil {
+				return err
+			}
+			c.emit(node, parser.OpSliceIndexMax)
+		} else {
+			c.emit(node, parser.OpSliceIndex)
+		}
 	case *parser.FuncLit:
 		c.enterScope()
+		c.functionDepth++
 		c.scopes[c.scopeIndex].fnName = c.pendingFnName
 		c.pendingFnName = ""
 
@@ -538,6 +590,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 
 		// code optimization
 		c.optimizeFunc(node)
+		c.functionDepth--
 
 		// Issue 5.2: warn when a defer in a function suppresses tail-call
 		// optimisation.  The VM only performs TCO when there are no pending
@@ -626,7 +679,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			c.emit(node, parser.OpConstant, c.addConstant(compiledFunction))
 		}
 	case *parser.ReturnStmt:
-		if c.symbolTable.Parent(true) == nil {
+		if c.functionDepth == 0 {
 			// outside the function
 			return c.errorf(node, "return not allowed outside function")
 		}
@@ -663,7 +716,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		}
 		c.emit(node, parser.OpCall, len(node.Args), ellipsis)
 	case *parser.DeferStmt:
-		if c.symbolTable.Parent(true) == nil {
+		if c.functionDepth == 0 {
 			return c.errorf(node, "defer not allowed outside function")
 		}
 		// Mark the current scope so we can warn about suppressed tail-call
@@ -907,6 +960,79 @@ func (c *Compiler) fsGlob(absPattern string) ([]string, error) {
 	return filepath.Glob(absPattern)
 }
 
+// compileTupleAssign lowers a multi-variable assignment by evaluating every
+// right-hand side once, left-to-right, then assigning left-to-right.
+func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, op token.Token) error {
+	if len(lhs) != len(rhs) {
+		return c.errorf(node, "assignment mismatch: %d variables but %d values", len(lhs), len(rhs))
+	}
+	if op != token.Assign && op != token.Define {
+		return c.errorf(node, "operator %s not allowed in tuple assignment", op)
+	}
+	temps := make([]*Symbol, len(rhs))
+	for i, expr := range rhs {
+		if err := c.Compile(expr); err != nil {
+			return err
+		}
+		t := c.newTemp()
+		c.storeTemp(node, t)
+		temps[i] = t
+	}
+	for i, l := range lhs {
+		if id, ok := l.(*parser.Ident); ok && id.Name == "_" {
+			continue
+		}
+		ident, selectors := resolveAssignLHS(l)
+		if op == token.Define && len(selectors) > 0 {
+			return c.errorf(node, "operator ':=' not allowed with selector")
+		}
+		symbol, depth, exists := c.symbolTable.Resolve(ident, false)
+		if op == token.Define {
+			if depth == 0 && exists {
+				return c.errorf(node, "'%s' redeclared in this block", ident)
+			}
+			symbol = c.symbolTable.Define(ident)
+			c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls, len(c.currentInstructions()))
+		} else if !exists {
+			return c.errorf(node, "unresolved reference '%s'", ident)
+		}
+		c.loadTemp(node, temps[i])
+		if len(selectors) == 0 {
+			switch symbol.Scope {
+			case ScopeGlobal:
+				c.emit(node, parser.OpSetGlobal, symbol.Index)
+			case ScopeFree:
+				c.emit(node, parser.OpSetFree, symbol.Index)
+			default:
+				if op == token.Define && !symbol.LocalAssigned {
+					c.emit(node, parser.OpDefineLocal, symbol.Index)
+				} else {
+					c.emit(node, parser.OpSetLocal, symbol.Index)
+				}
+				symbol.LocalAssigned = true
+			}
+			continue
+		}
+		for j := len(selectors) - 1; j >= 0; j-- {
+			if err := c.Compile(selectors[j]); err != nil {
+				return err
+			}
+		}
+		switch symbol.Scope {
+		case ScopeGlobal:
+			c.emit(node, parser.OpSetSelGlobal, symbol.Index, len(selectors))
+		case ScopeLocal:
+			c.emit(node, parser.OpSetSelLocal, symbol.Index, len(selectors))
+			symbol.LocalAssigned = true
+		case ScopeFree:
+			c.emit(node, parser.OpSetSelFree, symbol.Index, len(selectors))
+		default:
+			return c.errorf(node, "invalid assignment variable scope: %s", symbol.Scope)
+		}
+	}
+	return nil
+}
+
 func (c *Compiler) compileAssign(
 	node parser.Node,
 	lhs, rhs []parser.Expr,
@@ -914,7 +1040,19 @@ func (c *Compiler) compileAssign(
 ) error {
 	numLHS, numRHS := len(lhs), len(rhs)
 	if numLHS > 1 || numRHS > 1 {
-		return c.errorf(node, "tuple assignment not allowed")
+		return c.compileTupleAssign(node, lhs, rhs, op)
+	}
+	if id, ok := lhs[0].(*parser.Ident); ok && id.Name == "_" {
+		if op != token.Assign && op != token.Define {
+			return c.errorf(node, "operator %s not allowed with _", op)
+		}
+		for _, expr := range rhs {
+			if err := c.Compile(expr); err != nil {
+				return err
+			}
+			c.emit(node, parser.OpPop)
+		}
+		return nil
 	}
 
 	// resolve and compile left-hand side
@@ -932,6 +1070,7 @@ func (c *Compiler) compileAssign(
 			return c.errorf(node, "'%s' redeclared in this block", ident)
 		}
 		symbol = c.symbolTable.Define(ident)
+		c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls, len(c.currentInstructions()))
 	} else {
 		if !exists {
 			return c.errorf(node, "unresolved reference '%s'", ident)
@@ -939,9 +1078,27 @@ func (c *Compiler) compileAssign(
 	}
 
 	// +=, -=, *=, /=
+	var selTemps []*Symbol
 	if op != token.Assign && op != token.Define {
-		if err := c.Compile(lhs[0]); err != nil {
-			return err
+		if numSel == 0 {
+			if err := c.Compile(lhs[0]); err != nil {
+				return err
+			}
+		} else {
+			// Evaluate each selector once, then read through the base symbol.
+			for _, sel := range selectors {
+				if err := c.Compile(sel); err != nil {
+					return err
+				}
+				t := c.newTemp()
+				c.storeTemp(node, t)
+				selTemps = append(selTemps, t)
+			}
+			c.loadSymbol(node, symbol)
+			for _, t := range selTemps {
+				c.loadTemp(node, t)
+				c.emit(node, parser.OpIndex)
+			}
 		}
 	}
 
@@ -987,10 +1144,18 @@ func (c *Compiler) compileAssign(
 		c.emit(node, parser.OpBinaryOp, int(token.Shr))
 	}
 
-	// compile selector expressions (right to left)
-	for i := numSel - 1; i >= 0; i-- {
-		if err := c.Compile(selectors[i]); err != nil {
-			return err
+	// compile/push selector expressions for the write (right to left, matching
+	// the VM's selector stack order). For compound assignments the selectors
+	// were evaluated once above and are reused from temps.
+	if selTemps != nil {
+		for i := len(selTemps) - 1; i >= 0; i-- {
+			c.loadTemp(node, selTemps[i])
+		}
+	} else {
+		for i := numSel - 1; i >= 0; i-- {
+			if err := c.Compile(selectors[i]); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -1200,6 +1365,16 @@ func (c *Compiler) compileEmbed(node *parser.EmbedStmt) error {
 		panic(fmt.Errorf("embed: unexpected symbol scope: %s", symbol.Scope))
 	}
 	return nil
+}
+
+// collectTypeNames records type declarations before lowering so forward
+// references in field/parameter types can be validated.
+func (c *Compiler) collectTypeNames(file *parser.File) {
+	for _, stmt := range file.Stmts {
+		if ts, ok := stmt.(*parser.TypeStmt); ok && ts.Name != nil {
+			c.knownTypes[ts.Name.Name] = true
+		}
+	}
 }
 
 func (c *Compiler) compileLogical(node *parser.BinaryExpr) error {
@@ -1488,7 +1663,8 @@ func (c *Compiler) storeCompiledModule(modulePath string, module *CompiledFuncti
 }
 
 func (c *Compiler) enterLoop() *loop {
-	loop := &loop{}
+	loop := &loop{ContinueAllowed: true, Label: c.pendingLoopLabel}
+	c.pendingLoopLabel = ""
 	c.loops = append(c.loops, loop)
 	c.loopIndex++
 	if c.trace != nil {
@@ -1508,6 +1684,33 @@ func (c *Compiler) leaveLoop() {
 func (c *Compiler) currentLoop() *loop {
 	if c.loopIndex >= 0 {
 		return c.loops[c.loopIndex]
+	}
+	return nil
+}
+
+// currentContinueLoop returns the nearest real loop; switch/select break
+// frames are skipped so `continue` reaches an enclosing loop.
+func (c *Compiler) currentContinueLoop() *loop {
+	for i := c.loopIndex; i >= 0; i-- {
+		if c.loops[i].ContinueAllowed {
+			return c.loops[i]
+		}
+	}
+	return nil
+}
+
+// findLoop returns the nearest loop-like context with the given label. When
+// forContinue is true, switch/select frames (break-only) are skipped.
+func (c *Compiler) findLoop(label string, forContinue bool) *loop {
+	for i := c.loopIndex; i >= 0; i-- {
+		l := c.loops[i]
+		if l.Label != label {
+			continue
+		}
+		if forContinue && !l.ContinueAllowed {
+			continue
+		}
+		return l
 	}
 	return nil
 }
@@ -1547,6 +1750,14 @@ func (c *Compiler) compileSwitchStmt(node *parser.SwitchStmt) error {
 	}
 
 	hasTag := node.Tag != nil
+	var tagSym *Symbol
+	if hasTag {
+		if err := c.Compile(node.Tag); err != nil {
+			return err
+		}
+		tagSym = c.newTemp()
+		c.storeTemp(node, tagSym)
+	}
 
 	// Separate clauses into cases and an optional default.
 	clauses := node.Body.Stmts
@@ -1569,6 +1780,7 @@ func (c *Compiler) compileSwitchStmt(node *parser.SwitchStmt) error {
 	// Use the existing loop stack so `break` inside switch works without any
 	// VM/compiler changes. We reject `continue` collected on this frame.
 	br := c.enterLoop()
+	br.ContinueAllowed = false
 	sw := c.enterSwitch()
 
 	// Build an ordered list of non-default cases (preserving textual order)
@@ -1618,11 +1830,7 @@ func (c *Compiler) compileSwitchStmt(node *parser.SwitchStmt) error {
 		var trueJumps []int // unconditional jumps to body when match succeeds
 		for k, expr := range ci.clause.List {
 			if hasTag {
-				if err := c.Compile(node.Tag); err != nil {
-					c.leaveSwitch()
-					c.leaveLoop()
-					return err
-				}
+				c.loadTemp(expr, tagSym)
 				if err := c.Compile(expr); err != nil {
 					c.leaveSwitch()
 					c.leaveLoop()
@@ -1767,6 +1975,7 @@ type selectCommInfo struct {
 	chanExpr parser.Expr   // expression evaluating to the *Chan
 	valExpr  parser.Expr   // for send: value expression
 	lhs      []parser.Expr // for recv-with-assignment: 1 (`v`) or 2 (`v, ok`) idents
+	define   bool          // true for :=, false for =
 }
 
 // parseSelectComm decodes the Comm statement of a CommClause into structured
@@ -1831,7 +2040,7 @@ func (c *Compiler) parseSelectComm(cc *parser.CommClause) (*selectCommInfo, erro
 				return nil, c.errorf(cc, "select case: assignment LHS must be identifiers")
 			}
 		}
-		return &selectCommInfo{cc: cc, op: 0, chanExpr: sel.Expr, lhs: s.LHS}, nil
+		return &selectCommInfo{cc: cc, op: 0, chanExpr: sel.Expr, lhs: s.LHS, define: s.Token == token.Define}, nil
 	}
 	return nil, c.errorf(cc, "select case: invalid comm statement")
 }
@@ -1875,8 +2084,10 @@ func (c *Compiler) compileSelectStmt(node *parser.SelectStmt) error {
 		c.symbolTable = c.symbolTable.Parent(false)
 	}()
 
-	// Reuse the loop break stack so `break` exits the select.
+	// Reuse the loop break stack so `break` exits the select, but `continue`
+	// must target an enclosing real loop.
 	br := c.enterLoop()
+	br.ContinueAllowed = false
 
 	// Resolve hidden runtime helper.
 	selSym, _, ok := c.symbolTable.Resolve("__select", false)
@@ -1966,7 +2177,18 @@ func (c *Compiler) compileSelectStmt(node *parser.SelectStmt) error {
 					if ident.Name == "_" {
 						continue
 					}
-					sym := c.symbolTable.Define(ident.Name)
+					var sym *Symbol
+					if inf.define {
+						sym = c.symbolTable.Define(ident.Name)
+					} else {
+						var ok bool
+						sym, _, ok = c.symbolTable.Resolve(ident.Name, false)
+						if !ok {
+							c.symbolTable = c.symbolTable.Parent(false)
+							c.leaveLoop()
+							return c.errorf(ident, "unresolved reference '%s'", ident.Name)
+						}
+					}
 					loadResult()
 					c.emit(node, parser.OpConstant,
 						c.addConstant(&Int{Value: int64(idx + 1)}))
@@ -1974,8 +2196,14 @@ func (c *Compiler) compileSelectStmt(node *parser.SelectStmt) error {
 					switch sym.Scope {
 					case ScopeGlobal:
 						c.emit(node, parser.OpSetGlobal, sym.Index)
+					case ScopeFree:
+						c.emit(node, parser.OpSetFree, sym.Index)
 					default:
-						c.emit(node, parser.OpDefineLocal, sym.Index)
+						if inf.define && !sym.LocalAssigned {
+							c.emit(node, parser.OpDefineLocal, sym.Index)
+						} else {
+							c.emit(node, parser.OpSetLocal, sym.Index)
+						}
 						sym.LocalAssigned = true
 					}
 				}
@@ -2117,6 +2345,45 @@ func (c *Compiler) errorf(node parser.Node, format string, args ...interface{}) 
 		Node:    node,
 		Err:     fmt.Errorf(format, args...),
 	}
+}
+
+// newTemp defines a hidden symbol in the current scope for lowering multiple
+// assignment, switch tags, and compound-assignment selectors.
+func (c *Compiler) newTemp() *Symbol {
+	c.tempCounter++
+	return c.symbolTable.Define(fmt.Sprintf("__tmp%d", c.tempCounter))
+}
+
+// storeTemp pops the top of the stack into a temp symbol.
+func (c *Compiler) storeTemp(node parser.Node, sym *Symbol) {
+	switch sym.Scope {
+	case ScopeGlobal:
+		c.emit(node, parser.OpSetGlobal, sym.Index)
+	default:
+		if !sym.LocalAssigned {
+			c.emit(node, parser.OpDefineLocal, sym.Index)
+			sym.LocalAssigned = true
+		} else {
+			c.emit(node, parser.OpSetLocal, sym.Index)
+		}
+	}
+}
+
+// loadTemp pushes a temp symbol's value onto the stack.
+func (c *Compiler) loadTemp(node parser.Node, sym *Symbol) {
+	switch sym.Scope {
+	case ScopeGlobal:
+		c.emit(node, parser.OpGetGlobal, sym.Index)
+	case ScopeFree:
+		c.emit(node, parser.OpGetFree, sym.Index)
+	default:
+		c.emit(node, parser.OpGetLocal, sym.Index)
+	}
+}
+
+// loadSymbol pushes a named symbol's value onto the stack.
+func (c *Compiler) loadSymbol(node parser.Node, sym *Symbol) {
+	c.loadTemp(node, sym)
 }
 
 func (c *Compiler) addConstant(o Object) int {

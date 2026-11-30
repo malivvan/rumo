@@ -2067,6 +2067,74 @@ func TestPtrRemoved(t *testing.T) {
 	expectError(t, `x := is_ptr(undefined)`, nil, "unresolved reference 'is_ptr'")
 }
 
+func TestLanguageImprovements(t *testing.T) {
+	// Literal values, including bases and digit separators.
+	expectRun(t, `out = 0xcafebabe`, nil, int64(0xcafebabe))
+	expectRun(t, `out = 0b1010 + 0o10 + 1_000`, nil, int64(1018))
+
+	// Trailing commas.
+	expectRun(t, `out = [1, 2, 3,]`, nil, IARR{1, 2, 3})
+
+	// Tuple assignment.
+	expectRun(t, `a, b := 1, 2; a, b = b, a; out = [a, b]`, nil, IARR{2, 1})
+
+	// Blank identifier.
+	expectRun(t, `out = 1; _ = out; out = 2`, nil, 2)
+
+	// Full slice expression (max is clamped to the source length).
+	expectRun(t, `a := [1, 2, 3, 4]; out = a[1:3:4]`, nil, IARR{2, 3})
+
+	// Compound assignment evaluates selector operands once.
+	expectRun(t, `
+a := [10, 20]
+i := 0
+f := func() { i++; return i - 1 }
+a[f()] += 5
+out = [a[0], i]`, nil, IARR{15, 1})
+
+	// Switch tag is evaluated once.
+	expectRun(t, `
+i := 0
+f := func() { i++; return 2 }
+switch f() { case 1: out = 1; case 2: out = 2 }
+out = i`, nil, 1)
+
+	// Select assignment with = updates an existing variable.
+	expectRun(t, `
+c := chan(1)
+c.send(5)
+x := 0
+select { case x = c.recv(): }
+out = x`, nil, 5)
+
+	// Labeled branches and continue through switch.
+	expectRun(t, `
+n := 0
+outer: for i := 0; i < 2; i++ {
+	for j := 0; j < 2; j++ {
+		if j == 1 { continue outer }
+		n++
+	}
+}
+out = n`, nil, 2)
+	expectRun(t, `
+n := 0
+outer: for i := 0; i < 3; i++ {
+	for j := 0; j < 3; j++ { n++; break outer }
+}
+out = n`, nil, 1)
+	expectRun(t, `
+n := 0
+for i := 0; i < 3; i++ {
+	switch i { case 1: continue }
+	n++
+}
+out = n`, nil, 2)
+
+	expectError(t, `goto skip; x := 1; skip: out = x`, nil, "jumps over variable declaration")
+	expectError(t, `type X struct { a intt }`, nil, "unknown field type")
+}
+
 func TestChanNegativeSize(t *testing.T) {
 	expectError(t, `c := chan(-1)`, nil, "non-negative")
 }
