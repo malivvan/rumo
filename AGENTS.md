@@ -69,7 +69,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
   host API (`Script`, `Program`, `Modules`, REPL).
 - `vm/` — the interpreter: `parser/` (lexer/parser/AST), `compiler*.go`,
   `bytecode.go` (marshalling/dedup), `vm.go` (run loop), `objects.go` /
-  `types.go` / `numeric.go` (value types), `builtins*.go` (builtin table),
+  `types.go` (value types), `builtins.go` (builtin table),
   `routine.go` + `chan.go` (concurrency), `module/`
   (Go-module helpers). Bytecode/object encoding uses `github.com/malivvan/binco`.
 - `std/` — standard library modules. `stdlib.go` at the repo root is
@@ -99,7 +99,7 @@ touching anything used by `cmd/`. Concurrency work must pass
 ## Conventions and cautions
 
 - **Builtin indices are a deterministic table**: all builtins register in
-  `builtins.go`/`builtins_new.go` `init()`; adding/removing builtins
+  `builtins.go` `init()`; adding/removing builtins
   changes bytecode indices.
 - **Use `vm.VMFromContext(ctx)`** (never forge a context key or panic-cast
   `ctx.Value(...)`); builtin helpers without a VM should degrade gracefully
