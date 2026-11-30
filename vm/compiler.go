@@ -1665,6 +1665,7 @@ func (c *Compiler) compileModule(
 	moduleCompiler.optimizeFunc(node)
 	compiledFunc := moduleCompiler.Bytecode().MainFunction
 	compiledFunc.NumLocals = symbolTable.MaxSymbols()
+	compiledFunc.ModulePath = modulePath
 	c.storeCompiledModule(modulePath, compiledFunc)
 	return compiledFunc, nil
 }

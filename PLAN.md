@@ -58,6 +58,14 @@
   available; module registries/export maps are locked/snapshotted; `Variable`
   error identity and fallible conversions are fixed; `SetImports(nil)` means
   the default registry; and `Script.Add` registration is sorted.
+- **Gate G (stdlib) — complete.** JSON now enforces per-VM limits, overflow
+  errors, and valid UTF-8; text signatures/formatting/substring/repeat/join/
+  replace limits are hardened; rand rejects invalid inputs; time preserves
+  fixed-zone offsets; `lookup_env` returns `[value,found]`; `exec.process`
+  guards a nil process; source modules execute once per program via a runtime
+  cache; module registration has checked APIs, new common signatures, correct
+  wrapper metadata, int32 constants, and multi-output export parsing. Generated
+  stdlib docs were refreshed.
 
 ---
 

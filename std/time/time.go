@@ -24,6 +24,7 @@ import (
 const (
 	TimeKeyUnixNano = "__unix_nano"
 	TimeKeyZone     = "__zone"
+	TimeKeyZoneOff  = "__zone_offset"
 	TimeKeyZero     = "__zero"
 )
 
@@ -65,6 +66,7 @@ func TimeObject(t time.Time) *vm.Map {
 	attrs := map[string]vm.Object{
 		TimeKeyUnixNano: &vm.Int{Value: t.UnixNano()},
 		TimeKeyZone:     &vm.String{Value: t.Location().String()},
+		TimeKeyZoneOff:  &vm.Int{Value: int64(func() int { _, off := t.Zone(); return off }())},
 		"year":          &vm.BuiltinFunction{Name: "time.Time.year", Value: mkInt(int64(t.Year()))},
 		"month":         &vm.BuiltinFunction{Name: "time.Time.month", Value: mkInt(int64(t.Month()))},
 		"day":           &vm.BuiltinFunction{Name: "time.Time.day", Value: mkInt(int64(t.Day()))},
@@ -110,10 +112,18 @@ func ToGoTime(o vm.Object) (time.Time, bool) {
 			return time.Time{}, false
 		}
 		loc := time.UTC
-		if zoneObj, ok := o.Value[TimeKeyZone].(*vm.String); ok && zoneObj.Value != "" && zoneObj.Value != "UTC" {
-			if loaded, err := time.LoadLocation(zoneObj.Value); err == nil {
+		zoneName := ""
+		if zoneObj, ok := o.Value[TimeKeyZone].(*vm.String); ok {
+			zoneName = zoneObj.Value
+		}
+		if zoneName != "" && zoneName != "UTC" {
+			if loaded, err := time.LoadLocation(zoneName); err == nil {
 				loc = loaded
+			} else if offObj, ok := o.Value[TimeKeyZoneOff].(*vm.Int); ok {
+				loc = time.FixedZone(zoneName, int(offObj.Value))
 			}
+		} else if offObj, ok := o.Value[TimeKeyZoneOff].(*vm.Int); ok && zoneName == "" {
+			loc = time.FixedZone("", int(offObj.Value))
 		}
 		return time.Unix(0, nanoObj.Value).In(loc), true
 	}

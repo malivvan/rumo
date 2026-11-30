@@ -14,6 +14,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/malivvan/rumo/vm"
@@ -338,6 +339,9 @@ func (e *encoder) leave(o vm.Object) {
 // Implementation is inspired by https://github.com/json-iterator/go
 // See encodeStringSlowPath() for more information.
 func encodeString(b []byte, val string) []byte {
+	if !utf8.ValidString(val) {
+		val = strings.ToValidUTF8(val, "\uFFFD")
+	}
 	valLen := len(val)
 	buf := bytes.NewBuffer(b)
 	buf.WriteByte('"')

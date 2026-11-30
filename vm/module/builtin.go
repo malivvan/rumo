@@ -66,6 +66,42 @@ func (m *BuiltinModule) Func(def string, impl any) *BuiltinModule {
 	return m
 }
 
+// TryFunc is Func with an error instead of a panic for malformed definitions
+// or unsupported implementations.
+func (m *BuiltinModule) TryFunc(def string, impl any) (*BuiltinModule, error) {
+	export, err := ParseExportSafe(def)
+	if err != nil {
+		return m, err
+	}
+	fn, err := tryFunc(impl)
+	if err != nil {
+		return m, err
+	}
+	m.object[export.Name] = &vm.BuiltinFunction{Name: export.Name, Value: fn}
+	m.export[export.Name] = export
+	return m, nil
+}
+
+// TryConst is Const with an error instead of a panic.
+func (m *BuiltinModule) TryConst(def string, val any) (*BuiltinModule, error) {
+	export, err := ParseExportSafe(def)
+	if err != nil {
+		return m, err
+	}
+	m.object[export.Name] = Const(val)
+	m.export[export.Name] = export
+	return m, nil
+}
+
+func tryFunc(impl any) (fn vm.CallableFunc, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("unsupported function type %T: %v", impl, r)
+		}
+	}()
+	return Func(impl), nil
+}
+
 // Const x
 func Const(val any) vm.Object {
 	switch v := val.(type) {
@@ -82,7 +118,7 @@ func Const(val any) vm.Object {
 	case int16:
 		return &vm.Int16{Value: v}
 	case int32:
-		return &vm.Char{Value: v}
+		return &vm.Int32{Value: v}
 	case uint:
 		return &vm.Uint{Value: uint32(v)}
 	case uint8:
@@ -204,6 +240,14 @@ func Func(impl any) vm.CallableFunc {
 		return funcAIRSsE(f)
 	case func(int) string:
 		return funcAIRS(f)
+	case func(int64) string:
+		return funcAI64RS(f)
+	case func(string) ([]string, error):
+		return funcASRSsE(f)
+	case func([]byte) ([]byte, error):
+		return funcAYRYE(f)
+	case func([]byte) error:
+		return funcAYRE(f)
 	default:
 		panic(fmt.Errorf("unsupported function type: %T", impl))
 	}
@@ -1269,5 +1313,82 @@ func funcAIRS(fn func(int) string) vm.CallableFunc {
 			return nil, vm.ErrStringLimit
 		}
 		return &vm.String{Value: s}, nil
+	}
+}
+
+func funcAI64RS(fn func(int64) string) vm.CallableFunc {
+	return func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+		if len(args) != 1 {
+			return nil, vm.ErrWrongNumArguments
+		}
+		i, ok := vm.ToInt64(args[0])
+		if !ok {
+			return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "int(compatible)", Found: args[0].TypeName()}
+		}
+		res := fn(i)
+		if len(res) > vm.ConfigFromContext(ctx).MaxStringLen {
+			return nil, vm.ErrStringLimit
+		}
+		return &vm.String{Value: res}, nil
+	}
+}
+
+func funcASRSsE(fn func(string) ([]string, error)) vm.CallableFunc {
+	return func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+		if len(args) != 1 {
+			return nil, vm.ErrWrongNumArguments
+		}
+		s, ok := vm.ToString(args[0])
+		if !ok {
+			return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+		}
+		res, err := fn(s)
+		if err != nil {
+			return wrapError(err), nil
+		}
+		if err := checkAggregateLen(ctx, len(res)); err != nil {
+			return nil, err
+		}
+		arr := &vm.Array{Value: make([]vm.Object, 0, len(res))}
+		for _, e := range res {
+			if len(e) > vm.ConfigFromContext(ctx).MaxStringLen {
+				return nil, vm.ErrStringLimit
+			}
+			arr.Value = append(arr.Value, &vm.String{Value: e})
+		}
+		return arr, nil
+	}
+}
+
+func funcAYRYE(fn func([]byte) ([]byte, error)) vm.CallableFunc {
+	return func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+		if len(args) != 1 {
+			return nil, vm.ErrWrongNumArguments
+		}
+		b, ok := vm.ToByteSlice(args[0])
+		if !ok {
+			return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "bytes(compatible)", Found: args[0].TypeName()}
+		}
+		res, err := fn(b)
+		if err != nil {
+			return wrapError(err), nil
+		}
+		if len(res) > vm.ConfigFromContext(ctx).MaxBytesLen {
+			return nil, vm.ErrBytesLimit
+		}
+		return &vm.Bytes{Value: res}, nil
+	}
+}
+
+func funcAYRE(fn func([]byte) error) vm.CallableFunc {
+	return func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+		if len(args) != 1 {
+			return nil, vm.ErrWrongNumArguments
+		}
+		b, ok := vm.ToByteSlice(args[0])
+		if !ok {
+			return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "bytes(compatible)", Found: args[0].TypeName()}
+		}
+		return wrapError(fn(b)), nil
 	}
 }

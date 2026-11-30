@@ -15,10 +15,10 @@ import (
 var Module = module.NewBuiltin().
 	Func("int() (v int)						non-cryptographic random int in [0, 2^63); use crand for secrets", rand.Int63).
 	Func("float() (v float)					non-cryptographic random float in [0.0, 1.0)", rand.Float64).
-	Func("intn(n int) (v int)					non-cryptographic random int in [0, n); use crand for secrets", rand.Int63n).
+	Func("intn(n int) (v int)					non-cryptographic random int in [0, n); use crand for secrets", randIntn).
 	Func("exp_float() (v float)				non-cryptographic exponentially distributed float", rand.ExpFloat64).
 	Func("norm_float() (v float)				non-cryptographic normally distributed float", rand.NormFloat64).
-	Func("perm(n int) (v []int)				non-cryptographic random permutation of [0, n)", rand.Perm).
+	Func("perm(n int) (v []int)				non-cryptographic random permutation of [0, n)", randPerm).
 	Func("read(b bytes) (n int, err error)", func(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
 		if len(args) != 1 {
 			return nil, vm.ErrWrongNumArguments
@@ -86,4 +86,41 @@ func randRand(r *rand.Rand) *vm.Map {
 		},
 	},
 	}
+}
+
+func randIntn(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if len(args) != 1 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	n, ok := vm.ToInt(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "int(compatible)", Found: args[0].TypeName()}
+	}
+	if n <= 0 {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "positive int", Found: args[0].TypeName()}
+	}
+	return &vm.Int{Value: rand.Int63n(int64(n))}, nil
+}
+
+func randPerm(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if len(args) != 1 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	n, ok := vm.ToInt(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "int(compatible)", Found: args[0].TypeName()}
+	}
+	if n < 0 {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "non-negative int", Found: args[0].TypeName()}
+	}
+	cfg := vm.ConfigFromContext(ctx)
+	if cfg.MaxAllocs > 0 && int64(n) > cfg.MaxAllocs {
+		return nil, vm.ErrObjectAllocLimit
+	}
+	res := rand.Perm(n)
+	arr := &vm.Array{Value: make([]vm.Object, len(res))}
+	for i, v := range res {
+		arr.Value[i] = &vm.Int{Value: int64(v)}
+	}
+	return arr, nil
 }

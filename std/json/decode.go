@@ -8,6 +8,7 @@ package json
 
 import (
 	"bytes"
+	"fmt"
 	"strconv"
 	"unicode"
 	"unicode/utf16"
@@ -230,7 +231,10 @@ func (d *decodeState) literal() (vm.Object, error) {
 				return &vm.Int{Value: n}, nil
 			}
 		}
-		n, _ := strconv.ParseFloat(s, 64)
+		n, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return nil, fmt.Errorf("json: invalid number %q: %w", s, err)
+		}
 		return &vm.Float64{Value: n}, nil
 	}
 }

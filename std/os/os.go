@@ -75,7 +75,7 @@ var Module = module.NewBuiltin().
 	Func("hostname() (name string)", os.Hostname).
 	Func("lchown(name string, uid int, gid int) error", osLchown).
 	Func("link(oldname string, newname string) error", osLink).
-	Func("lookup_env(key string) (value string, found bool)", osLookupEnv).
+	Func("lookup_env(key string) (result array(string))", osLookupEnv).
 	Func("mkdir(name string, perm int) error", osMkdir).
 	Func("mkdir_all(name string, perm int) error", osMkdirAll).
 	Func("readlink(name string) (result string)", osReadlink).
@@ -589,12 +589,12 @@ func osLookupEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 	}
 	res, ok := os.LookupEnv(s1)
 	if !ok {
-		return vm.FalseValue, nil
+		return &vm.Array{Value: []vm.Object{vm.UndefinedValue, vm.FalseValue}}, nil
 	}
 	if len(res) > vm.ConfigFromContext(ctx).MaxStringLen {
 		return nil, vm.ErrStringLimit
 	}
-	return &vm.String{Value: res}, nil
+	return &vm.Array{Value: []vm.Object{&vm.String{Value: res}, vm.TrueValue}}, nil
 }
 
 func osExpandEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
@@ -913,6 +913,9 @@ func makeOSExecCommand(cmd *exec.Cmd) *vm.Map {
 				Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 					if len(args) != 0 {
 						return nil, vm.ErrWrongNumArguments
+					}
+					if cmd.Process == nil {
+						return nil, fmt.Errorf("process has not been started")
 					}
 					return makeOSProcess(cmd.Process), nil
 				},

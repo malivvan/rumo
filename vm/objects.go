@@ -731,6 +731,9 @@ type CompiledFunction struct {
 	VarArgs       bool
 	SourceMap     map[int]parser.Pos
 	Free          []*ObjectPtr
+	// ModulePath is set on compiled source-module entry functions so imports
+	// can execute each module once per program.
+	ModulePath string
 
 	// spawnOnce guards the one-time computation of spawnAlias.
 	// spawnAlias[i] = j means Free[i] and Free[j] reference the same
@@ -759,6 +762,7 @@ func (o *CompiledFunction) Copy() Object {
 		VarArgs:       o.VarArgs,
 		SourceMap:     o.SourceMap,
 		Free:          append([]*ObjectPtr{}, o.Free...), // DO NOT Copy() of elements; these are variable pointers
+		ModulePath:    o.ModulePath,
 	}
 }
 

@@ -51,7 +51,7 @@ var Module = module.NewBuiltin().
 	Func("unsetenv(key string) error                            remove an env var", osUnsetenv).
 	Func("clearenv()                                            remove every env var", osClearenv).
 	Func("environ() (env []string)                              all 'KEY=VAL' env entries", osEnviron).
-	Func("lookup_env(key string) (value string, found bool)     env var with explicit presence flag", osLookupEnv).
+	Func("lookup_env(key string) (result array(string))     env var with explicit presence flag", osLookupEnv).
 	Func("expand_env(s string) (result string)                  ${var}/$var substitution against the current env", osExpandEnv).
 
 	// ----- exit -------------------------------------------------------
@@ -182,12 +182,12 @@ func osLookupEnv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 	}
 	v, found := os.LookupEnv(k)
 	if !found {
-		return vm.FalseValue, nil
+		return &vm.Array{Value: []vm.Object{vm.UndefinedValue, vm.FalseValue}}, nil
 	}
 	if len(v) > vm.ConfigFromContext(ctx).MaxStringLen {
 		return nil, vm.ErrStringLimit
 	}
-	return &vm.String{Value: v}, nil
+	return &vm.Array{Value: []vm.Object{&vm.String{Value: v}, vm.TrueValue}}, nil
 }
 
 func osSetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {

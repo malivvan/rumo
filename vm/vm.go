@@ -44,6 +44,7 @@ type frame struct {
 	freeVars    []*ObjectPtr
 	ip          int
 	basePointer int
+	modulePath  string         // non-empty for a source-module entry frame
 	defers      []deferredCall // deferred calls (executed LIFO on return)
 	deferRetVal Object         // saved return value while executing defers
 	inDefer     bool           // true when executing deferred calls
@@ -80,6 +81,7 @@ type VM struct {
 	childCtl      vmChildCtl
 	config        *Config
 	writeMu       *sync.Mutex
+	moduleCache   *sync.Map
 	In            io.Reader
 	Out           io.Writer
 	Args          []string
@@ -131,6 +133,7 @@ func NewVM(ctx context.Context, bytecode *Bytecode, globals []Object, cfg *Confi
 		childCtl:    vmChildCtl{vmMap: make(map[*VM]struct{}), cancelFns: make(map[uint64]context.CancelFunc)},
 		config:      cfg,
 		writeMu:     writeMu,
+		moduleCache: &sync.Map{},
 		In:          os.Stdin,
 		Out:         &lockedWriter{mu: writeMu, w: os.Stdout},
 		Args:        nil, // callers must set Args explicitly; do not default to os.Args
@@ -211,6 +214,7 @@ func (v *VM) ShallowClone() *VM {
 		childCtl:    vmChildCtl{vmMap: make(map[*VM]struct{}), cancelFns: make(map[uint64]context.CancelFunc)},
 		config:      &cfg,
 		writeMu:     v.writeMu,
+		moduleCache: v.moduleCache,
 		In:          v.In,
 		Out:         v.Out,
 		Args:        args,
@@ -1057,6 +1061,15 @@ func (v *VM) run() {
 					return
 				}
 
+				if callee.ModulePath != "" {
+					if cached, ok := v.moduleCache.Load(callee.ModulePath); ok {
+						v.sp -= numArgs + 1
+						v.stack[v.sp] = cached.(Object)
+						v.sp++
+						break
+					}
+				}
+
 				// test if it's tail-call (disabled when defers are pending)
 				if callee == v.curFrame.fn && len(v.curFrame.defers) == 0 { // recursion
 					// Bounds-check the lookahead: the compiler always emits
@@ -1098,6 +1111,7 @@ func (v *VM) run() {
 				v.curFrame.basePointer = v.sp - numArgs
 				v.curFrame.defers = v.curFrame.defers[:0]
 				v.curFrame.inDefer = false
+				v.curFrame.modulePath = callee.ModulePath
 				v.curInsts = callee.Instructions
 				v.ip = -1
 				v.framesIndex++
@@ -1480,6 +1494,11 @@ func (v *VM) handleReturn(retVal *Object) bool {
 
 	// Pop frames, handling any parent defer chains
 	for {
+		returning := v.frames[v.framesIndex-1]
+		if returning.modulePath != "" && !unwinding {
+			v.moduleCache.Store(returning.modulePath, *retVal)
+			returning.modulePath = ""
+		}
 		v.framesIndex--
 		if v.framesIndex <= 0 {
 			return false
@@ -1582,6 +1601,7 @@ func (v *VM) runNextDefer(f *frame) bool {
 			v.curFrame.basePointer = v.sp - numArgs
 			v.curFrame.defers = v.curFrame.defers[:0]
 			v.curFrame.inDefer = false
+			v.curFrame.modulePath = callee.ModulePath
 			v.curInsts = callee.Instructions
 			v.ip = -1
 			v.framesIndex++

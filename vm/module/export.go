@@ -31,7 +31,7 @@ func (export *Export) String() string {
 //   - <comment> is any additional information about the function.
 func ParseExport(s string) *Export {
 	if matches := funcInfoRe.FindStringSubmatch(s); len(matches) > 0 {
-		return &Export{Name: matches[1], Inputs: parseParams(matches[2]), Output: parseParam(matches[4]), Comment: matches[5]}
+		return &Export{Name: matches[1], Inputs: parseParams(matches[2]), Output: parseOutputs(matches[4]), Comment: matches[5]}
 	} else if matches := constInfoRe.FindStringSubmatch(s); len(matches) > 0 {
 		switch matches[2] {
 		case "int":
@@ -137,6 +137,13 @@ func parseParams(s string) (params [][]string) {
 	return params
 }
 
+func parseOutputs(s string) (out []string) {
+	for _, part := range strings.Split(s, ",") {
+		out = append(out, parseParam(part)...)
+	}
+	return out
+}
+
 func parseParam(s string) []string {
 	s = strings.TrimSpace(s)
 	idx := strings.Index(s, " ")
@@ -157,4 +164,18 @@ func cloneExport(e *Export) *Export {
 	}
 	cp.Output = append([]string(nil), e.Output...)
 	return &cp
+}
+
+// ParseExportSafe is ParseExport with an error instead of a panic.
+func ParseExportSafe(s string) (export *Export, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("invalid export definition %q: %v", s, r)
+		}
+	}()
+	export = ParseExport(s)
+	if export == nil {
+		err = fmt.Errorf("invalid export definition %q", s)
+	}
+	return
 }

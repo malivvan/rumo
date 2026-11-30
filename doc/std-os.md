@@ -53,7 +53,6 @@ os := import("os")
 - `getenv(s string) => string`
 - `geteuid() => int`
 - `getgid() => int`
-- `getgroups() => []int`
 - `getpagesize() => int`
 - `getpid() => int`
 - `getppid() => int`
@@ -62,7 +61,7 @@ os := import("os")
 - `hostname() => string`
 - `lchown(name string, uid int, gid int)`: error
 - `link(oldname string, newname string)`: error
-- `lookup_env(key string) => bool`
+- `lookup_env(key string) => array(string`: )
 - `mkdir(name string, perm int)`: error
 - `mkdir_all(name string, perm int)`: error
 - `readlink(name string) => string`
@@ -83,3 +82,4 @@ os := import("os")
 - `exec(name string, args ...string) => imap(command`: )
 - `stat(name string) => imap(fileinfo`: )
 - `read_file(name string) => bytes`
+- `getgroups() => []int`

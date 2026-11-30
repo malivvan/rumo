@@ -280,6 +280,7 @@ func (ObjectCodec) Marshal(o Object, bs []byte) int {
 		n += bvalues.Bool.Marshal(v.VarArgs, bs[n:])
 		n += sourceMapCodec.Marshal(v.SourceMap, bs[n:])
 		n += objectPtrSliceCodec.Marshal(v.Free, bs[n:])
+		n += bvalues.String.Marshal(v.ModulePath, bs[n:])
 		return n
 	case _builtinFunction:
 		n := bvarint.Uint8.Marshal(_builtinFunction, bs)
@@ -511,12 +512,18 @@ func (ObjectCodec) Unmarshal(bs []byte) (o Object, n int, err error) {
 			return nil, n, err
 		}
 		n += read
+		modulePath, read, err := bvalues.String.Unmarshal(bs[n:])
+		if err != nil {
+			return nil, n, err
+		}
+		n += read
 		v.Instructions = instructions
 		v.NumLocals = numLocals
 		v.NumParameters = numParameters
 		v.VarArgs = varArgs
 		v.SourceMap = sourceMap
 		v.Free = free
+		v.ModulePath = modulePath
 		return o, n, nil
 	case _builtinFunction:
 		v, read, err := bvalues.String.Unmarshal(bs[n:])
@@ -696,7 +703,8 @@ func (ObjectCodec) Size(o Object) int {
 			bvarint.Int.Size(v.NumParameters) +
 			bvalues.Bool.Size(v.VarArgs) +
 			sourceMapCodec.Size(v.SourceMap) +
-			objectPtrSliceCodec.Size(v.Free)
+			objectPtrSliceCodec.Size(v.Free) +
+			bvalues.String.Size(v.ModulePath)
 	case _builtinFunction:
 		return bvarint.Uint8.Size(_builtinFunction) +
 			bvalues.String.Size(o.(*BuiltinFunction).Name)

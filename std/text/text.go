@@ -25,7 +25,7 @@ var Module = module.NewBuiltin().
 	Func("contains_any(s string, chars string) (ret bool)																returns true if any Unicode code point in chars is within s", strings.ContainsAny).
 	Func("count(s string, substr string) (ret int)																		returns the number of non-overlapping instances of substr in s", strings.Count).
 	Func("equal_fold(s string, t string) (ret bool)																		returns true if s and t are equal under Unicode case-folding", strings.EqualFold).
-	Func("fields(s string) (ret string)																					returns a slice of strings split from s by white space", strings.Fields).
+	Func("fields(s string) (ret array(string))																					returns a slice of strings split from s by white space", strings.Fields).
 	Func("has_prefix(s string, prefix string) (ret bool)																returns true if s begins with prefix", strings.HasPrefix).
 	Func("has_suffix(s string, suffix string) (ret bool)																returns true if s ends with suffix", strings.HasSuffix).
 	Func("index(s string, substr string) (ret int)																		returns the index of the first instance of substr in s, or -1 if substr is not present in s", strings.Index).
@@ -36,10 +36,10 @@ var Module = module.NewBuiltin().
 	Func("repeat(s string, count int) (ret string)																		returns a new string consisting of count copies of the string s", textRepeat).
 	Func("replace(s string, old string, new string, n int) (ret string)													returns a copy of the string s with the first n non-overlapping instances of old replaced by new. If old is empty, it matches at the beginning of the string and after each UTF-8 sequence, yielding up to k+1 replacements for a k-rune string. If n < 0, there is no limit on the number of replacements.", textReplace).
 	Func("substr(s string, lower int, upper int) (ret string)															returns the substring of s from index lower to upper. If upper is not provided, it returns the substring from lower to the end of s", textSubstring).
-	Func("split(s string, sep string) (ret string)																		returns a slice of strings split from s by the separator sep", strings.Split).
-	Func("split_after(s string, sep string) (ret string)																returns a slice of strings split from s by the separator sep, including the separator in the resulting strings", strings.SplitAfter).
-	Func("split_after_n(s string, sep string, n int) (ret string)														returns a slice of strings split from s by the separator sep, including the separator in the resulting strings, with a maximum of n splits", strings.SplitAfterN).
-	Func("split_n(s string, sep string, n int) (ret string)																returns a slice of strings split from s by the separator sep, with a maximum of n splits", strings.SplitN).
+	Func("split(s string, sep string) (ret array(string))																		returns a slice of strings split from s by the separator sep", strings.Split).
+	Func("split_after(s string, sep string) (ret array(string))																returns a slice of strings split from s by the separator sep, including the separator in the resulting strings", strings.SplitAfter).
+	Func("split_after_n(s string, sep string, n int) (ret array(string))														returns a slice of strings split from s by the separator sep, including the separator in the resulting strings, with a maximum of n splits", strings.SplitAfterN).
+	Func("split_n(s string, sep string, n int) (ret array(string))																returns a slice of strings split from s by the separator sep, with a maximum of n splits", strings.SplitN).
 	Func("title(s string) (ret string)																					returns a copy of the string s with all Unicode letters that begin words mapped to their title case", textTitle).
 	Func("to_lower(s string) (ret string)																				returns a copy of the string s with all Unicode letters mapped to their lower case", strings.ToLower).
 	Func("to_title(s string) (ret string)																				returns a copy of the string s with all Unicode letters mapped to their title case", strings.ToTitle).
@@ -420,7 +420,8 @@ func textSubstring(ctx context.Context, args ...vm.Object) (ret vm.Object, err e
 		return
 	}
 
-	strlen := len(s1)
+	runes := []rune(s1)
+	strlen := len(runes)
 	i3 := strlen
 	if argslen == 3 {
 		i3, ok = vm.ToInt(args[2])
@@ -451,7 +452,7 @@ func textSubstring(ctx context.Context, args ...vm.Object) (ret vm.Object, err e
 		i3 = strlen
 	}
 
-	ret = &vm.String{Value: s1[i2:i3]}
+	ret = &vm.String{Value: string(runes[i2:i3])}
 
 	return
 }
@@ -605,6 +606,17 @@ func textRepeat(ctx context.Context, args ...vm.Object) (ret vm.Object, err erro
 		}
 	}
 
+	if i2 < 0 {
+		return nil, vm.ErrInvalidArgumentType{
+			Name:     "second",
+			Expected: "non-negative int",
+			Found:    args[1].TypeName(),
+		}
+	}
+	if len(s1) == 0 {
+		return &vm.String{Value: ""}, nil
+	}
+
 	// Use overflow-safe unsigned arithmetic: signed multiplication of
 	// len(s1)*i2 can wrap to a negative number when i2 is very large or
 	// negative, producing a result that incorrectly passes the "> MaxStringLen"
@@ -623,7 +635,7 @@ func textJoin(ctx context.Context, args ...vm.Object) (ret vm.Object, err error)
 		return nil, vm.ErrWrongNumArguments
 	}
 
-	var slen int
+	var slen int64
 	var ss1 []string
 	switch arg0 := args[0].(type) {
 	case *vm.Array:
@@ -636,7 +648,10 @@ func textJoin(ctx context.Context, args ...vm.Object) (ret vm.Object, err error)
 					Found:    a.TypeName(),
 				}
 			}
-			slen += len(as)
+			slen += int64(len(as))
+			if slen > int64(vm.ConfigFromContext(ctx).MaxStringLen) {
+				return nil, vm.ErrStringLimit
+			}
 			ss1 = append(ss1, as)
 		}
 	default:
@@ -656,9 +671,12 @@ func textJoin(ctx context.Context, args ...vm.Object) (ret vm.Object, err error)
 		}
 	}
 
-	// make sure output length does not exceed the limit
-	if slen+len(s2)*(len(ss1)-1) > vm.ConfigFromContext(ctx).MaxStringLen {
-		return nil, vm.ErrStringLimit
+	// make sure output length does not exceed the limit (overflow-safe)
+	if len(ss1) > 1 {
+		sepTotal := int64(len(s2)) * int64(len(ss1)-1)
+		if sepTotal > 0 && slen > int64(vm.ConfigFromContext(ctx).MaxStringLen)-sepTotal {
+			return nil, vm.ErrStringLimit
+		}
 	}
 
 	return &vm.String{Value: strings.Join(ss1, s2)}, nil
@@ -711,10 +729,10 @@ func textFormatFloat(ctx context.Context, args ...vm.Object) (ret vm.Object, err
 	}
 
 	s2, ok := vm.ToString(args[1])
-	if !ok {
+	if !ok || len(s2) != 1 || !strings.ContainsRune("eEfGgxXb", rune(s2[0])) {
 		err = vm.ErrInvalidArgumentType{
 			Name:     "second",
-			Expected: "string(compatible)",
+			Expected: "format byte (eEfGgxXb)",
 			Found:    args[1].TypeName(),
 		}
 		return
@@ -731,10 +749,10 @@ func textFormatFloat(ctx context.Context, args ...vm.Object) (ret vm.Object, err
 	}
 
 	i4, ok := vm.ToInt(args[3])
-	if !ok {
+	if !ok || (i4 != 32 && i4 != 64) {
 		err = vm.ErrInvalidArgumentType{
 			Name:     "fourth",
-			Expected: "int(compatible)",
+			Expected: "32 or 64",
 			Found:    args[3].TypeName(),
 		}
 		return
@@ -762,10 +780,10 @@ func textFormatInt(ctx context.Context, args ...vm.Object) (ret vm.Object, err e
 	}
 
 	i2, ok := vm.ToInt(args[1])
-	if !ok {
+	if !ok || i2 < 2 || i2 > 36 {
 		err = vm.ErrInvalidArgumentType{
 			Name:     "second",
-			Expected: "int(compatible)",
+			Expected: "base 2..36",
 			Found:    args[1].TypeName(),
 		}
 		return
@@ -839,7 +857,7 @@ func textParseFloat(ctx context.Context, args ...vm.Object) (ret vm.Object, err 
 		return
 	}
 
-		ret = &vm.Float64{Value: parsed}
+	ret = &vm.Float64{Value: parsed}
 
 	return
 }
@@ -905,8 +923,14 @@ func doTextReplace(ctx context.Context, s, old, new string, n int) (string, bool
 		n = m
 	}
 
-	// Apply replacements to buffer.
-	t := make([]byte, len(s)+n*(len(new)-len(old)))
+	// Apply replacements to buffer. Compute the size overflow-safely and
+	// reject it before allocating.
+	maxLen := vm.ConfigFromContext(ctx).MaxStringLen
+	size := int64(len(s)) + int64(n)*(int64(len(new))-int64(len(old)))
+	if size < 0 || size > int64(maxLen) {
+		return "", false
+	}
+	t := make([]byte, int(size))
 	w := 0
 	start := 0
 	for i := 0; i < n; i++ {
@@ -943,7 +967,7 @@ func doTextReplace(ctx context.Context, s, old, new string, n int) (string, bool
 // regexp:
 
 func makeTextRegexp(re *regexp.Regexp) *vm.Map {
-	return &vm.Map{Frozen: true, 
+	return &vm.Map{Frozen: true,
 		Value: map[string]vm.Object{
 			// match(text) => bool
 			"match": &vm.BuiltinFunction{
@@ -1003,7 +1027,7 @@ func makeTextRegexp(re *regexp.Regexp) *vm.Map {
 						arr := &vm.Array{}
 						for i := 0; i < len(m); i += 2 {
 							arr.Value = append(arr.Value,
-								&vm.Map{Frozen: true, 
+								&vm.Map{Frozen: true,
 									Value: map[string]vm.Object{
 										"text": &vm.String{
 											Value: s1[m[i]:m[i+1]],
@@ -1042,7 +1066,7 @@ func makeTextRegexp(re *regexp.Regexp) *vm.Map {
 						subMatch := &vm.Array{}
 						for i := 0; i < len(m); i += 2 {
 							subMatch.Value = append(subMatch.Value,
-								&vm.Map{Frozen: true, 
+								&vm.Map{Frozen: true,
 									Value: map[string]vm.Object{
 										"text": &vm.String{
 											Value: s1[m[i]:m[i+1]],

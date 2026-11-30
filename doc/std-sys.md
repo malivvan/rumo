@@ -92,8 +92,9 @@ sys := import("sys")
 - `unsetenv(key string)`: error                            remove an env var
 - `clearenv()`: remove every env var
 - `environ() => []string`: all 'KEY=VAL' env entries
-- `lookup_env(key string) => bool`: env var with explicit presence flag
+- `lookup_env(key string) => array(string`: )     env var with explicit presence flag
 - `expand_env(s string) => string`: ${var}/$var substitution against the current env
 - `exit(code int)`: terminate the host process immediately
 - `errno_str(errno int) => string`: human-readable error string for the given errno
 - `kill(pid int, sig int)`: error  send a signal to a process
+- `getgroups() => error`: supplementary group ids

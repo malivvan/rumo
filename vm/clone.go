@@ -38,6 +38,7 @@ func cloneCompiledFunction(fn *CompiledFunction, memo map[Object]Object) *Compil
 		VarArgs:       fn.VarArgs,
 		SourceMap:     make(map[int]parser.Pos, len(fn.SourceMap)),
 		Free:          make([]*ObjectPtr, len(fn.Free)),
+		ModulePath:    fn.ModulePath,
 	}
 	memo[fn] = cp
 	for k, v := range fn.SourceMap {
