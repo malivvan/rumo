@@ -84,8 +84,32 @@ func TestOpenFileFlagPermissions(t *testing.T) {
 	if _, err := open(vm.Permissions{AllowFileWrite: true}, int64(os.O_RDWR)); err != vm.ErrNotPermitted {
 		t.Fatalf("O_RDWR with write-only: got %v", err)
 	}
-	if _, err := open(vm.Permissions{AllowFileRead: true, AllowFileWrite: true}, int64(os.O_RDWR)); err != nil {
+	obj, err := open(vm.Permissions{AllowFileRead: true, AllowFileWrite: true}, int64(os.O_RDWR))
+	if err != nil {
 		t.Fatalf("O_RDWR with both: %v", err)
+	}
+	closeHandle(t, obj)
+}
+
+// closeHandle closes a handle returned by os.open/create/open_file. Tests that
+// open files must close them before the temp directory is removed: Windows
+// refuses to unlink a file that is still open.
+func closeHandle(t *testing.T, obj vm.Object) {
+	t.Helper()
+	m, ok := obj.(*vm.Map)
+	if !ok {
+		t.Fatalf("handle is %T, want *vm.Map", obj)
+	}
+	fn, ok := m.Value["close"].(*vm.BuiltinFunction)
+	if !ok {
+		t.Fatal("handle has no close method")
+	}
+	res, err := fn.Call(ctxWith(vm.UnrestrictedPermissions()))
+	if err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if res != vm.TrueValue {
+		t.Fatalf("close returned %v, want true", res)
 	}
 }
 
@@ -115,4 +139,10 @@ func TestFileHandlePermissionBypasses(t *testing.T) {
 	if _, err := call("chmod", denied, &vm.Int{Value: 0o600}); err != vm.ErrNotPermitted {
 		t.Fatalf("file.chmod without AllowFileWrite: got %v", err)
 	}
+
+	t.Cleanup(func() {
+		if _, err := call("close", ctxWith(vm.UnrestrictedPermissions())); err != nil {
+			t.Errorf("closing file handle: %v", err)
+		}
+	})
 }

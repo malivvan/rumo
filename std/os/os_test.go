@@ -349,8 +349,19 @@ func TestChdirGranted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("getwd: %v", err)
 	}
-	if wd != target {
-		t.Fatalf("cwd = %q, want %q", wd, target)
+	// Compare resolved paths: on macOS the temp root is a symlink
+	// (/var -> /private/var), so Getwd reports the resolved form while
+	// TempDir returns the unresolved one.
+	want, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatalf("resolving target: %v", err)
+	}
+	got, err := filepath.EvalSymlinks(wd)
+	if err != nil {
+		t.Fatalf("resolving cwd: %v", err)
+	}
+	if got != want {
+		t.Fatalf("cwd = %q, want %q", got, want)
 	}
 }
 
