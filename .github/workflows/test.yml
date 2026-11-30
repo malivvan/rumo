@@ -38,3 +38,11 @@ jobs:
         git diff --exit-code
     - name: run tests
       run: make test TEST_FORMAT=github-actions
+    - name: upload coverage to codecov
+      if: matrix.os == 'ubuntu-latest'
+      uses: codecov/codecov-action@v5
+      with:
+        token: ${{ secrets.CODECOV_TOKEN }}
+        files: ./build/coverage.out
+        flags: unittests
+        fail_ci_if_error: false

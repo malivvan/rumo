@@ -4,7 +4,7 @@
  <img alt="rumo logo" src="doc/img/logo.png" width="600" style="margin-bottom:-50px; padding: 10px 0 -50px 5px;">
 </picture>
 
-# ![test](https://github.com/malivvan/rumo/workflows/test/badge.svg) [![Release](https://img.shields.io/github/v/release/malivvan/vv.svg?sort=semver)](https://github.com/malivvan/rumo/releases/latest) [![Go Report Card](https://goreportcard.com/badge/github.com/malivvan/rumo)](https://goreportcard.com/report/github.com/malivvan/rumo) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![test](https://github.com/malivvan/rumo/workflows/test/badge.svg)](https://github.com/malivvan/rumo/actions/workflows/test.yml) [![codecov](https://codecov.io/gh/malivvan/rumo/branch/master/graph/badge.svg)](https://codecov.io/gh/malivvan/rumo) [![Release](https://img.shields.io/github/v/release/malivvan/rumo.svg?sort=semver)](https://github.com/malivvan/rumo/releases/latest) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 rumo is a small, fast and secure script language for Go supporting routines and channels
 
 > This is pre release software so expect bugs and breaking changes
