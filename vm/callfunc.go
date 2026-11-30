@@ -22,7 +22,7 @@ func CallFunc(ctx context.Context, fn Object, args ...Object) (Object, error) {
 		clone := parentVM.ShallowClone()
 		// Register the clone with the parent so that parentVM.Abort()
 		// reaches this callback too (mirrors the routineVM pattern in
-		// routinevm.go).
+		// routine.go).
 		if _, err := parentVM.addChild(clone, nil); err != nil {
 			return nil, err
 		}

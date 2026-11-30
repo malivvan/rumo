@@ -21,7 +21,7 @@ func addBuiltinFunction(name string, fn CallableFunc) {
 //   - Append new builtins at the END of this list.
 //   - Never remove or reorder existing entries (that would shift indices and
 //     break existing bytecode).
-//   - Builtins that are implemented in other files (e.g. routinevm.go) must
+//   - Builtins that are implemented in other files (e.g. routine.go) must
 //     be registered here, not in a separate init() in that file.
 func init() {
 	// --- core operations ---
@@ -90,9 +90,9 @@ func init() {
 	addBuiltinFunction("range", builtinRange)
 	addBuiltinFunction("args", builtinArgs)
 
-	// --- concurrency (implemented in routinevm.go) ---
+	// --- concurrency (implemented in routine.go) ---
 	// These are registered here so their indices are part of the same
-	// deterministic table; routinevm.go must NOT have its own init().
+	// deterministic table; routine.go must NOT have its own init().
 	addBuiltinFunction("stop", builtinStop)
 	addBuiltinFunction("chan", builtinChan)
 	// Hidden helper used by the compiler to lower `select` statements.  The

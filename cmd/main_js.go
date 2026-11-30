@@ -117,7 +117,7 @@ var sharedFS = newFSStore()
 // ---------------------------------------------------------------------------
 
 // At the script level, `routine.start(fn)` keeps using Go goroutines through
-// the existing routinevm implementation. At the JS level, `rumo.spawn(src)`
+// the existing `vm/routine.go` implementation. At the JS level, `rumo.spawn(src)`
 // creates an independent VM run and tracks it here so the page can `cancel`,
 // `wait`, `write` to its stdin, and stream its stdout.
 // routine state codes used in the live monitor.

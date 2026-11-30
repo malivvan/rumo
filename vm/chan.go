@@ -11,7 +11,7 @@ import (
 // operations can recognise channels reliably.
 //
 // Every Chan is backed by a LocalChanCore, which wraps the objchan
-// implementation from routinevm.go so all close-state and abort semantics
+// implementation from routine.go so all close-state and abort semantics
 // keep working unchanged. Channels are single-process objects: they are
 // backed by a Go channel and never travel across process/worker boundaries.
 type Chan struct {

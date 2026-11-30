@@ -33,7 +33,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
    allowed.
 4. **Go-style concurrency.** `start fn(...)` launches routines (goroutine-
    backed child VMs) and `chan(n)` creates channels usable from `select`.
-   Channel and routine implementations live in `vm/routinevm.go`,
+   Channel and routine implementations live in `vm/routine.go`,
    `vm/chan.go`, `vm/select.go`.
 5. **Configurable standard library.** Hosts can compile with a subset of
    the standard library (pick modules via `rumo.GetModuleMap("fmt",
@@ -70,7 +70,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 - `vm/` — the interpreter: `parser/` (lexer/parser/AST), `compiler*.go`,
   `bytecode.go` (marshalling/dedup), `vm.go` (run loop), `objects.go` /
   `types.go` / `numeric.go` (value types), `builtins*.go` (builtin table),
-  `routinevm.go` + `chan.go` + `select.go` (concurrency), `module/`
+  `routine.go` + `chan.go` + `select.go` (concurrency), `module/`
   (Go-module helpers). Bytecode/object encoding uses `github.com/malivvan/binco`.
 - `std/` — standard library modules. `stdlib.go` at the repo root is
   **generated**: run `go run ./std` (or `make stdlib`) after adding a
