@@ -76,7 +76,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 - `std/` — standard library modules. `stdlib.go` at the repo root is
   **generated**: run `go run ./std` (or `make stdlib`) after adding a
   module under `std/<name>/`; `Func("name(params) (ret) description")`
-  strings feed the generated `doc/STD-<NAME>.md`.
+  strings feed the generated `std/<name>/README.md`.
 - `cmd/` — CLI (`main.go`) and the js/wasm runtime (`main_js.go`, build
   tag `js && wasm`, plus `cmd/web/` glue: `index.html`, `rumo.js`,
   `worker.js`).
@@ -89,7 +89,7 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 go test ./...                 # default build
 make test                     # gotestsum + race + coverage + e2e CLI run
 make lint                     # go vet ./...
-make stdlib                   # regenerate stdlib.go + doc/STD-*.md
+make stdlib                   # regenerate stdlib.go + std/*/README.md
 make js                       # GOOS=js GOARCH=wasm build + web bundle
 GOOS=js GOARCH=wasm go vet ./cmd   # quick wasm-target compile check
 ```
@@ -127,6 +127,6 @@ touching anything used by `cmd/`. Concurrency work must pass
   syntax `c.send(v)` / `c.recv()` / `c.close()` is the compatibility
   surface.
 - **Docs are generated for std modules** — edit the `Func(...)` signature
-  strings in the Go source, not `doc/STD-*.md` directly.
+  strings in the Go source, not `std/*/README.md` directly.
 - **The version is a Go constant** in `version.go`; bump it before tagging a
   release. There is no VERSION file and no `-X` version ldflag.

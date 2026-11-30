@@ -181,6 +181,22 @@ func generateModuleDoc(name string, docs []exportDoc) string {
 	return sb.String()
 }
 
+// hasGoSource reports whether dir contains at least one non-test Go file, i.e.
+// whether it is a builtin module package rather than a documentation-only
+// directory holding a module README.
+func hasGoSource(dir string) bool {
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return false
+	}
+	for _, f := range files {
+		if !strings.HasSuffix(f, "_test.go") {
+			return true
+		}
+	}
+	return false
+}
+
 func main() {
 	if !cdRoot() {
 		println("failed to find project root")
@@ -201,6 +217,12 @@ func main() {
 	}
 	for _, entry := range entries {
 		if entry.IsDir() && entry.Name() != "test" {
+			// Only directories that actually hold a Go package are builtin
+			// modules. std/<name>/ may also exist purely to hold a module's
+			// README.md (e.g. the source module enum).
+			if !hasGoSource(filepath.Join("./std", entry.Name())) {
+				continue
+			}
 			if len(filter) == 0 || filter[entry.Name()] {
 				builtins = append(builtins, entry.Name())
 			}
@@ -318,11 +340,15 @@ func GetExportMap(names ...string) map[string]map[string]*module.Export {
 	}
 	println("generated " + target + " (" + strconv.Itoa(len(src)) + ")")
 
-	// Generate doc/STD-<NAME>.md for each builtin module
+	// Generate std/<name>/README.md for each builtin module, next to the
+	// module's own source so the docs are discoverable from the package.
 	for _, name := range builtins {
 		docs := extractModuleDocs(name)
 		docContent := generateModuleDoc(name, docs)
-		docPath := filepath.Join("./doc", strings.ToUpper("std-"+name)+".md")
+		docPath := filepath.Join("./std", name, "README.md")
+		if err := os.MkdirAll(filepath.Dir(docPath), 0o755); err != nil {
+			log.Fatal(err)
+		}
 		if err := os.WriteFile(docPath, []byte(docContent), 0644); err != nil {
 			log.Fatal(err)
 		}

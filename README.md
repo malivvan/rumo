@@ -690,22 +690,22 @@ Go pointers, panic, or type assertions.
 
 ## Standard library
 
-- [`os`](doc/STD-OS.md): platform-independent interface to operating system functionality.
-- [`text`](doc/STD-TEXT.md): regular expressions, string conversion, and manipulation
-- [`math`](doc/STD-MATH.md): mathematical constants and functions
-- [`time`](doc/STD-TIME.md): time-related functions
-- [`rand`](doc/STD-RAND.md): random functions
-- [`fmt`](doc/STD-FMT.md): formatting functions
-- [`json`](doc/STD-JSON.md): JSON functions
-- [`enum`](doc/STD-ENUM.md): enumeration functions
-- [`hex`](doc/STD-HEX.md): hex encoding and decoding functions
-- [`base64`](doc/STD-BASE64.md): base64 encoding and decoding functions
-- [`crand`](doc/STD-CRAND.md): cryptographic randomness
-- [`sort`](doc/STD-SORT.md): sorting helpers
-- [`hash`](doc/STD-HASH.md): cryptographic digests and HMAC
-- [`url`](doc/STD-URL.md): URL escaping helpers
-- [`path`](doc/STD-PATH.md): slash-separated path helpers
-- [`sys`](doc/STD-SYS.md): operating-system and runtime information
+- [`os`](std/os/README.md): platform-independent interface to operating system functionality.
+- [`text`](std/text/README.md): regular expressions, string conversion, and manipulation
+- [`math`](std/math/README.md): mathematical constants and functions
+- [`time`](std/time/README.md): time-related functions
+- [`rand`](std/rand/README.md): random functions
+- [`fmt`](std/fmt/README.md): formatting functions
+- [`json`](std/json/README.md): JSON functions
+- [`enum`](std/enum/README.md): enumeration functions
+- [`hex`](std/hex/README.md): hex encoding and decoding functions
+- [`base64`](std/base64/README.md): base64 encoding and decoding functions
+- [`crand`](std/crand/README.md): cryptographic randomness
+- [`sort`](std/sort/README.md): sorting helpers
+- [`hash`](std/hash/README.md): cryptographic digests and HMAC
+- [`url`](std/url/README.md): URL escaping helpers
+- [`path`](std/path/README.md): slash-separated path helpers
+- [`sys`](std/sys/README.md): operating-system and runtime information
 
 ## Sandbox and limits
 
@@ -740,7 +740,7 @@ make test       # run tests (writes build/coverage.out)
 make install    # install build/test tools
 make build      # build for current platform
 make release    # build for all platforms
-make stdlib     # regenerate stdlib.go and doc/STD-*.md
+make stdlib     # regenerate stdlib.go and std/*/README.md
 make js         # build the js/wasm runtime + browser bundle into build/web/
 make serve/js   # build and serve the js/wasm runtime at http://localhost:8080
 make lint       # run go vet
