@@ -26,20 +26,25 @@ Or, you can download the precompiled binaries from
 ## Commands
 
 ```bash
-rumo <file>
-rumo run <file>
-rumo build <file> [output_file]
+rumo <file> [-- args...]
+rumo run <file> [-- args...]
+rumo build <file> [output_file]   # alias: compile
 rumo -o <output_file> <file>
+rumo info <compiled_file>         # alias: stat
+rumo repl
 rumo version
 rumo help
 ```
 
 - `rumo <file>` runs either a `.rumo` source file or compiled rumo bytecode file.
 - `rumo run <file>` does the same explicitly.
-- `rumo build <file> [output_file]` compiles a source file into rumo bytecode.
+- `rumo build <file> [output_file]` compiles a source file into rumo bytecode
+  (alias: `rumo compile`).
 - `rumo -o <output_file> <file>` is a shorthand for choosing the build output file.
-- `rumo version` prints the embedded version string.
-- Running `rumo` with no arguments starts the REPL.
+- `rumo info <file>` prints metadata for a compiled file (alias: `rumo stat`).
+- `rumo version` prints the current version string.
+- `rumo repl` starts the REPL explicitly.
+- Running `rumo` with no arguments also starts the REPL.
 
 ## Compiling and Executing rumo Code
 
@@ -67,9 +72,10 @@ rumo myapp.out
 
 ## Resolving Relative Import Paths
 
-When file imports are enabled by the embedding application, relative imports are
-resolved from the importing file. This version also rejects imports that escape
-that initial import root.
+`import("./helper")` is resolved relative to the file that contains the import,
+not relative to the process working directory. The CLI enables file imports, and
+imports that escape the entrypoint's root directory are rejected, so a script
+cannot read files outside the tree it was started from.
 
 ## Rumo REPL
 
