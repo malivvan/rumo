@@ -81,8 +81,8 @@ scripts are compiled to portable bytecode once and then executed by the VM.
   tag `js && wasm`, plus `cmd/web/` glue: `index.html`, `rumo.js`,
   `worker.js`).
 - `README.md` — the user guide: language reference, types, operators,
-  builtins, standard library. Logos (`logo.png`, `logo_dark.png`) live at
-  the repository root and are embedded in the README as data URIs.
+  builtins, standard library. The logo is embedded in it as a base64 data
+  URI (light and dark variants), so no image files are kept in the tree.
 - `cmd/README.md` — CLI reference (bundled into the docs bundle as CLI.md).
 - `vm/testing/` — `.rumo` fixtures used by tests.
 

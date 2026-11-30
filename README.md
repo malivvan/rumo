@@ -5,16 +5,18 @@
 
 [![test](https://github.com/malivvan/rumo/workflows/test/badge.svg)](https://github.com/malivvan/rumo/actions/workflows/test.yml) [![codecov](https://codecov.io/gh/malivvan/rumo/branch/master/graph/badge.svg)](https://codecov.io/gh/malivvan/rumo) [![Release](https://img.shields.io/github/v/release/malivvan/rumo.svg?sort=semver)](https://github.com/malivvan/rumo/releases/latest) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-rumo is a small, fast and secure scripting language for Go supporting routines and channels.
+rumo is a small, fast and secure scripting language for Go, with routines and channels.
 
-- **Embeddable.** Compile a script to portable bytecode once, then clone and run
-  an instance per request, per tenant, or per goroutine.
-- **Secure by default.** Privileged `os`/`sys` operations are deny-by-default
-  and path/limit budgets are enforced by the VM, not by the script.
-- **Go-flavoured.** Closures, first-class functions, arrays/maps/structs,
-  routines (`start`), channels and `select`, `defer`, `switch`, `goto`, tuple
-  assignment and a compile-time type checker.
-- **Pure Go.** No cgo, no JIT; the same VM runs on `js/wasm` and 32-bit targets.
+- **Embeddable.** Compile a script to portable bytecode once, then run a clone per
+  request, per tenant or per goroutine.
+- **Safe by default.** Every privileged `os`/`sys` operation is denied unless the
+  host grants it, and allocation/recursion budgets are enforced by the VM rather
+  than trusted to the script.
+- **Go-flavoured.** Closures, first-class functions, arrays/maps/structs, routines
+  (`start`), channels and `select`, `defer`, `switch`, `goto`, tuple assignment
+  and compile-time type checking.
+- **Pure Go.** No cgo and no JIT, so the same VM runs on `js/wasm` and 32-bit
+  targets.
 
 ## Install
 
@@ -22,9 +24,9 @@ rumo is a small, fast and secure scripting language for Go supporting routines a
 go get github.com/malivvan/rumo
 ```
 
-## Usage
+## Quick start
 
-### Embedding a script
+### Running a script from Go
 
 ```golang
 package main
@@ -36,7 +38,6 @@ import (
 )
 
 func main() {
-	// script code
 	src := `
 each := func(seq, fn) {
 	for x in seq { fn(x) }
@@ -49,2389 +50,378 @@ each([a, b, c, d], func(x) {
 	mul *= x
 })`
 
-	// create a new script instance
 	script := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(src)}), "main.rumo")
-
-	// add variables with default values
 	_ = script.Add("a", 0)
 	_ = script.Add("b", 0)
 	_ = script.Add("c", 0)
 	_ = script.Add("d", 0)
 
-	// compile script to program
 	program, err := script.Compile()
 	if err != nil {
 		panic(err)
 	}
 
-	// clone a new instance of the program and set values
+	// Compile once, instantiate per run; clones are independent.
 	instance := program.Clone()
 	_ = instance.Set("a", 1)
 	_ = instance.Set("b", 9)
 	_ = instance.Set("c", 8)
 	_ = instance.Set("d", 4)
 
-	// run the instance
 	if err := instance.Run(); err != nil {
 		panic(err)
 	}
 
-	// retrieve variable values
-	sum := instance.Get("sum")
-	mul := instance.Get("mul")
-	fmt.Println(sum, mul) // "22 288"
+	fmt.Println(instance.Get("sum"), instance.Get("mul")) // 22 288
 }
 ```
 
-### Command line
-
-The repository ships a small CLI in `cmd/`:
+### Running a script from the command line
 
 ```bash
 go build -o rumo ./cmd
 
 ./rumo script.rumo            # run a source or compiled file
-./rumo run script.rumo -- a b # run with script args
+./rumo run script.rumo -- a b # run with script arguments
 ./rumo build script.rumo out  # compile to bytecode
 ./rumo info out               # inspect a compiled file
 ./rumo repl                   # start a REPL
 ./rumo version                # print the version
 ```
 
-See [cmd/README.md](cmd/README.md) for the full command reference.
+The full command reference lives in [cmd/README.md](cmd/README.md).
 
-## Language
+## Language guide
 
 ### Basics
 
 ```golang
 fmt := import("fmt")
 
-each := func(seq, fn) {
-	for x in seq { fn(x) }
-}
-
-sum := func(init, seq) {
-	each(seq, func(x) { init += x })
-	return init
-}
-
-fmt.println(sum(0, [1, 2, 3]))   // "6"
-fmt.println(sum("", [1, 2, 3]))  // "123"
+double := func(x) { return x * 2 }
+fmt.println(double(21)) // 42
 ```
 
-### Values and value types
+### Values and types
 
-In rumo, everything is a value, and, all values are associated with a type.
+Everything in rumo is a value, and every value has a type. `type_name(x)` reports
+it at run time.
 
-```golang
-19 + 84               // int values
-"aomame" + `kawa`     // string values
--9.22 + 1e10          // float values
-true || false         // bool values
-'九' > '9'             // char values
-[1, false, "foo"]     // array value
-{a: 12.34, b: "bar"}  // map value
-func() { /*...*/ }    // function value
-```
-
-#### Error values
-
-In rumo, an error can be represented using "error" typed values. An error
-value is created using `error` expression, and, it must have an underlying
-value. The underlying value of an error value can be access using `.value`
-selector.  
-
-```golang
-err1 := error("oops")    // error with string value
-err2 := error(1+2+3)     // error with int value
-if is_error(err1) {      // 'is_error' builtin function
-  err_val := err1.value  // get underlying value
-}  
-```
-
-#### Undefined values
-
-In rumo, an "undefined" value can be used to represent an unexpected or
-non-existing value:  
-
-- A function that does not return a value explicitly considered to return
-`undefined` value.
-- Indexer or selector on composite value types may return `undefined` if the
-key or index does not exist.  
-- Type conversion builtin functions without a default value will return
-`undefined` if conversion fails.
-
-```golang
-a := func() { b := 4 }()    // a == undefined
-b := [1, 2, 3][10]          // b == undefined
-c := {a: "foo"}["b"]        // c == undefined
-d := int("foo")             // d == undefined
-```
-
-#### Array values
-
-In rumo, array is an ordered list of values of any types. Elements of an array
-can be accessed using indexer `[]`.
-
-```golang
-[1, 2, 3][0]       // == 1
-[1, 2, 3][2]       // == 3
-[1, 2, 3][3]       // == undefined
-
-["foo", "bar", [1, 2, 3]]   // ok: array with an array element
-```
-
-#### Map values
-
-In rumo, map is a set of key-value pairs where key is string and the value is
-of any value types. Value of a map can be accessed using indexer `[]` or
-selector '.' operators.
-
-```golang
-m := { a: 1, b: false, c: "foo" }
-m["b"]                                // == false
-m.c                                   // == "foo"
-m.x                                   // == undefined
-
-{a: [1,2,3], b: {c: "foo", d: "bar"}} // ok: map with an array element and a map element  
-```  
-
-#### Function values
-
-In rumo, function is a callable value with a number of function arguments and
-a return value. Just like any other values, functions can be passed into or
-returned from another function.
-
-```golang
-my_func := func(arg1, arg2) {
-  return arg1 + arg2
-}
-
-adder := func(base) {
-  return func(x) { return base + x }  // capturing 'base'
-}
-add5 := adder(5)
-nine := add5(4)    // == 9
-```
-
-Unlike Go, rumo does not have declarations. So the following code is illegal:
-
-```golang
-func my_func(arg1, arg2) {  // illegal
-  return arg1 + arg2
-}
-```
-
-rumo also supports variadic functions/closures:
-
-```golang
-variadic := func (a, b, ...c) {
-  return [a, b, c]
-}
-variadic(1, 2, 3, 4) // [1, 2, [3, 4]]
-
-variadicClosure := func(a) {
-  return func(b, ...c) {
-    return [a, b, c]
-  }
-}
-variadicClosure(1)(2, 3, 4) // [1, 2, [3, 4]]
-```
-
-Only the last parameter can be variadic. The following code is also illegal:
-
-```golang
-// illegal, because a is variadic and is not the last parameter
-illegal := func(a..., b) { /*... */ }
-```
-
-When calling a function, the number of passing arguments must match that of
-function definition.
-
-```golang
-f := func(a, b) {}
-f(1, 2, 3) // Runtime Error: wrong number of arguments: want=2, got=3
-```
-
-Like Go, you can use ellipsis `...` to pass array-type value as its last parameter:
-
-```golang
-f1 := func(a, b, c) { return a + b + c }
-f1([1, 2, 3]...)    // => 6
-f1(1, [2, 3]...)    // => 6
-f1(1, 2, [3]...)    // => 6
-f1([1, 2]...)       // Runtime Error: wrong number of arguments: want=3, got=2
-
-f2 := func(a, ...b) {}
-f2(1)               // valid; a = 1, b = []
-f2(1, 2)            // valid; a = 1, b = [2]
-f2(1, 2, 3)         // valid; a = 1, b = [2, 3]
-f2([1, 2, 3]...)    // valid; a = 1, b = [2, 3]
-```
-
-### Variables and scopes
-
-A value can be assigned to a variable using assignment operator `:=` and `=`.
-
-- `:=` operator defines a new variable in the scope and assigns a value.
-- `=` operator assigns a new value to an existing variable in the scope.
-
-Variables are defined either in global scope (defined outside function) or in
-local scope (defined inside function).
-
-```golang
-a := "foo"      // define 'a' in global scope
-
-func() {        // function scope A
-  b := 52       // define 'b' in function scope A
-  
-  func() {      // function scope B
-    c := 19.84  // define 'c' in function scope B
-
-    a = "bee"   // ok: assign new value to 'a' from global scope
-    b = 20      // ok: assign new value to 'b' from function scope A
-
-    b := true   // ok: define new 'b' in function scope B
-                //     (shadowing 'b' from function scope A)
-  }
-  
-  a = "bar"     // ok: assigne new value to 'a' from global scope
-  b = 10        // ok: assigne new value to 'b'
-  a := -100     // ok: define new 'a' in function scope A
-                //     (shadowing 'a' from global scope)
-  
-  c = -9.1      // illegal: 'c' is not defined
-  b := [1, 2]   // illegal: 'b' is already defined in the same scope
-}
-
-b = 25          // illegal: 'b' is not defined
-a := {d: 2}     // illegal: 'a' is already defined in the same scope
-```
-
-Unlike Go, a variable can be assigned a value of different types.
-
-```golang
-a := 123        // assigned    'int'
-a = "123"       // re-assigned 'string'
-a = [1, 2, 3]   // re-assigned 'array'
-```
-
-### Types
-
-Every value in rumo has a type. `type_name(x)` returns the name used by the
-runtime (the middle column below).
-
-#### Value types
-
-| Builtin constructor | `type_name` | Go representation | Notes |
+| Constructor | `type_name` | Backing Go type | Notes |
 |:--|:--|:--|:--|
-| `byte(x)`         | `byte`         | `byte`          | Stored as a Go byte but read and printed as a signed 8-bit integer. |
-| `int8(x)`         | `int8`         | `int8`          | |
-| `uint8(x)`        | `uint8`        | `uint8`         | |
-| `int16(x)`        | `int16`        | `int16`         | |
-| `uint16(x)`       | `uint16`       | `uint16`        | |
-| `int32(x)`        | `int32`        | `int32`         | |
-| `int(x)`, `int64(x)` | `int`       | `int64`         | 64-bit signed integer; `int` is the default integer type. |
-| `uint(x)`         | `uint`         | `uint32`        | 32-bit unsigned integer. `is_uint32` tests this type. |
-| `uint64(x)`       | `uint64`       | `uint64`        | |
-| `float32(x)`      | `float32`      | `float32`       | |
-| `float(x)`, `float64(x)`, `double(x)` | `float64` | `float64` | Float literals such as `1.5` are `float64`. |
-| `bool(x)`         | `bool`         | `bool`          | |
-| `char(x)`, `rune(x)` | `char`      | `rune`          | A single Unicode code point. |
-| `string(x)`       | `string`       | `string`        | Immutable. |
-| `bytes(x)`, `bytes(n)` | `bytes`    | `[]byte`        | `bytes(n)` allocates n zero bytes (bounded by `MaxBytesLen`). |
-| `array(x)`        | `array`        | `[]Object`      | |
-| `map(x)`          | `map`          | `map[string]Object` | Keys are always strings. |
-| `error(x)`        | `error`        | wrapped `Object` | The payload is reachable as `err.value`. |
-| —                 | `chan`         | channel object  | Created by `chan([size])`. |
-| —                 | `compiled-function` | script function | Functions and closures defined in rumo source. |
-| —                 | `builtin-function:<name>` | Go function | Builtins exposed to scripts. |
-| `undefined`       | `undefined`    | singleton       | Also the result of a function with no return value. |
+| `byte(x)` | `byte` | `byte` | Printed as a signed 8-bit integer. |
+| `int8(x)`, `int16(x)`, `int32(x)` | `int8`, `int16`, `int32` | same | |
+| `uint8(x)`, `uint16(x)` | `uint8`, `uint16` | same | |
+| `uint64(x)` | `uint64` | `uint64` | |
+| `int(x)`, `int64(x)` | `int` | `int64` | Default integer type. |
+| `uint(x)` | `uint` | `uint32` | |
+| `float32(x)` | `float32` | `float32` | |
+| `float(x)`, `float64(x)`, `double(x)` | `float64` | `float64` | Literals like `1.5` are `float64`. |
+| `bool(x)` | `bool` | `bool` | |
+| `char(x)`, `rune(x)` | `char` | `rune` | A Unicode code point. |
+| `string(x)` | `string` | `string` | Immutable. |
+| `bytes(x)`, `bytes(n)` | `bytes` | `[]byte` | `bytes(n)` allocates n zero bytes. |
+| `array(x)` | `array` | `[]Object` | |
+| `map(x)` | `map` | `map[string]Object` | Keys are always strings. |
+| `error(x)` | `error` | wrapped value | Payload available as `err.value`. |
+| — | `chan` | channel object | Created with `chan([size])`. |
+| — | `compiled-function` | script function | Functions and closures. |
+| — | `builtin-function:<name>` | Go function | Builtins exposed to scripts. |
+| `undefined` | `undefined` | singleton | Also returned by functions with no result. |
 
-Type conversions are total: a failed conversion returns `undefined` (or the
-optional second argument, e.g. `int(x, 0)`), it never raises an error.
+Conversions never fail hard: an impossible conversion yields `undefined`, or the
+optional fallback (`int(x, 0)`). A value is **falsy** when it is numeric zero,
+`NaN`, `false`, an empty string/bytes/array/map, or always for `error` and
+`undefined`; everything else is truthy.
 
-#### Object.IsFalsy()
+Type predicates: `is_int`, `is_int8`, `is_int16`, `is_int32`, `is_int64`,
+`is_uint`, `is_uint8`, `is_uint16`, `is_uint32`, `is_uint64`, `is_byte`,
+`is_float` (either float width), `is_float32`, `is_float64`, `is_double`,
+`is_string`, `is_bool`, `is_char`, `is_rune`, `is_bytes`, `is_array`, `is_map`,
+`is_error`, `is_undefined`, `is_function`, `is_callable`, `is_iterable`.
 
-Conditions (`if`, `&&`, `||`, `!`) evaluate values through
-`Object.IsFalsy()`:
+### Variables and scope
 
-| Type | Falsy when |
-|:--|:--|
-| `byte`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `int`, `uint`, `uint64`, `char` | the value is `0` |
-| `float32`, `float64` | the value is `0` or `NaN` |
-| `bool` | the value is `false` |
-| `string`, `bytes`, `array`, `map` | the container is empty |
-| `error` | always |
-| `undefined` | always |
-
-#### Conversion builtins
-
-`string`, `int`, `int8`, `int16`, `int32`, `int64`, `uint`, `uint8`, `uint16`,
-`uint64`, `byte`, `float`, `float32`, `float64`, `double`, `char`, `rune`,
-`bool`, `bytes`, `error`, `array`, `map`.
-
-The optional second argument is the fallback value:
+`:=` declares a variable in the current scope; `=` assigns to an existing one.
+Values may change type, unlike Go.
 
 ```golang
-a := int("nope")     // undefined
-b := int("nope", 0)  // 0
+a := "foo"      // global
+func() {
+	b := 52     // local to this function
+	a = "bar"   // assigns the global
+	b := true   // shadows the outer b in this block
+}()
+a = 123         // now an int
 ```
-
-#### Type predicate builtins
-
-`is_int`, `is_int8`, `is_int16`, `is_int32`, `is_int64`, `is_uint`,
-`is_uint8`, `is_uint16`, `is_uint32`, `is_uint64`, `is_byte`, `is_float`,
-`is_float32`, `is_float64`, `is_double`, `is_string`, `is_bool`, `is_char`,
-`is_rune`, `is_bytes`, `is_array`, `is_map`, `is_error`, `is_undefined`,
-`is_function`, `is_callable`, `is_iterable`.
-
-- `is_float` accepts both float widths; `is_float32` and `is_float64` test one
-  width each, and `is_double` is an alias of `is_float64`.
-- `is_int64` is an alias of `is_int`, `is_rune` of `is_char`, and `is_uint32`
-  tests the 32-bit `uint` type.
 
 ### Operators
 
-#### Unary operators
+| Category | Operators |
+|:--|:--|
+| Arithmetic | `+` `-` `*` `/` `%` |
+| Comparison | `==` `!=` `<` `<=` `>` `>=` |
+| Logical | `&&` `\|\|` `!` |
+| Bitwise | `&` `\|` `^` `&^` `<<` `>>` `^` (unary complement) |
+| Assignment | `=` `:=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `&^=` `<<=` `>>=` |
+| Increment | `++` `--` (statements, not expressions) |
+| Conditional | `cond ? a : b` |
+| Access | `.` selector, `[]` indexer, `[:]` slice |
 
-| Operator | Usage | Types |
-| :---: | :---: | :---: |
-| `+`   | same as `0 + x` | int, float |
-| `-`   | same as `0 - x` | int, float |
-| `!`   | logical NOT | all types* |
-| `^`   | bitwise complement | int |
+Precedence, strongest first: `* / % << >> & &^`, then `+ - | ^`, then
+`== != < <= > >=`, then `&&`, then `||`; unary operators bind tightest and the
+ternary operator loosest.
 
-_In rumo, all values can be either
-[truthy or falsy](#objectisfalsy)._
+Rules worth knowing:
 
-#### Binary operators
+- Arithmetic stays within the operand type and wraps (`uint8(1) - uint8(2)` is
+  `255`); integer widths never mix implicitly (`int + int8` is an error), while
+  `int` and a float may mix (result `float64`).
+- Division or modulo by zero is a runtime error; `%` is integer-only.
+- Equality is type-strict: `1 == 1.0` and `'a' == 97` are `false`. Ordering does
+  coerce int/float and char/int. Arrays and maps compare by value (cycle-safe).
+- `+` concatenates two strings, two arrays or two bytes values; mixing a string
+  with another type is an error.
+- Indexing out of range, a negative index or a missing key yields `undefined`; a
+  string must be indexed with an int; map literals require string keys.
+- `error` values are always falsy; `undefined == undefined` is `true`.
 
-| Operator | Usage | Types |
-| :---: | :---: | :---: |
-| `==` | equal | all types |
-| `!=` | not equal | all types |
-| `&&` | logical AND | all types |
-| `\|\|` | logical OR | all types |
-| `+`   | add/concat | int, float, string, char, array |
-| `-`   | subtract | int, float, char |
-| `*`   | multiply | int, float |
-| `/`   | divide | int, float |
-| `&`   | bitwise AND | int |
-| `\|`   | bitwise OR | int |
-| `^`   | bitwise XOR | int |
-| `&^`   | bitclear (AND NOT) | int |
-| `<<`   | shift left | int |
-| `>>`   | shift right | int |
-| `<`   | less than | int, float, char, string |
-| `<=`   | less than or equal to | int, float, char, string |
-| `>`   | greater than | int, float, char, string |
-| `>=`   | greater than or equal to | int, float, char, string |
-
-_See [Operators](#operators)
-for more details._
-
-#### Ternary operator
-
-rumo has a ternary conditional operator `(condition expression) ? (true expression) : (false expression)`.
+### Control flow
 
 ```golang
-a := true ? 1 : -1    // a == 1
+if x < 0 { /* ... */ } else if x == 0 { /* ... */ } else { /* ... */ }
 
-min := func(a, b) {
-  return a < b ? a : b
-}
-b := min(5, 10)      // b == 5
+for i := 0; i < 10; i++ { /* ... */ }
+for x < 10 { /* ... */ }
+for { break }
+
+for v in [1, 2, 3] { /* value */ }
+for i, v in [1, 2, 3] { /* index, value */ }
+for k, v in {a: 1} { /* key, value */ }
 ```
 
-#### Assignment and increment operators
-
-| Operator | Usage |
-| :---: | :---: |
-| `+=` | `(lhs) = (lhs) + (rhs)` |
-| `-=` | `(lhs) = (lhs) - (rhs)` |
-| `*=` | `(lhs) = (lhs) * (rhs)` |
-| `/=` | `(lhs) = (lhs) / (rhs)` |
-| `%=` | `(lhs) = (lhs) % (rhs)` |
-| `&=` | `(lhs) = (lhs) & (rhs)` |
-| `\|=` | `(lhs) = (lhs) \| (rhs)` |
-| `&^=` | `(lhs) = (lhs) &^ (rhs)` |
-| `^=` | `(lhs) = (lhs) ^ (rhs)` |
-| `<<=` | `(lhs) = (lhs) << (rhs)` |
-| `>>=` | `(lhs) = (lhs) >> (rhs)` |
-| `++` | `(lhs) = (lhs) + 1` |
-| `--` | `(lhs) = (lhs) - 1` |
-
-#### Operator precedence
-
-Unary operators have the highest precedence, and, ternary operator has the
-lowest precedence. There are five precedence levels for binary operators.
-Multiplication operators bind strongest, followed by addition operators,
-comparison operators, `&&` (logical AND), and finally `||` (logical OR):
-
-| Precedence | Operator |
-| :---: | :---: |
-| 5 | `*`  `/`  `%`  `<<`  `>>`  `&`  `&^` |
-| 4 | `+`  `-`  `\|`  `^` |
-| 3 | `==`  `!=`  `<`  `<=`  `>`  `>=` |
-| 2 | `&&` |
-| 1 | `\|\|` |
-
-Like Go, `++` and `--` operators form statements, not expressions, they fall
-outside the operator hierarchy.
-
-#### Selector and indexer
-
-One can use selector (`.`) and indexer (`[]`) operators to read or write
-elements of composite types (array, map, string, bytes).
+`switch` auto-breaks each case, accepts an optional init statement and tag, and
+supports `fallthrough` as the last statement of a non-final case:
 
 ```golang
-["one", "two", "three"][1]  // == "two"
-
-m := {
-  a: 1,
-  b: [2, 3, 4],
-  c: func() { return 10 }
-}
-m.a              // == 1
-m["b"][1]        // == 3
-m.c()            // == 10
-m.x = 5          // add 'x' to map 'm'
-m["b"][5]        // == undefined
-m["b"][5].d      // == undefined
-m.b[5] = 0       // == undefined
-m.x.y.z          // == undefined
-```
-
-Like Go, one can use slice operator `[:]` for sequence value types such as
-array, string, bytes.
-
-```golang
-a := [1, 2, 3, 4, 5][1:3]    // == [2, 3]
-b := [1, 2, 3, 4, 5][3:]     // == [4, 5]
-c := [1, 2, 3, 4, 5][:3]     // == [1, 2, 3]
-d := "hello world"[2:10]     // == "llo worl"
-c := [1, 2, 3, 4, 5][-1:10]  // == [1, 2, 3, 4, 5]
-```
-
-**Note: Keywords cannot be used as selectors.**
-
-```golang
-a := {in: true} // Parse Error: expected map key, found 'in'
-a.func = ""     // Parse Error: expected selector, found 'func'
-```
-
-Use double quotes and indexer to use keywords with maps.
-
-```golang
-a := {"in": true}
-a["func"] = ""
-```
-
-Operators are defined per type. An unsupported combination is a runtime error
-(`invalid operation: int + string`), never a host panic.
-
-#### Equality
-
-`==` and `!=` compare values within a type. There is no cross-type coercion, so
-values of different types are simply unequal:
-
-```golang
-1 == 1.0      // false
-'a' == 97     // false
-"1" == 1      // false
-```
-
-- numeric types: value equality, within the same width
-- `char`: code point equality
-- `string`: byte equality
-- `bytes`, `array`, `map`: deep structural equality (cycle-safe), so
-  `[1] == [1]` and `{k: 1} == {k: 1}` are `true`
-- `bool`: value equality
-- `error` and `undefined`: `undefined == undefined` is `true`; two separately
-  constructed errors are not equal
-
-#### Numeric arithmetic
-
-| Operators | Types | Result |
-|:--|:--|:--|
-| `+` `-` `*` `/` | every integer width | the same width (wraps) |
-| `%` | every integer width | the same width |
-| `+` `-` `*` `/` | `float32`, `float64` | the same float width (`%` is an error) |
-| `+` `-` `*` `/` | `int` mixed with a float | `float64` |
-| `&` `\|` `^` `&^` `<<` `>>` | every integer width | the same width |
-
-- Operands are **not** implicitly converted between integer widths:
-  `int(1) + int8(2)` is an error.
-- Integer arithmetic wraps within the width, e.g. `uint8(1) - uint8(2)` is
-  `255`.
-- Division and modulo by zero are runtime errors.
-- Unary minus is undefined for the unsigned types.
-- Shift counts are converted to `int`; a negative count yields `0`.
-
-#### Comparisons
-
-`<`, `<=`, `>`, `>=` are defined within a type. Unlike equality, ordering does
-coerce compatible numeric kinds:
-
-- integer with integer of the same width, float with float
-- `int` with a float (`1 < 1.5` is `true`)
-- `char` with an integer (`'a' < 98` is `true`)
-- `string` with `string`, lexicographically
-
-`array`, `map`, `bytes` and `bool` are not orderable.
-
-#### Char
-
-```golang
-'a' + 'b'   // char
-'a' + 1     // char
-1 + 'a'     // char ('b')
-'a' - 1     // char ('`')
-```
-
-#### String
-
-`+` concatenates two strings. Mixing a string with a non-string is an error;
-convert explicitly with `string(x)`.
-
-```golang
-"a" + "b"   // "ab"
-"a" + 1     // runtime error: invalid operation: string + int
-```
-
-#### Bytes
-
-Only equality is defined, comparing the contents.
-
-#### Array
-
-`+` concatenates two arrays and returns a new array.
-
-```golang
-[1] + [2]   // [1, 2]
-```
-
-#### Map
-
-Only equality is defined, comparing keys and values structurally.
-
-#### Bool
-
-Only equality is defined.
-
-#### Time
-
-Values produced by the `time` module are ordinary maps, so they support `==`
-and `!=` (structural equality) but no arithmetic or ordering. Use the module
-helpers instead: `time.add`, `time.sub`, `time.after`, `time.before`.
-
-```golang
-time := import("time")
-
-t := time.now()
-time.add(t, time.second)   // t + 1s
-time.after(t, time.now())  // false
-```
-
-See [TYPES.md](#types) for the full type model and [BUILTINS.md](#builtins)
-for the conversion and predicate builtins.
-
-#### Operators and errors
-
-Invalid operand combinations raise a runtime error — they never panic the host
-process:
-
-```text
-Runtime Error: invalid operation: int + string
-Runtime Error: division by zero
-Runtime Error: invalid index type: string
-```
-
-- **Arithmetic** (`+`, `-`, `*`, `/`, `%`) is defined per type. Operands are
-  not implicitly converted between types: `int(1) + uint8(1)` and
-  `true + 1` are errors, and `1.5 % 2.0` is an error because `%` is
-  integer-only.
-- **Division and modulo** by zero are runtime errors.
-- **Mixed-width arithmetic** wraps within the operand type, e.g.
-  `uint8(1) - uint8(2)` is `255`.
-- **Unary minus** is undefined for the unsigned types.
-- **Comparisons** do not coerce: `1 == 1.0` is `false`, and comparing values of
-  different types is simply unequal. `array` and `map` compare by value
-  (cycle-safe deep equality), so `[1] == [1]` and `{k: 1} == {k: 1}` are `true`.
-- **Shifts** convert the right operand to `int`; a negative shift count yields
-  `0`.
-- **Indexing** an array or string out of range — including a negative index —
-  returns `undefined`, as does a missing map key or a map lookup with a
-  non-string key. A string must be indexed with an integer (`invalid index
-  type` otherwise). A map *literal* with a non-string key is a runtime error.
-  String indexing returns a `char`; bytes indexing returns an `int`.
-
-See [BUILTINS.md](#builtins) for the full builtin reference and
-[OPERATORS.md](#operators) for the operator tables.
-
-### Statements
-
-#### If statement
-
-"If" statement is very similar to Go.
-
-```golang
-if a < 0 {
-  // execute if 'a' is negative
-} else if a == 0 {
-  // execute if 'a' is zero
-} else {
-  // execute if 'a' is positive
-}
-```
-
-Like Go, the condition expression may be preceded by a simple statement,
-which executes before the expression is evaluated.
-
-```golang
-if a := foo(); a < 0 {
-  // execute if 'a' is negative
-}
-```
-
-#### For statement
-
-"For" statement is very similar to Go.
-
-```golang
-// for (init); (condition); (post) {}
-for a:=0; a<10; a++ {
-  // ...
-}
-
-// for (condition) {}
-for a < 10 {
-  // ...
-}
-
-// for {}
-for {
-  // ...
-}
-```
-
-#### For-in statement
-
-"For-In" statement is new in rumo. It's similar to Go's `for range` statement.
-"For-In" statement can iterate any iterable value types (array, map, bytes,
-string, undefined).  
-
-```golang
-for v in [1, 2, 3] {          // array: element
-  // 'v' is value
-}
-for i, v in [1, 2, 3] {       // array: index and element
-  // 'i' is index
-  // 'v' is value  
-}
-for k, v in {k1: 1, k2: 2} {  // map: key and value
-  // 'k' is key
-  // 'v' is value
-}
-```
-
-#### Switch statement
-
-Rumo's `switch` statement is Go-style: each case auto-breaks (no implicit
-fallthrough), and an explicit `fallthrough` keyword can be used to continue
-into the next case body.
-
-#### Syntax
-
-```
-switch [init;] [tag] {
-case expr1, expr2, ...:
-    // statements
-case expr3:
-    // statements
-    fallthrough
-default:
-    // statements
-}
-```
-
-* The optional `init` is a simple statement (typically a short variable
-  declaration) scoped to the switch.
-* The optional `tag` expression is compared with `==` against each case
-  expression. If `tag` is omitted, each case expression is evaluated as a
-  boolean (Go-style `switch true`).
-* A `case` may list multiple expressions separated by commas; the case matches
-  if any one of them matches.
-* `default` runs when no case matches. It may appear in any position; only one
-  is allowed per `switch`.
-* `break` inside a switch exits the switch (not any enclosing loop).
-* Each case body has its own lexical scope.
-* `fallthrough` must be the last statement in a non-final case; it transfers
-  control unconditionally to the start of the next case body without
-  re-evaluating its case expressions.
-
-#### Examples
-
-Basic tag switch:
-
-```rumo
-switch day {
-case "sat", "sun":
-    out = "weekend"
-default:
-    out = "weekday"
-}
-```
-
-Tagless switch (boolean cases):
-
-```rumo
-switch {
-case x < 0:
-    out = "negative"
-case x == 0:
-    out = "zero"
-default:
-    out = "positive"
-}
-```
-
-With init statement:
-
-```rumo
 switch n := len(items); {
-case n == 0:
-    out = "empty"
-case n < 10:
-    out = "small"
-default:
-    out = "big"
+case n == 0: out = "empty"
+case n < 10: out = "small"
+default:     out = "big"
 }
 ```
 
-Explicit fallthrough:
+`select` waits on channel operations, with method-style cases and an optional
+non-blocking `default`:
 
-```rumo
-switch n {
-case 1:
-    out += "a"
-    fallthrough
-case 2:
-    out += "b"   // executed when n == 1 or n == 2
-case 3:
-    out += "c"
-}
-```
-
-
-#### Select statement
-
-A `select` statement waits on multiple channel operations and runs the body
-of the first one that becomes ready.  It mirrors Go's `select`, but uses
-rumo's `chan.send`/`chan.recv` method syntax instead of the `<-` operator.
-
-```go
+```golang
 select {
-case ch.recv():            // receive, value discarded
-    // ...
-case v := ch.recv():       // receive with assignment
-    // ...
-case v, ok := ch.recv():   // receive with ok flag
-    // ok == false ⇒ channel was closed and v is undefined
-case ch.send(value):       // send
-    // ...
-default:                   // optional: fires when no other case is ready
-    // ...
+case v := ch.recv():     // value (undefined when the channel is closed)
+case v, ok := ch.recv(): // value plus a "still open" flag
+case ch.send(value):     // send
+default:                 // runs when nothing else is ready
 }
 ```
 
-#### Semantics
+Case expressions are evaluated once, in order, before a case is chosen; ready
+cases are picked pseudo-randomly. `break` exits the select, `continue` targets
+the enclosing loop, and `fallthrough` is rejected.
 
-- All channel and value expressions inside the cases are evaluated **once**,
-  in source order, **before** the select chooses a case.
-- If a `default` clause is present, the select is non-blocking: when no
-  other case is immediately ready, the default body runs.
-- If no `default` is present, the select blocks until at least one case is
-  ready.  When several cases are ready, one is chosen pseudo-randomly
-  (Go's `reflect.Select` semantics).
-- A `break` statement inside a case body exits the surrounding select and
-  does not exit any enclosing loop.
-- `continue` inside a case body targets the enclosing loop (it is an error
-  when the select is not inside a loop).
-- `fallthrough` is not allowed inside `select`.
-- Per-case bindings (`v`, `ok`) are scoped to that case body only.
-- Channels are in-process objects: only channels created by `chan(...)` can
-  participate in a select. Scripts cannot construct foreign channel
-  backings, so every script-created channel is selectable.
-
-#### Examples
-
-Choose between two channels:
-
-```go
-a := chan(1)
-b := chan(1)
-b.send("hi")
-select {
-case v := a.recv():
-    fmt.println("a:", v)
-case v := b.recv():
-    fmt.println("b:", v)   // prints: b: hi
-}
-```
-
-Non-blocking receive:
-
-```go
-c := chan(0)
-select {
-case v := c.recv():
-    fmt.println("got", v)
-default:
-    fmt.println("no data")  // prints when c has nothing
-}
-```
-
-Detect a closed channel:
-
-```go
-c := chan(0)
-c.close()
-select {
-case v, ok := c.recv():
-    if !ok {
-        fmt.println("closed")  // prints
-    } else {
-        fmt.println("got", v)
-    }
-}
-```
-
-See also: [chan](#channels).
-
-
-#### Defer statement
-
-A `defer` statement schedules a function call to be executed when the
-surrounding function returns. Multiple deferred calls are executed in
-last-in-first-out (LIFO) order.
+`defer` schedules a call for when the function returns, running LIFO:
 
 ```golang
 f := func() {
-    defer cleanup()
-    // ... do work ...
-    // cleanup() runs after this function returns
+	defer fmt.println("second")
+	defer fmt.println("first")
 }
 ```
 
-##### Execution order
-
-Deferred calls execute in reverse order of the `defer` statements.
-The last deferred call runs first:
-
-```golang
-result := []
-f := func() {
-    defer func() { result = append(result, 1) }()
-    defer func() { result = append(result, 2) }()
-    defer func() { result = append(result, 3) }()
-}
-f()
-fmt.println(result) // [3, 2, 1]
-```
-
-##### Argument evaluation
-
-Arguments to deferred function calls are evaluated immediately when
-the `defer` statement executes, not when the deferred function runs:
-
-```golang
-f := func() {
-    x := 0
-    defer fmt.println(x) // prints 0, not 1
-    x = 1
-}
-```
-
-##### Return value
-
-The return value of a function is determined before deferred calls
-execute. Deferred calls cannot modify the return value:
-
-```golang
-f := func() {
-    x := 10
-    defer func() { x = 99 }()
-    return x // returns 10, not 99
-}
-```
-
-##### Defer in loops
-
-Deferred calls inside a loop accumulate and all execute when the
-function returns:
-
-```golang
-f := func() {
-    for i := 0; i < 5; i++ {
-        defer fmt.println(i)
-    }
-    // prints: 4, 3, 2, 1, 0 (LIFO order)
-}
-```
-
-##### Common patterns
-
-###### Resource cleanup
-
-```golang
-f := func() {
-    ch := chan()
-    defer ch.close()
-
-    // use channel...
-    ch.send("hello")
-}
-```
-
-###### Timing
-
-```golang
-time := import("time")
-
-timed := func(name, fn) {
-    start := time.now()
-    defer func() {
-        elapsed := time.since(start)
-        fmt.println(name, "took", elapsed)
-    }()
-    fn()
-}
-```
-
-##### Restrictions
-
-- `defer` can only be used inside a function body.
-- The deferred expression must be a function call.
-
-```golang
-// OK
-defer cleanup()
-defer func() { /* ... */ }()
-defer obj.method()
-
-// Error: not a function call
-defer x
-defer 42
-```
-
-### Modules
-
-Module is the basic compilation unit in rumo. A module can import another
-module using `import` expression.
-
-Main module:
-
-```golang
-sum := import("./sum")  // load module from a local file
-fmt.print(sum(10))      // module function
-```
-
-Another module in `sum.rumo` file:
-
-```golang
-base := 5
-
-export func(x) {
-  return x + base
-}
-```
-
-In rumo, modules are very similar to functions.
-
-- `import` expression loads the module code and execute it like a function.
-- Module should return a value using `export` statement.
-  - Module can return `export` a value of any types: int, map, function, etc.
-  - `export` in a module is like `return` in a function: it stops execution and
-  return a value to the importing code.
-  - `export`-ed values are always immutable.
-  - If the module does not have any `export` statement, `import` expression
-  simply returns `undefined`. _(Just like the function that has no `return`.)_  
-  - Note that `export` statement is completely ignored and not evaluated if
-  the code is executed as a main module.  
-
-Also, you can use `import` expression to load the
-[standard library](#standard-library) as
-well.
-
-```golang
-math := import("math")
-a := math.abs(-19.84)  // == 19.84
-```
-
-### Comments
-
-Like Go, rumo supports line comments (`//...`) and block comments
-(`/* ... */`).
-
-```golang
-/*
-  multi-line block comments
-*/
-
-a := 5    // line comments
-```
+Arguments are evaluated when `defer` executes, the return value is fixed before
+defers run, and the deferred expression must be a function call. `defer` and
+`return` are rejected at module top level.
 
 ### Routines
 
-```golang
-v := 0
-
-f1 := func(a, b) { v = 10; return a + b }
-f2 := func(a, b, c) { v = 11; return a + b + c }
-
-rvm1 := start f1(1, 2)
-rvm2 := start f2(1, 2, 5)
-
-fmt.println(rvm1.result()) // 3
-fmt.println(rvm2.result()) // 8
-fmt.println(v)             // 10 or 11
-```
-
-A routine is a child VM with its own copy of globals and captured variables, so
-writes inside a routine do not race with the parent. Use channels to communicate.
-
-#### start
-
-The `start` keyword launches an independent concurrent routine from a function call expression.
-
-If the function is a CompiledFunction, the current running VM will be cloned to create
-a new VM in which the CompiledFunction will be running.
-The function can also be any object that has Call() method, such as BuiltinFunction,
-in which case no cloned VM will be created.
-Returns a routine handle map with `wait`, `result`, and `stop` methods.
-
-The routine will not exit unless:
-1. All its descendant routines exit
-2. It calls `stop()`
-3. Its handle's `stop()` method is called on behalf of its parent VM
-
-The latter 2 cases will trigger the stop of all descendant routines,
-which will further result in #1 above.
+`start fn(args...)` launches the call in a child VM and returns a handle:
 
 ```golang
-v := 0
-
-f1 := func(a,b) { v = 10; return a+b }
-f2 := func(a,b,c) { v = 11; return a+b+c }
-
-rvm1 := start f1(1,2)
-rvm2 := start f2(1,2,5)
-
-fmt.println(rvm1.result()) // 3
-fmt.println(rvm2.result()) // 8
-fmt.println(v) // 10 or 11
+r := start work(42)
+r.wait(5)    // wait up to 5s; true when it finished
+r.result()   // value, or an error value if it failed
+r.stop()     // abort the routine and its descendants
 ```
 
-* `wait()` waits for the routine to complete up to timeout seconds and
-  returns true if the routine exited (successfully or not) within the
-  timeout. It waits forever if the optional timeout is not specified,
-  or timeout < 0.
-* `stop()` triggers the termination process of the routine and all
-  its descendant VMs.
-* `result()` waits for the routine to complete, returns Error object if
-  any runtime error occurred during the execution, otherwise returns the
-  result value of the function call.
-
-##### 1 client 1 server
-
-Below is a simple client server example:
-
-```golang
-reqChan := chan(8)
-repChan := chan(8)
-
-client := func(interval) {
-	reqChan.send("hello")
-	for i := 0; true; i++ {
-		fmt.println(repChan.recv())
-		time.sleep(interval*time.second)
-		reqChan.send(i)
-	}
-}
-
-server := func() {
-	for {
-		req := reqChan.recv()
-		if req == "hello" {
-			fmt.println(req)
-			repChan.send("world")
-		} else {
-			repChan.send(req+100)
-		}
-	}
-}
-
-rClient := start client(2)
-rServer := start server()
-
-if ok := rClient.wait(5); !ok {
-	rClient.stop()
-}
-rServer.stop()
-
-//output:
-//hello
-//world
-//100
-//101
-```
-
-##### n client n server, channel in channel
-
-```golang
-sharedReqChan := chan(128)
-
-client = func(name, interval, timeout) {
-	print := func(s) {
-		fmt.println(name, s)
-	}
-	print("started")
-
-	repChan := chan(1)
-	msg := {chan:repChan}
-
-	msg.data = "hello"
-	sharedReqChan.send(msg)
-	print(repChan.recv())
-
-	for i := 0; i * interval < timeout; i++ {
-		msg.data = i
-		sharedReqChan.send(msg)
-		print(repChan.recv())
-		time.sleep(interval*time.second)
-	}
-}
-
-server = func(name) {
-	print := func(s) {
-		fmt.println(name, s)
-	}
-	print("started")
-
-	for {
-		req := sharedReqChan.recv()
-		if req.data == "hello" {
-			req.chan.send("world")
-		} else {
-			req.chan.send(req.data+100)
-		}
-	}
-}
-
-clients := func() {
-	for i :=0; i < 5; i++ {
-        start client(format("client %d: ", i), 1, 4)
-	}
-}
-
-servers := func() {
-	for i :=0; i < 2; i++ {
-        start server(format("server %d: ", i))
-	}
-}
-
-// After 4 seconds, all clients should have exited normally
-rclts := start clients()
-// If servers exit earlier than clients, then clients may be
-// blocked forever waiting for the reply chan, because servers
-// were stopped with the req fetched from sharedReqChan before
-// sending back the reply.
-// In such case, do below to stop() the clients manually
-// start func(){time.sleep(6*time.second); gclts.stop()}()
-
-// Servers are infinite loop, stop() them after 5 seconds
-rsrvs := start servers()
-if ok := rsrvs.wait(5); !ok {
-	rsrvs.stop()
-}
-
-// Main VM waits here until all the child routines finish
-
-// If somehow the main VM is stuck, that is because there is
-// at least one child VM that has not exited as expected, we
-// can do stop() to force exit.
-stop()
-
-//output:
-//3
-//8
-//hello
-//world
-//100
-//101
-
-//unordered output:
-//client 4: started
-//server 0: started
-//client 4: world
-//client 4: 100
-//client 3: started
-//client 3: world
-//client 3: 100
-//client 2: started
-//client 2: world
-//client 2: 100
-//client 0: started
-//client 0: world
-//client 0: 100
-//client 1: started
-//client 1: world
-//client 1: 100
-//server 1: started
-//client 1: 101
-//client 2: 101
-//client 4: 101
-//client 0: 101
-//client 3: 101
-//client 3: 102
-//client 0: 102
-//client 2: 102
-//client 1: 102
-//client 4: 102
-//client 0: 103
-//client 3: 103
-//client 2: 103
-//client 1: 103
-//client 4: 103
-
-```
-
-#### stop
-Triggers the termination process of the current VM and all its descendant VMs.
+A routine works on its own copy of globals and captured variables, so writes
+inside it never race with the parent; use channels to communicate. `stop()` may
+also be called inside the routine, and aborting a parent aborts its children.
 
 ### Channels
 
 ```golang
-unbufferedChan := chan()
-bufferedChan := chan(128)
-
-// Send blocks while the channel is full.
-bufferedChan.send("hello")        // send string
-bufferedChan.send(55)             // send int
-bufferedChan.send([66, chan(1)])  // channel in channel
-
-// Receive blocks while the channel is empty.
-obj := bufferedChan.recv()
-
-unbufferedChan.close()
-bufferedChan.close()
+ch := chan(8)      // buffered; chan() is unbuffered
+ch.send("hello")   // blocks while the buffer is full
+v := ch.recv()     // blocks while the buffer is empty
+ch.close()
 ```
 
-Sending on a closed channel returns an error value; receiving from a closed
-channel returns `undefined`. Double close is also an error.
+Sending on a closed channel returns an error value, receiving from a closed
+channel returns `undefined`, and closing twice is an error. Channels are
+single-process objects: they never cross a process or worker boundary.
 
-#### chan
+### Modules
 
-Makes a channel to send/receive object and returns a chan object that has
-send, recv, close methods.
+A module is a script that returns a value with `export`; `import` runs it and
+yields that value:
 
 ```golang
-unbufferedChan := chan()
-bufferedChan := chan(128)
-
-// Send will block if the channel is full.
-bufferedChan.send("hello") // send string
-bufferedChan.send(55) // send int
-bufferedChan.send([66, chan(1)]) // channel in channel
-
-// Receive will block if the channel is empty.
-obj := bufferedChan.recv()
-
-// Send to a closed channel returns an error.
-// Receive from a closed channel returns undefined value.
-unbufferedChan.close()
-bufferedChan.close()
+// sum.rumo
+base := 5
+export func(x) { return x + base }
 ```
-
-When the VM that the channel is running in is cancelled, the sending or
-receiving call returns immediately.
-See also: [select](#select-statement) for waiting on multiple channel operations
-in a single statement.
-
-### Routines and channels
 
 ```golang
-fmt := import("fmt")
-time := import("time")
-
-reqChan := chan(8)
-repChan := chan(8)
-
-client := func(interval) {
-	reqChan.send("hello")
-	for i := 0; true; i++ {
-		fmt.println(repChan.recv())
-		time.sleep(interval * time.second)
-		reqChan.send(i)
-	}
-}
-
-server := func() {
-	for {
-		req := reqChan.recv()
-		if req == "hello" {
-			fmt.println(req)
-			repChan.send("world")
-		} else {
-			repChan.send(req + 100)
-		}
-	}
-}
-
-rClient := start client(2)
-rServer := start server()
-
-if ok := rClient.wait(5); !ok {
-	rClient.stop()
-}
-rServer.stop()
-
-// output:
-// hello
-// world
-// 100
-// 101
+sum := import("./sum")
+fmt.println(sum(10)) // 15
 ```
 
+`import("fmt")` loads a standard-library module instead. Relative imports resolve
+against the importing file, and paths escaping the script root are rejected.
+`export` at the top level of the main module is ignored, and exported values are
+immutable.
+
+### Comments
+
+Line comments start with `//`, block comments are wrapped in `/* ... */`.
 
 ### Builtins
 
-#### format
-
-Returns a formatted string. The first argument must be a String object. See
-[FORMAT.md](#format-verbs) for more
-details on formatting.
-
-```golang
-a := [1, 2, 3]
-s := format("Foo: %v", a) // s == "Foo: [1, 2, 3]"
-```
-
-#### len
-
-Returns the number of elements if the given variable is array, string, bytes,
-map, or a range object.
-
-```golang
-v := [1, 2, 3]
-l := len(v) // l == 3
-```
-
-#### copy
-
-Creates a copy of the given variable. `copy` function calls `Object.Copy`
-interface method, which is expected to return a deep-copy of the value it holds.
-
-```golang
-v1 := [1, 2, 3]
-v2 := v1
-v3 := copy(v1)
-v1[1] = 0
-fmt.print(v2[1]) // "0"; 'v1' and 'v2' referencing the same array
-fmt.print(v3[1]) // "2"; 'v3' not affected by 'v1'
-```
-
-#### append
-
-Appends object(s) to an array (first argument) and returns a new array object.
-(Like Go's `append` builtin.) Currently, this function takes array type only.
-
-```golang
-v := [1]
-v = append(v, 2, 3) // v == [1, 2, 3]
-```
-
-#### delete
-
-Deletes the element with the specified key from the map type.
-First argument must be a map type and second argument must be a string type.
-(Like Go's `delete` builtin except keys are always string).
-`delete` returns `undefined` value if successful and it mutates given map.
-
-```golang
-v := {key: "value"}
-delete(v, "key") // v == {}
-```
-
-```golang
-v := {key: "value"}
-delete(v, "missing") // v == {"key": "value"}
-```
-
-```golang
-delete({}) // runtime error, second argument is missing
-delete({}, 1) // runtime error, second argument must be a string type
-```
-
-#### splice
-
-Deletes and/or changes the contents of a given array and returns
-deleted items as a new array. `splice` is similar to
-JS `Array.prototype.splice()` except splice is a builtin function and
-first argument must an array. First argument must be an array, and
-if second and third arguments are provided those must be integers
-otherwise runtime error is returned.
-
-Usage:
-
-`deleted_items := splice(array[, start[, delete_count[, item1[, item2[, ...]]]])`
-
-```golang
-v := [1, 2, 3]
-items := splice(v, 0) // items == [1, 2, 3], v == []
-```
-
-```golang
-v := [1, 2, 3]
-items := splice(v, 1) // items == [2, 3], v == [1]
-```
-
-```golang
-v := [1, 2, 3]
-items := splice(v, 0, 1) // items == [1], v == [2, 3]
-```
-
-```golang
-// deleting
-v := ["a", "b", "c"]
-items := splice(v, 1, 2) // items == ["b", "c"], v == ["a"]
-// splice(v, 1, 3) or splice(v, 1, 99) has same effect for this example
-```
-
-```golang
-// appending
-v := ["a", "b", "c"]
-items := splice(v, 3, 0, "d", "e") // items == [], v == ["a", "b", "c", "d", "e"]
-```
-
-```golang
-// replacing
-v := ["a", "b", "c"]
-items := splice(v, 2, 1, "d") // items == ["c"], v == ["a", "b", "d"]
-```
-
-```golang
-// inserting
-v := ["a", "b", "c"]
-items := splice(v, 0, 0, "d", "e") // items == [], v == ["d", "e", "a", "b", "c"]
-```
-
-```golang
-// deleting and inserting
-v := ["a", "b", "c"]
-items := splice(v, 1, 1, "d", "e") // items == ["b"], v == ["a", "d", "e", "c"]
-```
-
-
-#### freeze
-Freezes an object. Frozen objects are immutable and their content cannot be changed.
-
-```golang
-v := freeze([1, 2, 3])
-v[0] = 0 // runtime error, frozen objects cannot be modified
-```
-
-#### melt
-
-Melts a frozen object. After melting, the object becomes mutable again.
-
-```golang
-v := freeze([1, 2, 3])
-v = melt(v)
-v[0] = 0 // works fine, 'v' is mutable again
-```
-
-#### type_name
-
-Returns the type_name of an object.
-
-```golang
-type_name(1) // int
-type_name("str") // string
-type_name([1, 2, 3]) // array
-```
-
-#### string
-
-Tries to convert an object to string object. See
-[Runtime Types](#types)
-for more details on type conversion.
-
-```golang
-x := string(123) //  x == "123"
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to string. Note that the second argument does not
-have to be string.
-
-```golang
-v = string(undefined, "foo")  // v == "foo"
-v = string(undefined, false)  // v == false
-```
-#### byte
-Tries to convert an object to byte object. See [this](#types) for more details on type conversion.
-
-```golang
-v := byte("123") //  v == 123
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to byte. Note that the second argument does not have
-to be byte.
-
-```golang
-v = byte(undefined, 10)    // v == 10
-v = byte(undefined, false) // v == false
-```
-
-#### int8
-Tries to convert an object to int8 object. See [this](#types) for more details on type conversion.
-
-```golang
-v := int8("123") //  v == 123
-``` 
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to int8. Note that the second argument does not have
-to be int8.
-
-```golang
-v = int8(undefined, 10)    // v == 10
-v = int8(undefined, false) // v == false
-```
-
-#### int16
-Tries to convert an object to int16 object. See [this](#types) for more details on type conversion.
-
-```golang
-v := int16("123") //  v == 123
-``` 
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to int16. Note that the second argument does not have to be int16. 
-
-```golang
-v = int16(undefined, 10)    // v == 10
-v = int16(undefined, false) // v == false
-```
-
-#### int32
-Tries to convert an object to int32 object. See [this](#types) for more details on type conversion.
-
-```golang
-v := int32("123") //  v == 123
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to int32.
-
-```golang
-v = int32(undefined, 10)    // v == 10
-v = int32(undefined, false) // v == false
-```
-#### uint
-Tries to convert an object to uint object. See [this](#types) for more details on type conversion.
-
-```golang
-v := uint("123") //  v == 123
-``` 
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to uint. Note that the second argument does not have to be uint.
-```golang
-v = uint(undefined, 10)    // v == 10
-v = uint(undefined, false) // v == false
-```
-
-#### uint8
-Tries to convert an object to uint8 object. See [this](#types) for
-more details on type conversion.
-
-```golang
-v := uint8("123") //  v == 123
-``` 
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to uint8. Note that the second argument does not have
-to be uint8.
-
-```golang
-v = uint8(undefined, 10)    // v == 10
-v = uint8(undefined, false) // v == false
-```
-
-#### uint16
-Tries to convert an object to uint16 object. See [this](#types) for
-more details on type conversion.
-
-```golang
-v := uint16("123") //  v == 123
-```
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to uint16. Note that the second argument does not have
-to be uint16.
-
-```golang
-v = uint16(undefined, 10)    // v == 10
-v = uint16(undefined, false) // v == false
-```
-    
-#### uint64
-Tries to convert an object to uint64 object. See [this](#types) for
-more details on type conversion.
-
-```golang
-v := uint64("123") //  v == 123
-```
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to uint64. Note that the second argument does not have to be uint64.
-
-```golang
-v = uint64(undefined, 10)    // v == 10
-v = uint64(undefined, false) // v == false
-```
-#### int
-Tries to convert an object to int object. See [this](#types) for more details on type conversion.
-
-```golang
-v := int("123") //  v == 123
-```
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to int. Note that the second argument does not have to be int.
-```golang
-v = int(undefined, 10)    // v == 10
-v = int(undefined, false) // v == false
-```
-
-#### int64
-Tries to convert an object to int64 object. See [this](#types) for
-more details on type conversion.
-
-```golang
-v := int64("123") //  v == 123
-``` 
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to int64. Note that the second argument does not have
-to be int64.
-
-#### bool
-
-Tries to convert an object to bool object. See[this](#types) for more details on type conversion.
-
-```golang
-v := bool(1) //  v == true
-```
-
-#### float
-Tries to convert an object to float object. See [this](#types) for more details on type conversion.
-
-```golang
-v := float("19.84") //  v == 19.84
-```
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to float. Note that the second argument does not
-have to be float.
-
-```golang
-v = float(undefined, 19.84)    // v == 19.84
-v = float(undefined, false)    // v == false
-```
-
-#### float32
-Tries to convert an object to float32 object. See [this](#types) for more details on type conversion.
-
-```golang
-v := float32("19.84") //  v == 19.84
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to float32.
-
-```golang
-v = float32(undefined, 19.84) // v == 19.84
-v = float32(undefined, false) // v == false
-```
-
-#### double
-Tries to convert an object to double object. See [this](#types) for more details on type conversion.
-
-```golang
-v := double("19.84") //  v == 19.84
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to double. Note that the second argument does not
-have to be double.
-
-```golang
-v = double(undefined, 19.84)    // v == 19.84
-v = double(undefined, false)    // v == false
-```
-
-#### float64
-Tries to convert an object to float64 object. It is an alias of `double`.
-
-```golang
-v := float64("19.84") //  v == 19.84
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to float64.
-
-```golang
-v = float64(undefined, 19.84) // v == 19.84
-v = float64(undefined, false) // v == false
-```
-
-#### rune
-Tries to convert an object to char object. See [this](#types) for more details on type conversion.
-
-```golang
-v := rune(89) //  v == 'Y'
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to rune. Note that the second argument does not
-have to be rune.
-
-```golang
-v = rune(undefined, 'X')    // v == 'X'
-v = rune(undefined, false)  // v == false
-```
-
-#### char
-Tries to convert an object to char object. It is an alias of `rune`.
-
-```golang
-v := char(89) //  v == 'Y'
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to char.
-
-```golang
-v = char(undefined, 'X')    // v == 'X'
-v = char(undefined, false)  // v == false
-```
-
-#### bytes
-Tries to convert an object to bytes object. See [this](#types) for more  details on type conversion.
-
-```golang
-v := bytes("foo") //  v == [102 111 111]
-```
-
-Optionally it can take the second argument, which will be returned if the first
-argument cannot be converted to bytes. Note that the second argument does not
-have to be bytes.
-
-```golang
-v = bytes(undefined, bytes("foo"))    // v == bytes("foo")
-v = bytes(undefined, false)           // v == false
-```
-
-If you pass an int to `bytes()` function, it will create a new byte object with
-the given size.
-
-```golang
-v := bytes(100)
-```
-
-#### error
-
-Wraps an object in an `error` value. The payload stays reachable through the
-`.value` selector.
-
-```golang
-e := error("oops")
-is_error(e)     // true
-e.value         // "oops"
-```
-
-#### array
-
-Returns the argument if it is a mutable array. A frozen array is returned as a
-mutable shallow copy. Any other value returns `undefined` (or the optional
-second argument).
-
-```golang
-v := array([1, 2, 3])       // v == [1, 2, 3]
-array(1)                    // undefined
-array(1, [])                // []
-```
-
-#### map
-
-Returns the argument if it is a mutable map. A frozen map is returned as a
-mutable shallow copy. Any other value returns `undefined` (or the optional
-second argument).
-
-```golang
-v := map({a: 1})            // v == {a: 1}
-map(1)                      // undefined
-map(1, {})                  // {}
-```
-
-#### range
-
-Returns an iterable range object. `range(start, stop)` and
-`range(start, stop, step)` are supported; `step` must be greater than 0.
-
-```golang
-for i in range(0, 5, 2) { fmt.print(i) } // 024
-len(range(0, 5))                         // 5
-```
-
-#### args
-
-Returns the script's argument list as an array of strings, as set by the host
-(`Program.SetArgs`) or the CLI (arguments after `--`).
-
-```golang
-args() // ["script.rumo", "foo"]
-```
-
-#### stop
-
-Stops the current routine (and its descendant routines). See
-[routine](#routines).
-
-#### chan
-
-Creates a channel. See [chan](#channels) for the full channel surface.
-
-```golang
-ch := chan(8) // buffered channel with capacity 8
-```
-
-#### is_string
-Returns `true` if the object's type is string. Or it returns `false`.
-
-#### is_int
-Returns `true` if the object's type is int. Or it returns `false`.
-
-#### is_int8
-Returns `true` if the object's type is int8. Or it returns `false`.
-
-#### is_int16
-Returns `true` if the object's type is int16. Or it returns `false`.
-
-#### is_int32
-Returns `true` if the object's type is int32. Or it returns `false`.
-
-#### is_int64
-Returns `true` if the object's type is int64. Or it returns `false`.
-
-#### is_uint
-Returns `true` if the object's type is uint. Or it returns `false`.
-
-#### is_uint8
-Returns `true` if the object's type is uint8. Or it returns `false`.
-
-#### is_uint16
-Returns `true` if the object's type is uint16. Or it returns `false`.
-
-#### is_uint32
-Returns `true` if the object's type is uint32. Or it returns `false`.
-
-#### is_uint64
-Returns `true` if the object's type is uint64. Or it returns `false`.   
-
-#### is_byte
-Returns `true` if the object's type is byte. Or it returns `false`.
-
-#### is_bool
-Returns `true` if the object's type is bool. Or it returns `false`.
-
-#### is_float
-Returns `true` if the object's type is a float, of either width
-(`float32` or `float64`). Or it returns `false`.
-
-#### is_float32
-Returns `true` if the object's type is float32. Or it returns `false`.
-
-#### is_float64
-Returns `true` if the object's type is float64. Or it returns `false`.
-
-#### is_double
-Returns `true` if the object's type is double. Or it returns `false`.
-
-#### is_rune
-Returns `true` if the object's type is rune. Or it returns `false`.
-
-#### is_char
-Returns `true` if the object's type is char. It is an alias of `is_rune`.
-
-#### is_bytes
-Returns `true` if the object's type is bytes. Or it returns `false`.
-
-#### is_error
-Returns `true` if the object's type is error. Or it returns `false`.
-
-#### is_undefined
-Returns `true` if the object's type is undefined. Or it returns `false`.
-
-#### is_function
-Returns `true` if the object's type is function or closure. Or it returns
-`false`. Note that `is_function` returns `false` for builtin functions and
-user-provided callable objects.
-
-#### is_callable
-Returns `true` if the object is callable (e.g. function, closure, builtin
-function, or user-provided callable objects). Or it returns `false`.
-
-#### is_array
-Returns `true` if the object's type is array. Or it returns `false`.
-
-#### is_map
-Returns `true` if the object's type is map. Or it returns `false`.
-
-#### is_iterable
-Returns `true` if the object's type is iterable: array, map, string, bytes and
-range objects are iterable types in rumo.
-
-#### is_frozen
-Returns `true` if the object is frozen. Or it returns `false`. Frozen objects are
-immutable and their content cannot be changed.
+| Group | Builtins |
+|:--|:--|
+| Collections | `len`, `copy`, `append`, `delete`, `splice` |
+| Conversions | `string`, `int`, `int8`, `int16`, `int32`, `int64`, `uint`, `uint8`, `uint16`, `uint64`, `byte`, `bool`, `float`, `float32`, `float64`, `double`, `char`, `rune`, `bytes`, `error`, `array`, `map` |
+| Predicates | the `is_*` functions listed under [values and types](#values-and-types) |
+| Formatting | `format`, `type_name` |
+| Runtime | `range`, `args`, `stop`, `chan` |
+| Mutability | `freeze`, `melt`, `is_frozen` |
+
+`append` and `splice` return or mutate arrays, `delete` removes map keys, `range`
+builds an iterable range object, `args` exposes the script arguments, and
+`freeze`/`melt` toggle immutability of arrays and maps.
 
 ### Format verbs
 
-The format 'verbs' are derived from Go's but are simpler.
+`format(verb, args...)` and the `fmt` module use Go-style verbs:
 
-#### The verbs
+| Verbs | Meaning |
+|:--|:--|
+| `%v` `%T` `%%` | default value, Go-style type name, literal percent |
+| `%t` | boolean |
+| `%b` `%c` `%d` `%o` `%O` `%q` `%x` `%X` `%U` | integer bases, character, quoted, unicode |
+| `%e` `%E` `%f` `%F` `%g` `%G` | float notations |
+| `%s` `%q` `%x` `%X` | string and bytes |
 
-#### General
+Width and precision (`%8.2f`, `%-6s`, `%.3s`) and the flags `+ - # 0` and a space
+are supported; a width beyond the VM's format limit is an error rather than a
+huge allocation.
 
-```
-%v  the value in a default format
-%T  a Go-syntax representation of the type of the value
-%%  a literal percent sign; consumes no value
-```
+### Embedded files
 
-#### Boolean
+`//embed` bakes files into the bytecode at compile time; no file I/O happens at
+run time. The placeholder on the right-hand side selects the result type:
 
-```
-%t  the word true or false
-```
+| Placeholder | Result |
+|:--|:--|
+| `""` | one file as a string |
+| `bytes("")` | one file as bytes |
+| `{}` | many files as a map of strings |
+| `bytes({})` | many files as a map of bytes |
 
-#### Integer
-
-```
-%b  base 2
-%c  the character represented by the corresponding Unicode code point
-%d  base 10
-%o  base 8
-%O  base 8 with 0o prefix
-%q  a single-quoted character literal safely escaped with Go syntax.
-%x  base 16, with lower-case letters for a-f
-%X  base 16, with upper-case letters for A-F
-%U  Unicode format: U+1234; same as "U+%04X"
-```
-
-#### Float
-
-```
-%b  decimalless scientific notation with exponent a power of two,
-in the manner of Go's strconv.FormatFloat with the 'b' format,
-e.g. -123456p-78
-%e  scientific notation, e.g. -1.234456e+78
-%E  scientific notation, e.g. -1.234456E+78
-%f  decimal point but no exponent, e.g. 123.456
-%F  synonym for %f
-%g  %e for large exponents, %f otherwise. Precision is discussed below.
-%G  %E for large exponents, %F otherwise
-%x  hexadecimal notation (with decimal power of two exponent), e.g. -0x1.23abcp+20
-%X  upper-case hexadecimal notation, e.g. -0X1.23ABCP+20
+```golang
+//embed templates/*.html
+pages := {}
 ```
 
-#### String and bytes
-
-```
-%s  the uninterpreted bytes of the string or slice
-%q  a double-quoted string safely escaped with Go syntax
-%x  base 16, lower-case, two characters per byte
-%X  base 16, upper-case, two characters per byte
-```
-
-#### Default format for %v
-
-```
-Bool:                    %t
-Int:                     %d
-Float:                   %g
-String:                  %s
-```
-
-#### Compound objects
-
-```
-Array:              [elem0 elem1 ...]
-Maps:               {key1:value1 key2:value2 ...}
-```
-
-#### Width and precision
-
-Width is specified by an optional decimal number immediately preceding the verb.
-If absent, the width is whatever is necessary to represent the value.
-
-Precision is specified after the (optional) width by a period followed by a
-decimal number. If no period is present, a default precision is used. A period
-with no following number specifies a precision of zero.
-Examples:
-```
-%f     default width, default precision
-%9f    width 9, default precision
-%.2f   default width, precision 2
-%9.2f  width 9, precision 2
-%9.f   width 9, precision 0
-```
-
-Width and precision are measured in units of Unicode code points.  Either or
-both of the flags may be replaced with the character '*', causing their values
-to be obtained from the next operand (preceding the one to format), which must
-be of type Int.
-
-For most values, width is the minimum number of runes to output, padding the
-formatted form with spaces if necessary.
-
-For Strings and Bytes, however, precision limits the length of the input to be
-formatted (not the size of the output), truncating if necessary. Normally it is
-measured in units of Unicode code points, but for these types when formatted
-with the %x or %X format it is measured in bytes.
-
-For floating-point values, width sets the minimum width of the field and
-precision sets the number of places after the decimal, if appropriate, except
-that for %g/%G precision sets the maximum number of significant digits
-(trailing zeros are removed).
-
-For example, given 12.345 the format %6.3f prints 12.345 while %.3g prints 12.3.
-
-The default precision for %e, %f and %#g is 6; for %g it is the smallest number
-of digits necessary to identify the value uniquely.
-
-For complex numbers, the width and precision apply to the two components
-independently and the result is parenthesized, so %f applied to 1.2+3.4i
-produces (1.200000+3.400000i).
-
-#### Other flags
-
-```
-+   always print a sign for numeric values;
-guarantee ASCII-only output for %q (%+q)
--   pad with spaces on the right rather than the left (left-justify the field)
-#   alternate format: add leading 0b for binary (%#b), 0 for octal (%#o),
-0x or 0X for hex (%#x or %#X);
-for %q, print a raw (backquoted) string if strconv.CanBackquote returns true;
-always print a decimal point for %e, %E, %f, %F, %g and %G;
-do not remove trailing zeros for %g and %G;
-write e.g. U+0078 'x' if the character is printable for %U (%#U).
-' ' (space) leave a space for elided sign in numbers (% d);
-put spaces between bytes printing strings or slices in hex (% x, % X)
-0   pad with leading zeros rather than spaces;
-for numbers, this moves the padding after the sign
-```
-
-Flags are ignored by verbs that do not expect them.
-For example there is no alternate decimal format, so %#d and %d behave
-identically.
-
-
-
-### Embedding files
-
-#### Overview
-
-Rumo supports compile-time file embedding inspired by Go's `//go:embed`
-directive. By placing a special `//embed` comment directly above a `:=`
-variable declaration, the compiler reads the referenced file(s) from disk at
-**compile time** and bakes their contents into the compiled bytecode as
-constants. No file I/O happens at runtime.
-
-The format of the directive is:
-
-```
-//embed <pattern> [pattern …]
-```
-
-where each `pattern` is a file path or a [glob pattern](#glob-patterns)
-relative to the directory of the source file being compiled.
-
-The **type** of the embedded data is determined by the placeholder expression
-on the right-hand side of the `:=` declaration:
-
-| Placeholder | Result type            | Use case                            |
-|-------------|------------------------|-------------------------------------|
-| `""`        | `string`               | Single file contents as a string    |
-| `bytes("")` | `bytes`                | Single file contents as a byte slice|
-| `{}`        | `map` of `string`      | Multiple files, values are strings  |
-| `bytes({})` | `map` of `bytes`       | Multiple files, values are bytes    |
-
----
-
-#### Enabling embed
-
-Embed directives are resolved relative to the **source file directory**.
-
-When you compile through `rumo.Script`, that directory is configured for you:
-the script's filesystem is rooted at the entrypoint's directory and `Compile`
-hands that directory to the compiler.
-
-```go
-s := rumo.NewScript(rumo.MapFS(files), "main.rumo")
-compiled, err := s.Compile()
-```
-
-The CLI works the same way, so `rumo run script.rumo` resolves `//embed`
-directives without any extra setup.
-
-If you drive `vm.Compiler` directly you must set the directory yourself with
-`Compiler.SetImportDir(dir)`, and point `Compiler.SetImportFS(fsys)` at the
-same tree when you compile from a virtual filesystem. A script with an
-`//embed` directive compiled with neither set fails with:
-
-```
-embed: file embed is not available (no source directory)
-```
-
----
-
-#### Embedding a single file as string
-
-Place `//embed <file>` immediately above a `:=` assignment whose right-hand
-side is an empty string literal `""`. The variable will hold the full UTF-8
-text content of the file.
-
-```rumo
-//embed templates/header.html
-header := ""
-
-fmt.println(header)
-```
-
-The variable `header` is a **string** constant at runtime.
-
----
-
-#### Embedding a single file as bytes
-
-Use `bytes("")` as the placeholder to receive the raw file content as a
-`bytes` value instead of a string.
-
-```rumo
-//embed assets/logo.png
-logoData := bytes("")
-
-fmt.println(len(logoData), "bytes read")
-```
-
-The variable `logoData` is a **bytes** constant at runtime.
-
----
-
-#### Embedding multiple files as a map of strings
-
-Use an empty map literal `{}` as the placeholder to embed all files matching
-one or more patterns. The result is a **map** where each key is the file's
-path relative to the source directory and each value is the file's text
-content as a string.
-
-```rumo
-//embed docs/*.md
-docs := {}
-
-for name, content in docs {
-    fmt.println(name, "->", len(content), "chars")
-}
-```
-
----
-
-#### Embedding multiple files as a map of bytes
-
-Use `bytes({})` as the placeholder to get the same map but with raw `bytes`
-values instead of strings.
-
-```rumo
-//embed assets/*.png
-images := bytes({})
-
-for name, data in images {
-    fmt.println(name, "->", len(data), "bytes")
-}
-```
-
----
-
-#### Glob patterns
-
-Each pattern after `//embed` is expanded at compile time using standard
-[filepath.Glob](https://pkg.go.dev/path/filepath#Glob) rules. Glob patterns
-are relative to the source file's directory.
-
-| Pattern        | Matches                                              |
-|----------------|------------------------------------------------------|
-| `hello.txt`    | Exactly the file `hello.txt`                         |
-| `*.md`         | All `.md` files in the source directory              |
-| `docs/*.html`  | All `.html` files inside the `docs/` subdirectory   |
-| `config.json`  | Exactly the file `config.json`                       |
-
-> **Note:** Recursive glob (`**`) is not supported — `filepath.Glob` only
-> matches files in the single directory specified by the pattern. To embed
-> files from multiple subdirectories, list each pattern explicitly.
-
-Absolute paths are never allowed and produce a compile error.
-
----
-
-#### Multiple patterns
-
-A single `//embed` directive can list several patterns separated by
-whitespace. All matched files are merged into the result.
-
-Single-file embed with a precise path (no glob needed):
-
-```rumo
-//embed README.md
-readme := ""
-```
-
-Multi-file embed combining a glob and an exact file:
-
-```rumo
-//embed src/*.rumo lib/helpers.rumo
-sources := {}
-```
-
-The resulting map contains entries for every file matched by **any** of the
-listed patterns.
-
----
-
-#### Map keys
-
-When embedding multiple files, the key for each entry in the result map is the
-path of the matched file **relative to the source file's directory**, with
-forward slashes (`/`) as the separator regardless of the host operating system.
-
-For example, if the source file lives in `/project/scripts/` and the pattern
-`data/*.json` matches `/project/scripts/data/config.json`, the map key will
-be `data/config.json`.
-
-```rumo
-//embed data/*.json
-configs := {}
-
-cfgText := configs["data/config.json"]
-```
-
----
-
-#### Errors
-
-The following conditions cause a **compile-time** error:
-
-| Condition | Error message |
-|-----------|---------------|
-| No import directory configured on `vm.Compiler` | `embed: file embed is not available (no source directory)` |
-| No patterns listed in the directive | `embed: no patterns specified` |
-| A pattern matches no files | `embed: no files matched pattern "..."` |
-| An invalid glob pattern | `embed: invalid glob pattern "...": ...` |
-| An absolute path used as a pattern | `embed: absolute paths are not allowed: ...` |
-| A glob matches >1 file but the placeholder is a scalar (`""` / `bytes("")`) | `embed: single-file embed matched N files (expected 1)` |
-| More than one variable on the left-hand side | `embed: exactly one variable must be on the left-hand side` |
-| `//embed` used above a non-`:=` statement | *(directive is silently ignored — only `:=` declarations are affected)* |
-
-Because all errors are caught at compile time, a successfully compiled script
-is guaranteed to have its embedded data available with no possibility of
-missing-file errors at runtime.
+Patterns are globs relative to the source file's directory (recursive `**` is not
+supported); map keys use forward slashes. Absolute paths, unmatched patterns and
+a multi-file match for a single-file placeholder are compile-time errors.
 
 ### Differences from Go
 
-rumo uses Go-like syntax but is not Go-compatible. It has structs, channels,
-routines (`start`), switch/select, goto, defer, tuple assignment, and variadic
-functions, but it does not have Go's declaration syntax, imaginary values,
-Go pointers, panic, or type assertions.
+rumo deliberately borrows Go's syntax without copying its semantics. It adds
+structs, routines (`start`), channels and `select`, `switch`, `goto`, `defer`,
+tuple assignment and variadics — to the extent described above — but has no
+declaration syntax, imaginary values, Go pointers, `panic`, or type assertions.
 
 ## Standard library
 
-- [`os`](std/os/README.md): platform-independent interface to operating system functionality.
-- [`text`](std/text/README.md): regular expressions, string conversion, and manipulation
-- [`math`](std/math/README.md): mathematical constants and functions
-- [`time`](std/time/README.md): time-related functions
-- [`rand`](std/rand/README.md): random functions
-- [`fmt`](std/fmt/README.md): formatting functions
-- [`json`](std/json/README.md): JSON functions
-- [`enum`](std/enum/README.md): enumeration functions
-- [`hex`](std/hex/README.md): hex encoding and decoding functions
-- [`base64`](std/base64/README.md): base64 encoding and decoding functions
-- [`crand`](std/crand/README.md): cryptographic randomness
-- [`sort`](std/sort/README.md): sorting helpers
-- [`hash`](std/hash/README.md): cryptographic digests and HMAC
-- [`url`](std/url/README.md): URL escaping helpers
-- [`path`](std/path/README.md): slash-separated path helpers
-- [`sys`](std/sys/README.md): operating-system and runtime information
+Each module ships with its own reference next to the code:
+
+- [`os`](std/os/README.md) — files, processes, environment
+- [`text`](std/text/README.md) — regular expressions and string helpers
+- [`math`](std/math/README.md) — constants and mathematical functions
+- [`time`](std/time/README.md) — clocks, durations and formatting
+- [`rand`](std/rand/README.md) — fast pseudo-random numbers
+- [`crand`](std/crand/README.md) — cryptographically secure randomness
+- [`fmt`](std/fmt/README.md) — printing and formatting
+- [`json`](std/json/README.md) — JSON encoding and decoding
+- [`enum`](std/enum/README.md) — iterable helpers (`each`, `map`, `filter`, ...)
+- [`hex`](std/hex/README.md), [`base64`](std/base64/README.md) — encodings
+- [`sort`](std/sort/README.md) — sorting and binary search
+- [`hash`](std/hash/README.md) — digests and HMAC
+- [`url`](std/url/README.md), [`path`](std/path/README.md) — escaping and paths
+- [`sys`](std/sys/README.md) — OS and runtime information
+
+Only the modules a host imports are linked in; pass a module map to
+`Script.SetImports` or `rumo.GetModuleMap(...)`.
 
 ## Sandbox and limits
 
-Scripts are untrusted by default:
+Scripts are untrusted until the host says otherwise:
 
-- **Permissions.** `vm.Permissions` starts with every capability denied: no file
-  read/write/stat, no environment read/write, no `chdir`, no process execution
-  and no `os.exit`. Grant capabilities for trusted scripts with
-  `script.SetPermissions(vm.UnrestrictedPermissions())`, or build a narrower set
-  from `vm.Permissions{...}`.
-- **Resource limits.** `SetMaxAllocs`, `SetMaxStringLen` and `SetMaxBytesLen`
-  (plus `MaxRoutines`/`MaxFrames`/stack size in `vm.Config`) bound what a script
-  can allocate and how deep it can recurse.
+- **Permissions.** The zero `vm.Permissions` denies file read/write/stat,
+  environment read/write, `chdir`, process execution and `os.exit`. Grant all of
+  them with `SetPermissions(vm.UnrestrictedPermissions())`, or build a narrower
+  set field by field.
+- **Limits.** `SetMaxAllocs`, `SetMaxStringLen` and `SetMaxBytesLen`, plus
+  `MaxRoutines`, `MaxFrames` and the stack size in `vm.Config`, bound what a
+  script can allocate and how deep it can recurse.
 - **Interruption.** `Program.RunContext` and `routine.stop()` abort a running
-  script; the VM observes context cancellation between instructions.
-- **Isolation.** `Program.Clone()` gives every instance its own globals, streams
-  and limits, so one compiled program can safely serve concurrent requests.
+  script; the VM checks for cancellation between instructions.
+- **Isolation.** `Program.Clone()` gives each instance its own globals, streams,
+  limits and permissions, so one compiled program can serve concurrent requests.
 
 ## Documentation
 
 - [CLI reference](cmd/README.md)
-- [Standard library](#standard-library) — one README per module under `std/<name>/`
-- [Developer guide](AGENTS.md) — host embedding API, custom object types, sandboxing
+- [Standard library](#standard-library) — one `README.md` per module under `std/`
+- [Developer guide](AGENTS.md) — host embedding API, custom object types, sandbox
+  matrix, internal layout and conventions
 
 ## Building
 
 ```bash
-make test       # run tests (writes build/coverage.out)
-make install    # install build/test tools
-make build      # build for current platform
-make release    # build for all platforms
-make stdlib     # regenerate stdlib.go and std/*/README.md
-make wasm       # build the js/wasm runtime + browser bundle into build/web/
-make serve      # build and serve the js/wasm runtime at http://localhost:8080
-make lint       # run go vet
+make test        # gotestsum + race + coverage + CLI end-to-end
+make lint        # go vet ./...
+make stdlib      # regenerate stdlib.go and std/*/README.md
+make build       # build the CLI for this platform
+make release     # cross-compile every release target
+make wasm        # js/wasm runtime plus the browser bundle in build/web/
+make serve       # build then serve build/web/ locally
+make docs        # assemble the documentation bundle
+make fmt         # gofmt the tree
 ```
 
-The `js/wasm` target produces a plain Go webassembly binary that runs in the
-browser like any other Go wasm module (GOMAXPROCS=1 semantics): script routines
-are in-process goroutines, and the bundled page hosts the runtime in a worker.
-Load `build/web/index.html` through any static file server and use the `rumo`
-JavaScript API to run scripts in the browser.
+`make test` writes `build/coverage.out`, which CI uploads to Codecov.
 
-## Fork / Credits
+The `js/wasm` target is an ordinary Go wasm binary with `GOMAXPROCS=1` semantics:
+script routines are in-process goroutines and the bundled page hosts the runtime
+in a worker. Serve `build/web/` from any static file server and drive it through
+the JavaScript API.
 
-This is a continuation of the [github.com/d5/tengo](https://github.com/d5/tengo)
-project starting at [pull request #330](https://github.com/d5/tengo/pull/330)
-implementing go routines and channels. Special thanks goes to
-[d5](https://github.com/d5/) for his work on the tengo language and
-[Bai-Yingjie](https://github.com/Bai-Yingjie) for implementing the foundation of
-concurrency while retaining the original tests of the project.
+## Credits
+
+rumo continues [github.com/d5/tengo](https://github.com/d5/tengo) from
+[pull request #330](https://github.com/d5/tengo/pull/330), which added Go
+routines and channels. Thanks to [d5](https://github.com/d5/) for the tengo
+language and to [Bai-Yingjie](https://github.com/Bai-Yingjie) for the foundation
+of the concurrency implementation and its tests.
