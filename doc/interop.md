@@ -24,7 +24,7 @@ your code,
 [Script Variables](https://godoc.org/github.com/malivvan/rumo#Variable) to Script,
 - compile or directly run the script,
 - retrieve _output_ values from the
-[Compiled](https://godoc.org/github.com/malivvan/rumo#Compiled) instance.
+[Program](https://godoc.org/github.com/malivvan/rumo#Program) instance.
 
 The following is an example where a rumo script is compiled and run with no
 input/output variables.
@@ -43,7 +43,7 @@ print(reduce([1, 2, 3], func(x, s) { s += x }))
 `
 
 func main() {
-    s := rumo.NewScript([]byte(code))
+    s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(code)}), "main.rumo")
     if _, err := s.Run(); err != nil {
         panic(err)
     }
@@ -62,7 +62,7 @@ import (
 )
 
 func main() {
-    s := rumo.NewScript([]byte(`a := b + 20`))
+    s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(`a := b + 20`)}), "main.rumo")
 
     // define variable 'b'
     _ = s.Add("b", 10)
@@ -98,13 +98,13 @@ A variable `b` is defined by the user before compilation using
 [Script.Add](https://godoc.org/github.com/malivvan/rumo#Script.Add) function. Then a
 compiled bytecode `c` is used to execute the bytecode and get the value of
 global variables. In this example, the value of global variable `a` is read
-using [Compiled.Get](https://godoc.org/github.com/malivvan/rumo#Compiled.Get)
+using [Program.Get](https://godoc.org/github.com/malivvan/rumo#Program.Get)
 function. See
 [documentation](https://godoc.org/github.com/malivvan/rumo#Variable) for the
 full list of variable value functions.
 
 Value of the global variables can be replaced using
-[Compiled.Set](https://godoc.org/github.com/malivvan/rumo#Compiled.Set) function.
+[Program.Set](https://godoc.org/github.com/malivvan/rumo#Program.Set) function.
 But it will return an error if you try to set the value of un-defined global
 variables _(e.g. trying to set the value of `x` in the example)_.  
 
@@ -147,25 +147,25 @@ more details.
 To securely compile and execute _potentially_ unsafe script code, you can use
 the following Script functions.
 
-### Script.SetImports(modules *objects.ModuleMap)
+### Script.SetImports(modules *vm.ModuleMap)
 
 SetImports sets the import modules with corresponding names. Script **does not**
 include any modules by default. You can use this function to include the
 [Standard Library](stdlib.md).
 
 ```golang
-s := rumo.NewScript([]byte(`math := import("math"); a := math.abs(-19.84)`))
+s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(`math := import("math"); a := math.abs(-19.84)`) }), "main.rumo")
 
-s.SetImports(std.GetModuleMap("math"))
+s.SetImports(rumo.GetModuleMap("math"))
 // or, to include all stdlib at once
-s.SetImports(std.GetModuleMap(std.AllModuleNames()...))
+s.SetImports(rumo.Modules())
 ```
 
 You can also include rumo's written module using `objects.SourceModule`
 (which implements `objects.Importable`).
 
 ```golang
-s := rumo.NewScript([]byte(`double := import("double"); a := double(20)`))
+s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(`double := import("double"); a := double(20)`) }), "main.rumo")
 
 mods := rumo.NewModuleMap()
 mods.AddSourceModule("double", []byte(`export func(x) { return x * 2 }`))
@@ -178,38 +178,27 @@ SetMaxAllocs sets the maximum number of object allocations. Note this is a
 cumulative metric that tracks only the object creations. Set this to a negative
 number (e.g. `-1`) if you don't need to limit the number of allocations.
 
-### Script.EnableFileImport(enable bool)
+### Script.SetMaxStringLen / Script.SetMaxBytesLen
 
-EnableFileImport enables or disables module loading from the local files. It's
-disabled by default.
-
-### rumo.MaxStringLen
-
-Sets the maximum byte-length of string values. This limit applies to all
-running VM instances in the process. Also it's not recommended to set or update
-this value while any VM is executing.
-
-### rumo.MaxBytesLen
-
-Sets the maximum length of bytes values. This limit applies to all running VM
-instances in the process. Also it's not recommended to set or update this value
-while any VM is executing.
+Set the maximum string/bytes length for the compiled script. File imports are
+resolved through the `fs.FS` passed to `NewScript`; there is no separate
+enable-file-import switch.
 
 ## Concurrency
 
-A compiled script (`Compiled`) can be used to run the code multiple
+A compiled script (`Program`) can be used to run the code multiple
 times by a goroutine. If you want to run the compiled script by multiple
-goroutine, you should use `Compiled.Clone` function to make a copy of Compiled
+goroutine, you should use `Program.Clone` function to make a copy of Compiled
 instances.
 
-### Compiled.Clone()
+### Program.Clone()
 
 Clone creates a new copy of Compiled instance. Cloned copies are safe for
 concurrent use by multiple goroutines. 
 
 ```golang
 for i := 0; i < concurrency; i++ {
-    go func(compiled *rumo.Compiled) {
+    go func(compiled *rumo.Program) {
         // inputs
         _ = compiled.Set("a", rand.Intn(10))
         _ = compiled.Set("b", rand.Intn(10))

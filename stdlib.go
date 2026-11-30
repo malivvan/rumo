@@ -6,14 +6,18 @@ import (
 	"github.com/malivvan/rumo/std/base64"
 	"github.com/malivvan/rumo/std/crand"
 	"github.com/malivvan/rumo/std/fmt"
+	"github.com/malivvan/rumo/std/hash"
 	"github.com/malivvan/rumo/std/hex"
 	"github.com/malivvan/rumo/std/json"
 	"github.com/malivvan/rumo/std/math"
 	"github.com/malivvan/rumo/std/os"
+	"github.com/malivvan/rumo/std/path"
 	"github.com/malivvan/rumo/std/rand"
+	sortmod "github.com/malivvan/rumo/std/sort"
 	"github.com/malivvan/rumo/std/sys"
 	"github.com/malivvan/rumo/std/text"
 	"github.com/malivvan/rumo/std/time"
+	"github.com/malivvan/rumo/std/url"
 	"github.com/malivvan/rumo/vm"
 	"github.com/malivvan/rumo/vm/module"
 )
@@ -23,14 +27,18 @@ var BuiltinModules = map[string]*module.BuiltinModule{
 	"base64":   base64.Module,
 	"crand":   crand.Module,
 	"fmt":   fmt.Module,
+	"hash":   hash.Module,
 	"hex":   hex.Module,
 	"json":   json.Module,
 	"math":   math.Module,
 	"os":   os.Module,
+	"path":   path.Module,
 	"rand":   rand.Module,
+	"sort":   sortmod.Module,
 	"sys":   sys.Module,
 	"text":   text.Module,
 	"time":   time.Module,
+	"url":   url.Module,
 }
 
 // SourceModules are source type standard library modules.

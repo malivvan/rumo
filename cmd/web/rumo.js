@@ -191,11 +191,15 @@
 
         async run(source, opts) {
             const handle = await this._runInWorker("run", { source: encode(source) }, opts);
+            handle.done.cancel = handle.cancel;
+            handle.done.id = handle.id;
             return handle.done;
         }
 
         async runCompiled(bytes, opts) {
             const handle = await this._runInWorker("runCompiled", { bytecode: bytes }, opts);
+            handle.done.cancel = handle.cancel;
+            handle.done.id = handle.id;
             return handle.done;
         }
 

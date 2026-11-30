@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -478,5 +479,49 @@ func TestSplitArgsHandlesSeparator(t *testing.T) {
 				t.Errorf("splitArgs(%v): scripts[%d]=%q, want %q", tc.in, i, scripts[i], s)
 			}
 		}
+	}
+}
+
+// TestRunCompiledFileExecutesOnlyOnce restores coverage for running a compiled
+// bytecode file through the CLI entry point.
+func TestRunCompiledFileExecutesOnlyOnce(t *testing.T) {
+	dir := t.TempDir()
+	sourceFile := filepath.Join(dir, "script.rumo")
+	compiledFile := filepath.Join(dir, "script.out")
+	src := `fmt := import("fmt"); fmt.print("x")`
+	if err := os.WriteFile(sourceFile, []byte(src), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if err := rumo.CompileOnly(sourceFile, compiledFile); err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+
+	oldStdout := os.Stdout
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = pw
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), []string{compiledFile}, strings.NewReader(""), &stdout, &stderr)
+	_ = pw.Close()
+	os.Stdout = oldStdout
+	outBytes, _ := io.ReadAll(pr)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if got := string(outBytes); got != "x" {
+		t.Fatalf("compiled program output = %q, want %q", got, "x")
+	}
+
+	// Malformed compiled files must fail cleanly.
+	bad := filepath.Join(dir, "bad.out")
+	if err := os.WriteFile(bad, []byte("not bytecode"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(context.Background(), []string{bad}, strings.NewReader(""), &stdout, &stderr); code == 0 {
+		t.Fatal("expected malformed compiled file to fail")
 	}
 }

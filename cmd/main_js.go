@@ -34,7 +34,6 @@ import (
 	"time"
 
 	"github.com/malivvan/rumo"
-	"github.com/malivvan/rumo/vm"
 )
 
 // ---------------------------------------------------------------------------
@@ -511,7 +510,7 @@ func runCompiled(ctx context.Context, data []byte, args []string, stdin io.Reade
 	if err := p.UnmarshalWithModules(data, rumo.Modules()); err != nil {
 		return err
 	}
-	p.SetArgs(append([]string{""}, args...))
+	p.SetArgs(append([]string{"compiled"}, args...))
 	if stdin != nil {
 		p.SetStdin(stdin)
 	}
@@ -1006,7 +1005,7 @@ func installVMHostBridge() {
 					portError(port, data.Get("id"), "vm-host: already running")
 					return nil
 				}
-				go runOneVM(port, data, op.String() == "runVMCompiled", &cancel, &cancelM)
+				go runOneVM(port, data, op.String() == "runVMCompiled", &cancel, &cancelM, &running)
 			case "cancel":
 				cancelM.Lock()
 				if cancel != nil {
@@ -1032,7 +1031,8 @@ func installVMHostBridge() {
 // runOneVM executes a single VM in the per-VM SharedWorker. Output is streamed
 // back as `{type:"output",chunk}` messages; the final `{type:"done"}` message
 // includes the buffered output and error string (or null).
-func runOneVM(port js.Value, data js.Value, compiled bool, cancelOut *context.CancelFunc, cancelMu *sync.Mutex) {
+func runOneVM(port js.Value, data js.Value, compiled bool, cancelOut *context.CancelFunc, cancelMu *sync.Mutex, running *atomic.Bool) {
+	defer running.Store(false)
 	id := data.Get("id")
 
 	// stage shared-FS contents (sent by the page) into the local sharedFS so
@@ -1444,6 +1444,7 @@ func portSpawn(port js.Value, id js.Value, data js.Value) {
 		} else {
 			msg.Set("error", js.Null())
 		}
+		defer func() { _ = recover() }()
 		port.Call("postMessage", msg)
 	}()
 }

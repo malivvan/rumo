@@ -76,6 +76,9 @@ func TimeObject(t time.Time) *vm.Map {
 		"nanosecond":    &vm.BuiltinFunction{Name: "time.Time.nanosecond", Value: mkInt(int64(t.Nanosecond()))},
 		"unix":          &vm.BuiltinFunction{Name: "time.Time.unix", Value: mkInt(t.Unix())},
 		"unix_nano":     &vm.BuiltinFunction{Name: "time.Time.unix_nano", Value: mkInt(t.UnixNano())},
+		"unix_milli":    &vm.BuiltinFunction{Name: "time.Time.unix_milli", Value: mkInt(t.UnixMilli())},
+		"unix_micro":    &vm.BuiltinFunction{Name: "time.Time.unix_micro", Value: mkInt(t.UnixMicro())},
+		"zone_offset":   &vm.BuiltinFunction{Name: "time.Time.zone_offset", Value: mkInt(int64(func() int { _, off := t.Zone(); return off }()))},
 		"string":        &vm.BuiltinFunction{Name: "time.Time.string", Value: mkStr(t.String())},
 		"location":      &vm.BuiltinFunction{Name: "time.Time.location", Value: mkStr(t.Location().String())},
 		"is_zero":       &vm.BuiltinFunction{Name: "time.Time.is_zero", Value: mkBool(t.IsZero())},
@@ -187,6 +190,9 @@ var Module = module.NewBuiltin().
 	Func("time_nanosecond(t time) (n int)", timeAccessorInt(func(t time.Time) int64 { return int64(t.Nanosecond()) })).
 	Func("time_unix(t time) (s int)", timeAccessorInt(func(t time.Time) int64 { return t.Unix() })).
 	Func("time_unix_nano(t time) (n int)", timeAccessorInt(func(t time.Time) int64 { return t.UnixNano() })).
+	Func("time_unix_milli(t time) (n int)", timeAccessorInt(func(t time.Time) int64 { return t.UnixMilli() })).
+	Func("time_unix_micro(t time) (n int)", timeAccessorInt(func(t time.Time) int64 { return t.UnixMicro() })).
+	Func("time_zone_offset(t time) (seconds int)", timeAccessorInt(func(t time.Time) int64 { _, off := t.Zone(); return int64(off) })).
 	Func("time_format(t time, layout string) (s string)", timeFormatFn).
 	Func("is_zero(t time) (b bool)", isZeroFn).
 	Func("to_local(t time) (t time)", toLocalFn).

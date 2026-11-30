@@ -28,6 +28,8 @@ var Module = module.NewBuiltin().
 	Func("fields(s string) (ret array(string))																					returns a slice of strings split from s by white space", strings.Fields).
 	Func("has_prefix(s string, prefix string) (ret bool)																returns true if s begins with prefix", strings.HasPrefix).
 	Func("has_suffix(s string, suffix string) (ret bool)																returns true if s ends with suffix", strings.HasSuffix).
+	Func("index_byte(s string, b byte) (ret int)									returns the index of the first instance of byte b in s, or -1", textIndexByte).
+	Func("last_index_byte(s string, b byte) (ret int)								returns the index of the last instance of byte b in s, or -1", textLastIndexByte).
 	Func("index(s string, substr string) (ret int)																		returns the index of the first instance of substr in s, or -1 if substr is not present in s", strings.Index).
 	Func("index_any(s string, chars string) (ret int)																	returns the index of the first instance of any Unicode code point in chars in s, or -1 if no Unicode code point in chars is present in s", strings.IndexAny).
 	Func("join(arr [string], sep string) (ret string)																	returns the concatenation of the elements of arr separated by the separator sep", textJoin).
@@ -1196,4 +1198,34 @@ func doTextRegexpReplace(ctx context.Context, re *regexp.Regexp, src, repl strin
 		out += src[idx:]
 	}
 	return out, true
+}
+
+func textIndexByte(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	s, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	b, ok := vm.ToInt(args[1])
+	if !ok || b < 0 || b > 255 {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "byte", Found: args[1].TypeName()}
+	}
+	return &vm.Int{Value: int64(strings.IndexByte(s, byte(b)))}, nil
+}
+
+func textLastIndexByte(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	s, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	b, ok := vm.ToInt(args[1])
+	if !ok || b < 0 || b > 255 {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "byte", Found: args[1].TypeName()}
+	}
+	return &vm.Int{Value: int64(strings.LastIndexByte(s, byte(b)))}, nil
 }

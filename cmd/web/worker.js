@@ -6,7 +6,19 @@
 importScripts("./wasm_exec.js");
 
 const go = new Go();
-const wasmReady = WebAssembly.instantiateStreaming(fetch("./rumo.wasm"), go.importObject)
+function instantiateWasm() {
+    if (WebAssembly.instantiateStreaming) {
+        return WebAssembly.instantiateStreaming(fetch("./rumo.wasm"), go.importObject)
+            .catch(() => fetch("./rumo.wasm")
+                .then((r) => r.arrayBuffer())
+                .then((buf) => WebAssembly.instantiate(buf, go.importObject)));
+    }
+    return fetch("./rumo.wasm")
+        .then((r) => r.arrayBuffer())
+        .then((buf) => WebAssembly.instantiate(buf, go.importObject));
+}
+
+const wasmReady = instantiateWasm()
     .then((res) => {
         // go.run never resolves under normal use — main() calls select{}.
         // We deliberately don't await it; the Go side will wire onconnect

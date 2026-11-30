@@ -79,3 +79,13 @@ by running `rumo` with no arguments.
 ```bash
 rumo
 ```
+
+## Inspecting compiled files
+
+`rumo info <file>` (alias `stat`) reports the bytecode format version, body
+size, checksum, required modules, source files, and embedded files. Script
+arguments after the file (or after `--`) are forwarded to `args()`:
+
+```bash
+rumo run script.rumo -- one two
+```

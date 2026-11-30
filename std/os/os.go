@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 
 	stdtime "github.com/malivvan/rumo/std/time"
@@ -95,7 +96,11 @@ var Module = module.NewBuiltin().
 	Func("exec_look_path(file string) (result string)", module.Func(exec.LookPath)).
 	Func("exec(name string, args ...string) (command imap(command))", osExec).
 	Func("stat(name string) (fileinfo imap(fileinfo))", osStat).
-	Func("read_file(name string) (content bytes)", osReadFile)
+	Func("read_file(name string) (content bytes)", osReadFile).
+	Func("stdin() (content bytes)", osStdin).
+	Func("write_file(name string, data bytes|string) error", osWriteFile).
+	Func("append_file(name string, data bytes|string) error", osAppendFile).
+	Func("glob(pattern string) (matches array(string))", osGlob)
 
 func osExit(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 	if !vm.PermissionsFromContext(ctx).AllowExit {
@@ -423,6 +428,31 @@ func osGetenv(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 		return nil, vm.ErrStringLimit
 	}
 	return &vm.String{Value: value}, nil
+}
+
+func osStdin(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if len(args) != 0 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	v, ok := vm.VMFromContext(ctx)
+	if !ok || v.In == nil {
+		return &vm.Bytes{Value: []byte{}}, nil
+	}
+	limit := vm.ConfigFromContext(ctx).MaxBytesLen
+	var data []byte
+	var err error
+	if limit > 0 {
+		data, err = io.ReadAll(io.LimitReader(v.In, int64(limit)+1))
+		if err == nil && len(data) > limit {
+			return nil, vm.ErrBytesLimit
+		}
+	} else {
+		data, err = io.ReadAll(v.In)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &vm.Bytes{Value: data}, nil
 }
 
 func osReadFile(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
@@ -1098,4 +1128,85 @@ func makeOSProcess(proc *os.Process) *vm.Map {
 			},
 		},
 	}
+}
+
+func osDataArg(o vm.Object) ([]byte, bool) {
+	switch v := o.(type) {
+	case *vm.Bytes:
+		return v.Value, true
+	case *vm.String:
+		return []byte(v.Value), true
+	}
+	return nil, false
+}
+
+func osWriteFile(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	data, ok := osDataArg(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "bytes/string", Found: args[1].TypeName()}
+	}
+	if lim := vm.ConfigFromContext(ctx).MaxBytesLen; lim > 0 && len(data) > lim {
+		return nil, vm.ErrBytesLimit
+	}
+	return module.WrapError(os.WriteFile(name, data, 0o644)), nil
+}
+
+func osAppendFile(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileWrite {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 2 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	name, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	data, ok := osDataArg(args[1])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "second", Expected: "bytes/string", Found: args[1].TypeName()}
+	}
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return module.WrapError(err), nil
+	}
+	defer f.Close()
+	_, err = f.Write(data)
+	return module.WrapError(err), nil
+}
+
+func osGlob(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+	if !vm.PermissionsFromContext(ctx).AllowFileRead {
+		return nil, vm.ErrNotPermitted
+	}
+	if len(args) != 1 {
+		return nil, vm.ErrWrongNumArguments
+	}
+	pattern, ok := vm.ToString(args[0])
+	if !ok {
+		return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "string(compatible)", Found: args[0].TypeName()}
+	}
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return module.WrapError(err), nil
+	}
+	maxLen := vm.ConfigFromContext(ctx).MaxStringLen
+	arr := &vm.Array{Value: make([]vm.Object, 0, len(matches))}
+	for _, m := range matches {
+		if len(m) > maxLen {
+			return nil, vm.ErrStringLimit
+		}
+		arr.Value = append(arr.Value, &vm.String{Value: m})
+	}
+	return arr, nil
 }

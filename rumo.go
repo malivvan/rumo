@@ -166,6 +166,8 @@ type readLine struct {
 	stderr io.Writer
 	prompt string
 	buffer bytes.Buffer
+	reader *bufio.Reader
+	eof    bool
 }
 
 // maxREPLLineLen caps how large a single REPL input line may grow. A longer
@@ -177,10 +179,12 @@ func (rl *readLine) ReadLine() (line string, err error) {
 	if err != nil {
 		return "", err
 	}
-	r := bufio.NewReader(rl.stdin)
+	if rl.reader == nil {
+		rl.reader = bufio.NewReader(rl.stdin)
+	}
 	rl.buffer.Reset()
 	for {
-		part, readErr := r.ReadSlice('\n')
+		part, readErr := rl.reader.ReadSlice('\n')
 		rl.buffer.Write(part)
 		if readErr == nil {
 			break
@@ -190,6 +194,17 @@ func (rl *readLine) ReadLine() (line string, err error) {
 				return "", fmt.Errorf("input line exceeds %d bytes", maxREPLLineLen)
 			}
 			continue
+		}
+		if readErr == io.EOF {
+			if rl.eof {
+				return "", io.EOF
+			}
+			rl.eof = true
+			line = strings.TrimRight(rl.buffer.String(), "\r\n")
+			if line == "" {
+				return "", io.EOF
+			}
+			return line, nil
 		}
 		return "", readErr
 	}

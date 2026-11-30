@@ -349,6 +349,7 @@ func (v *VM) Abort() {
 	if !atomic.CompareAndSwapInt64(&v.aborting, 0, 1) {
 		return
 	}
+	v.emit("abort", nil)
 	v.childCtl.Lock()
 	v.cancel()
 	for cvm := range v.childCtl.vmMap {

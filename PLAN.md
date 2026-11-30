@@ -66,6 +66,18 @@
   cache; module registration has checked APIs, new common signatures, correct
   wrapper metadata, int32 constants, and multi-output export parsing. Generated
   stdlib docs were refreshed.
+- **Gate H (tests/CI/CLI/docs) — core complete.** REPL buffered input,
+  help/aliases/`--`/version handling, web sample, `.gitignore`, CI vet/wasm/
+  cross-build/freshness checks, release globs, `make docs`, compiled CLI tests,
+  script stdin, JS argv/running-flag/postMessage fixes, JS run cancellation,
+  WASM instantiation fallback, docs refresh, `sort`/`hash`/`url`/`path` modules,
+  text/math/time/os gap functions, observer/state APIs, and benchmarks are in
+  place. Browser harness tests, JS message-validation/leak sweeps, JS sandbox
+  option plumbing, full CSV/encoding modules, and some deterministic CLI
+  cancellation tests remain as follow-ups.
+- **Gate I (performance/tooling) — partial.** Hot-path benchmarks are added;
+  formatter/select/dedup/regex-cache/clone performance work and generated
+  editor metadata remain follow-ups.
 
 ---
 

@@ -82,4 +82,8 @@ os := import("os")
 - `exec(name string, args ...string) => imap(command`: )
 - `stat(name string) => imap(fileinfo`: )
 - `read_file(name string) => bytes`
+- `stdin() => bytes`
+- `write_file(name string, data bytes|string)`: error
+- `append_file(name string, data bytes|string)`: error
+- `glob(pattern string) => array(string`: )
 - `getgroups() => []int`

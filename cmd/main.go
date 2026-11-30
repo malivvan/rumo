@@ -34,10 +34,17 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	switch args[0] {
 	case "-h", "--help", "help":
-		usage(stderr)
+		usage(stdout)
 		return 0
 	case "version":
+		if len(args) != 1 {
+			_, _ = fmt.Fprintln(stderr, "usage: rumo version")
+			return 1
+		}
 		_, _ = fmt.Fprintln(stdout, rumo.Version())
+		return 0
+	case "repl":
+		rumo.RunREPL(ctx, stdin, stdout, stderr, rumo.AllModuleNames())
 		return 0
 	case "run":
 		if len(args) < 2 {
@@ -46,7 +53,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		file, scriptArgs := splitArgs(args[1:])
 		return runFile(ctx, file, scriptArgs, stderr)
-	case "build":
+	case "build", "compile":
 		switch len(args) {
 		case 2:
 			return buildFile(args[1], "", stdout, stderr)
@@ -56,7 +63,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			_, _ = fmt.Fprintln(stderr, "usage: rumo build <input_file> [output_file]")
 			return 1
 		}
-	case "info":
+	case "info", "stat":
 		if len(args) < 2 {
 			_, _ = fmt.Fprintln(stderr, "usage: rumo info <compiled_file>")
 			return 1
@@ -75,7 +82,17 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 }
 
 func usage(out io.Writer) {
-	_, _ = fmt.Fprintf(out, "usage: %s [run <file> | build <file> [output] | -o <output> <file> | info <compiled_file> | version]\n", os.Args[0])
+	_, _ = fmt.Fprintf(out, `usage: %s [command] [args...]
+
+With no command, starts the REPL.
+  rumo <file> [-- args...]        run a source or compiled file
+  rumo run <file> [-- args...]    run a source or compiled file
+  rumo build <file> [output]      compile a source file (alias: compile)
+  rumo -o <output> <file>         compile a source file to output
+  rumo info <compiled_file>       show compiled-file metadata (alias: stat)
+  rumo repl                       start the REPL
+  rumo version                    print the version
+`, os.Args[0])
 }
 
 func runFile(ctx context.Context, inputFile string, scriptArgs []string, errOut io.Writer) int {
@@ -107,11 +124,21 @@ func runFile(ctx context.Context, inputFile string, scriptArgs []string, errOut 
 // everything after it becomes scriptArgs. Otherwise all remaining args after the
 // file are treated as script args.
 func splitArgs(args []string) (file string, scriptArgs []string) {
-	file = args[0]
-	rest := args[1:]
-	for i, a := range rest {
+	if len(args) == 0 {
+		return "", nil
+	}
+	i := 0
+	if args[0] == "--" {
+		i++
+	}
+	if i >= len(args) {
+		return "", nil
+	}
+	file = args[i]
+	rest := args[i+1:]
+	for j, a := range rest {
 		if a == "--" {
-			return file, rest[i+1:]
+			return file, rest[j+1:]
 		}
 	}
 	return file, rest
@@ -121,7 +148,6 @@ func buildFile(inputFile, outputFile string, out, errOut io.Writer) int {
 	if outputFile == "" {
 		outputFile = basename(inputFile) + ".out"
 	}
-
 
 	if err := rumo.CompileOnly(inputFile, outputFile); err != nil {
 		_, _ = fmt.Fprintf(errOut, "Error compiling %s: %s\n", inputFile, err.Error())
@@ -141,7 +167,6 @@ func infoFile(path string, out, errOut io.Writer) int {
 	_, _ = fmt.Fprint(out, info)
 	return 0
 }
-
 
 func basename(s string) string {
 	s = filepath.Base(s)

@@ -172,7 +172,13 @@ func (t *SymbolTable) updateMaxDefs(numDefs int) {
 }
 
 func (t *SymbolTable) defineFree(original *Symbol) *Symbol {
-	// TODO: should we check duplicates?
+	for _, existing := range t.freeSymbols {
+		if existing.Name == original.Name {
+			if sym, ok := t.store[original.Name]; ok && sym.Scope == ScopeFree {
+				return sym
+			}
+		}
+	}
 	t.freeSymbols = append(t.freeSymbols, original)
 	symbol := &Symbol{
 		Name:  original.Name,

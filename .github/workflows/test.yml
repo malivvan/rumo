@@ -26,5 +26,15 @@ jobs:
         cache-dependency-path: './go.sum'
     - name: install
       run: make install/test
+    - name: vet and wasm checks
+      run: |
+        go vet ./...
+        GOOS=js GOARCH=wasm go vet ./cmd
+        GOOS=js GOARCH=wasm go build ./...
+        GOOS=linux GOARCH=386 go build ./...
+    - name: generated stdlib freshness
+      run: |
+        make stdlib
+        git diff --exit-code
     - name: run tests
       run: make test TEST_FORMAT=github-actions

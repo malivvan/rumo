@@ -38,6 +38,9 @@ var Module = module.NewBuiltin().
 	Func("exp2(x float) (r float)", math.Exp2).
 	Func("expm1(x float) (r float)", math.Expm1).
 	Func("floor(x float) (r float)", math.Floor).
+	Func("round(x float) (r float)", math.Round).
+	Func("round_to_even(x float) (r float)", math.RoundToEven).
+	Func("fma(x, y, z float) (r float)", math.FMA).
 	Func("gamma(x float) (r float)", math.Gamma).
 	Func("hypot(x, y float) (r float)", math.Hypot).
 	Func("ilogb(x float) (r int)", math.Ilogb).

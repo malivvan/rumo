@@ -6,17 +6,22 @@ rumo's syntax is designed to be familiar to Go developers while being a bit simp
 
 ## std library
 
-- [`cli`](stdlib-cli.md): declarative CLI framework for building command-line applications
-- [`os`](stdlib-os.md): platform-independent interface to operating system functionality.
-- [`text`](stdlib-text.md): regular expressions, string conversion, and manipulation
-- [`math`](stdlib-math.md): mathematical constants and functions
-- [`time`](stdlib-time.md): time-related functions
-- [`rand`](stdlib-rand.md): random functions
-- [`fmt`](stdlib-fmt.md): formatting functions
-- [`json`](stdlib-json.md): JSON functions
-- [`enum`](stdlib-enum.md): enumeration functions
-- [`hex`](stdlib-hex.md): hex encoding and decoding functions
-- [`base64`](stdlib-base64.md): base64 encoding and decoding functions
+- [`os`](std-os.md): platform-independent interface to operating system functionality.
+- [`text`](std-text.md): regular expressions, string conversion, and manipulation
+- [`math`](std-math.md): mathematical constants and functions
+- [`time`](std-time.md): time-related functions
+- [`rand`](std-rand.md): random functions
+- [`fmt`](std-fmt.md): formatting functions
+- [`json`](std-json.md): JSON functions
+- [`enum`](std-enum.md): enumeration functions
+- [`hex`](std-hex.md): hex encoding and decoding functions
+- [`base64`](std-base64.md): base64 encoding and decoding functions
+- [`crand`](std-crand.md): cryptographic randomness
+- [`sort`](std-sort.md): sorting helpers
+- [`hash`](std-hash.md): cryptographic digests and HMAC
+- [`url`](std-url.md): URL escaping helpers
+- [`path`](std-path.md): slash-separated path helpers
+- [`sys`](std-sys.md): operating-system and runtime information
 
 ## Values and Value Types
 
@@ -495,18 +500,7 @@ a := 5    // line comments
 
 ## Differences from Go
 
-Unlike Go, rumo does not have the following:
-
-- Declarations
-- Imaginary values
-- Structs
-- Pointers
-- Channels
-- Goroutines
-- Tuple assignment
-- Variable parameters
-- Switch statement
-- Goto statement
-- Defer statement
-- Panic
-- Type assertion
+rumo uses Go-like syntax but is not Go-compatible. It has structs, channels,
+routines (`start`), switch/select, goto, defer, tuple assignment, and variadic
+functions, but it does not have Go's declaration syntax, imaginary values,
+Go pointers, panic, or type assertions.

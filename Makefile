@@ -89,6 +89,13 @@ serve/js: js ## Build then serve build/web/ at http://localhost:$(JS_SERVE_PORT)
 	@echo "serving build/web/ at http://localhost:$(JS_SERVE_PORT) (Ctrl-C to stop)"
 	@cd build/web && python3 -m http.server $(JS_SERVE_PORT)
 
+.PHONY: docs
+docs: ## Generate documentation bundle and release notes
+	@mkdir -p build/docs
+	@cp -R doc/* build/docs/
+	@printf '# rumo %s\n\nSee the bundled documentation in this directory.\n' "$(VERSION)" > build/release.md
+	@echo "build/docs/ and build/release.md ready"
+
 .PHONY: clean
 clean: ## Clean build artifacts
 	@rm -rf ./build

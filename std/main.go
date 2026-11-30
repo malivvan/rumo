@@ -233,7 +233,11 @@ import (
 
 `)
 	for _, name := range builtins {
-		out.WriteString(fmt.Sprintf("	\"github.com/malivvan/rumo/std/%s\"\n", name))
+		if name == "sort" {
+			out.WriteString(fmt.Sprintf("	sortmod \"github.com/malivvan/rumo/std/%s\"\n", name))
+		} else {
+			out.WriteString(fmt.Sprintf("	\"github.com/malivvan/rumo/std/%s\"\n", name))
+		}
 	}
 	out.WriteString(`	"github.com/malivvan/rumo/vm"
 	"github.com/malivvan/rumo/vm/module"
@@ -243,7 +247,11 @@ import (
 // BuiltinModules are builtin type standard library modules.
 var BuiltinModules = map[string]*module.BuiltinModule{` + "\n")
 	for _, name := range builtins {
-		out.WriteString(fmt.Sprintf("	\"%s\":   %s.Module,\n", name, name))
+		ref := name
+		if name == "sort" {
+			ref = "sortmod"
+		}
+		out.WriteString(fmt.Sprintf("	\"%s\":   %s.Module,\n", name, ref))
 	}
 	out.WriteString("}\n")
 	out.WriteString(`

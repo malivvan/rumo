@@ -190,6 +190,8 @@ func Func(impl any) vm.CallableFunc {
 		return funcAFRI(f)
 	case func(float64, float64) float64:
 		return funcAFFRF(f)
+	case func(float64, float64, float64) float64:
+		return funcAFFFRF(f)
 	case func(int, float64) float64:
 		return funcAIFRF(f)
 	case func(float64, int) float64:
@@ -1390,5 +1392,22 @@ func funcAYRE(fn func([]byte) error) vm.CallableFunc {
 			return nil, vm.ErrInvalidArgumentType{Name: "first", Expected: "bytes(compatible)", Found: args[0].TypeName()}
 		}
 		return wrapError(fn(b)), nil
+	}
+}
+
+func funcAFFFRF(fn func(float64, float64, float64) float64) vm.CallableFunc {
+	return func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+		if len(args) != 3 {
+			return nil, vm.ErrWrongNumArguments
+		}
+		var vals [3]float64
+		for i := range vals {
+			v, ok := vm.ToFloat64(args[i])
+			if !ok {
+				return nil, vm.ErrInvalidArgumentType{Name: "argument", Expected: "float(compatible)", Found: args[i].TypeName()}
+			}
+			vals[i] = v
+		}
+		return &vm.Float64{Value: fn(vals[0], vals[1], vals[2])}, nil
 	}
 }

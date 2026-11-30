@@ -133,6 +133,9 @@ type Config struct {
 	// The zero value of Permissions denies all operations (deny-by-default);
 	// grant capabilities explicitly or use UnrestrictedPermissions().
 	Permissions Permissions
+
+	// Observer receives optional diagnostic events. Nil disables observability.
+	Observer Observer
 }
 
 // defaultCfg holds the canonical default limits as a value type.
