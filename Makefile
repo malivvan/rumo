@@ -138,7 +138,7 @@ report: ## Render $(BENCH_FILE) as a Markdown table in $(BENCH_MD)
 		echo 'Workload definitions and what each benchmark measures: see the'; \
 		echo 'benchmark blocks in the package test files.'; \
 	} > "$(BENCH_MD)"
-	@cat "$(BENCH_MD)"
+	@if [ "$(BENCH_MD)" != /dev/stdout ]; then cat "$(BENCH_MD)"; fi
 
 .PHONY: fmt
 fmt: ## Format code
