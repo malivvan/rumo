@@ -1156,4 +1156,3 @@ func TestCyclicStructures(t *testing.T) {
 	_ = arrC.Copy()
 	_ = vm.ToInterface(arrC)
 }
-

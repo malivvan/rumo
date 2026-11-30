@@ -24,21 +24,21 @@ import (
 
 // BuiltinModules are builtin type standard library modules.
 var BuiltinModules = map[string]*module.BuiltinModule{
-	"base64":   base64.Module,
-	"crand":   crand.Module,
-	"fmt":   fmt.Module,
+	"base64": base64.Module,
+	"crand":  crand.Module,
+	"fmt":    fmt.Module,
 	"hash":   hash.Module,
-	"hex":   hex.Module,
+	"hex":    hex.Module,
 	"json":   json.Module,
 	"math":   math.Module,
-	"os":   os.Module,
+	"os":     os.Module,
 	"path":   path.Module,
 	"rand":   rand.Module,
 	"sort":   sortmod.Module,
-	"sys":   sys.Module,
+	"sys":    sys.Module,
 	"text":   text.Module,
 	"time":   time.Module,
-	"url":   url.Module,
+	"url":    url.Module,
 }
 
 // SourceModules are source type standard library modules.

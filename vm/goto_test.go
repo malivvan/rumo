@@ -83,4 +83,3 @@ outer:
 	f()
 `, nil, "label 'outer' not defined")
 }
-

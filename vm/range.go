@@ -136,4 +136,3 @@ func (it *RangeIterator) Key() Object {
 func (it *RangeIterator) Value() Object {
 	return NewInt(rangeValueAt(it.start, it.stop, it.step, it.i-1))
 }
-

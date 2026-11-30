@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"go/format"
 	"log"
 	"os"
 	"path/filepath"
@@ -306,10 +307,16 @@ func GetExportMap(names ...string) map[string]map[string]*module.Export {
 `)
 
 	target := "stdlib.go"
-	if err := os.WriteFile(target, out.Bytes(), 0644); err != nil {
+	// Emit gofmt-clean source so the checked-in generated file passes
+	// `gofmt -l` and stays reproducible from this generator.
+	src, err := format.Source(out.Bytes())
+	if err != nil {
+		log.Fatalf("formatting %s: %v", target, err)
+	}
+	if err := os.WriteFile(target, src, 0644); err != nil {
 		log.Fatal(err)
 	}
-	println("generated " + target + " (" + strconv.Itoa(len(out.Bytes())) + ")")
+	println("generated " + target + " (" + strconv.Itoa(len(src)) + ")")
 
 	// Generate doc/STD-<NAME>.md for each builtin module
 	for _, name := range builtins {

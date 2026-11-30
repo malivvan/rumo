@@ -178,4 +178,3 @@ func TestSelectErrors(t *testing.T) {
 	}
 	`, nil, "select case")
 }
-

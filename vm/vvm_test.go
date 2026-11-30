@@ -83,7 +83,7 @@ func TestNumObjects(t *testing.T) {
 			&vm.Int{Value: 5},
 		}},
 	}}, 7)
-	testCountObjects(t, &vm.Map{Frozen: true, 
+	testCountObjects(t, &vm.Map{Frozen: true,
 		Value: map[string]vm.Object{
 			"k1": &vm.Int{Value: 1},
 			"k2": &vm.Int{Value: 2},

@@ -225,4 +225,3 @@ func TestSwitchErrors(t *testing.T) {
 	expectError(t, `switch 1 { default: a := 1; default: a := 2 }`, nil,
 		"multiple default clauses in switch")
 }
-

@@ -112,4 +112,3 @@ func formatWidthString(n int) string {
 	}
 	return string(buf)
 }
-

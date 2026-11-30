@@ -61,7 +61,6 @@ func (s *EmbedStmt) End() Pos { return s.Assign.End() }
 
 func (s *EmbedStmt) String() string { return s.Assign.String() }
 
-
 // BadStmt represents a bad statement.
 type BadStmt struct {
 	From Pos
@@ -549,4 +548,3 @@ func (s *CommClause) String() string {
 	}
 	return head + " " + strings.Join(stmts, "; ")
 }
-
