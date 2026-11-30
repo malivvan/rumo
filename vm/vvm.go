@@ -112,6 +112,10 @@ type Config struct {
 	// MaxAllocs is the maximum number of object allocations (-1 = unlimited).
 	MaxAllocs int64
 
+	// MaxRoutines is the maximum number of concurrently active child routines
+	// (-1 = unlimited). Zero uses the default.
+	MaxRoutines int
+
 	// MaxStringLen is the maximum byte-length for string values.
 	MaxStringLen int
 
@@ -147,6 +151,7 @@ var defaultCfg = Config{
 	StackSize:      2048,
 	MaxFrames:      1024,
 	MaxAllocs:      10_000_000,
+	MaxRoutines:    1024,
 	MaxStringLen:   16 * 1024 * 1024,
 	MaxBytesLen:    16 * 1024 * 1024,
 	MaxFormatWidth: 1000,
@@ -199,6 +204,9 @@ func (c *Config) eval() {
 	}
 	if c.MaxAllocs == 0 {
 		c.MaxAllocs = DefaultConfig.MaxAllocs
+	}
+	if c.MaxRoutines == 0 {
+		c.MaxRoutines = DefaultConfig.MaxRoutines
 	}
 	if c.MaxStringLen == 0 {
 		c.MaxStringLen = DefaultConfig.MaxStringLen

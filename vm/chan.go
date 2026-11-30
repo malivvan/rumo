@@ -16,8 +16,11 @@ import (
 // backed by a Go channel and never travel across process/worker boundaries.
 type Chan struct {
 	ObjectImpl
-	id   int64
-	core ChanCore
+	id      int64
+	core    ChanCore
+	sendFn  *BuiltinFunction
+	recvFn  *BuiltinFunction
+	closeFn *BuiltinFunction
 }
 
 // ChanCore is the abstract backing for a Chan. LocalChanCore is the only
@@ -36,15 +39,24 @@ var nextChanID atomic.Int64
 func newChanID() int64 { return nextChanID.Add(1) }
 
 // NewLocalChan creates a buffered chan backed by a local Go channel.
+// Negative buffer sizes are clamped to zero; callers that need to report an
+// error should validate the size first (see builtinChan).
 func NewLocalChan(buf int) *Chan {
+	if buf < 0 {
+		buf = 0
+	}
 	id := newChanID()
-	return &Chan{
+	c := &Chan{
 		id: id,
 		core: &LocalChanCore{
 			id: id,
 			oc: &objchan{ch: make(chan Object, buf)},
 		},
 	}
+	c.sendFn = &BuiltinFunction{Name: "chan.send", Value: c.scriptSend}
+	c.recvFn = &BuiltinFunction{Name: "chan.recv", Value: c.scriptRecv}
+	c.closeFn = &BuiltinFunction{Name: "chan.close", Value: c.scriptClose}
+	return c
 }
 
 // ID returns the chan's unique id.
@@ -81,11 +93,11 @@ func (c *Chan) IndexGet(index Object) (Object, error) {
 	}
 	switch name.Value {
 	case "send":
-		return &BuiltinFunction{Name: "chan.send", Value: c.scriptSend}, nil
+		return c.sendFn, nil
 	case "recv":
-		return &BuiltinFunction{Name: "chan.recv", Value: c.scriptRecv}, nil
+		return c.recvFn, nil
 	case "close":
-		return &BuiltinFunction{Name: "chan.close", Value: c.scriptClose}, nil
+		return c.closeFn, nil
 	}
 	return UndefinedValue, nil
 }

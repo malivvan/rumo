@@ -96,6 +96,10 @@ var (
 	// ErrInvalidBytecode is returned when a decoded bytecode program fails
 	// verification.
 	ErrInvalidBytecode = errors.New("invalid bytecode")
+
+	// ErrTooManyRoutines is returned when spawning a routine would exceed the
+	// configured MaxRoutines limit.
+	ErrTooManyRoutines = errors.New("too many routines")
 )
 
 // ErrInvalidArgumentType represents an invalid argument value type error.

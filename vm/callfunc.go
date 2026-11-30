@@ -14,6 +14,7 @@ func CallFunc(ctx context.Context, fn Object, args ...Object) (Object, error) {
 		return nil, fmt.Errorf("cannot call nil function")
 	}
 	if cfn, ok := fn.(*CompiledFunction); ok {
+		cfn = isolateClosureFree(cfn)
 		parentVM, ok := VMFromContext(ctx)
 		if !ok {
 			return nil, fmt.Errorf("no VM in context to run compiled function")

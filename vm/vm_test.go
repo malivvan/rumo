@@ -2067,6 +2067,14 @@ func TestPtrRemoved(t *testing.T) {
 	expectError(t, `x := is_ptr(undefined)`, nil, "unresolved reference 'is_ptr'")
 }
 
+func TestChanNegativeSize(t *testing.T) {
+	expectError(t, `c := chan(-1)`, nil, "non-negative")
+}
+
+func TestSelectSendOnClosedDoesNotPanic(t *testing.T) {
+	expectError(t, `c := chan(1); c.close(); select { case c.send(1): }`, nil, "send on closed")
+}
+
 func TestIncDec(t *testing.T) {
 	expectRun(t, `out = 0; out++`, nil, 1)
 	expectRun(t, `out = 0; out--`, nil, -1)

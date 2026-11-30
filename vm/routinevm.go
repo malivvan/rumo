@@ -3,6 +3,7 @@ package vm
 import (
 	"context"
 	"fmt"
+	"math"
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
@@ -140,23 +141,32 @@ func builtinStop(ctx context.Context, args ...Object) (Object, error) {
 	return nil, nil
 }
 
-// Returns true if the routineVM is done
-func (gvm *routineVM) wait(seconds int64) bool {
+// wait waits for the routine to finish. A negative timeout waits without a
+// deadline. The caller's context aborts the wait.
+func (gvm *routineVM) wait(ctx context.Context, seconds int64) (bool, error) {
 	if atomic.LoadInt64(&gvm.done) == 1 {
-		return true
+		return true, nil
 	}
 
-	if seconds < 0 {
-		seconds = 3153600000 // 100 years
+	var timeout <-chan time.Time
+	if seconds >= 0 {
+		maxSeconds := int64(math.MaxInt64 / int64(time.Second))
+		if seconds > maxSeconds {
+			seconds = maxSeconds
+		}
+		timer := time.NewTimer(time.Duration(seconds) * time.Second)
+		defer timer.Stop()
+		timeout = timer.C
 	}
 
 	select {
 	case <-gvm.doneChan:
-	case <-time.After(time.Duration(seconds) * time.Second):
-		return false
+		return true, nil
+	case <-ctx.Done():
+		return false, ErrVMAborted
+	case <-timeout:
+		return false, nil
 	}
-
-	return true
 }
 
 // Waits for the routineVM to complete up to timeout seconds.
@@ -179,7 +189,11 @@ func (gvm *routineVM) waitTimeout(ctx context.Context, args ...Object) (Object, 
 		timeOut = t
 	}
 
-	if gvm.wait(int64(timeOut)) {
+	ok, err := gvm.wait(ctx, int64(timeOut))
+	if err != nil {
+		return nil, err
+	}
+	if ok {
 		return TrueValue, nil
 	}
 	return FalseValue, nil
@@ -209,7 +223,9 @@ func (gvm *routineVM) getRet(ctx context.Context, args ...Object) (Object, error
 		return nil, ErrWrongNumArguments
 	}
 
-	gvm.wait(-1)
+	if _, err := gvm.wait(ctx, -1); err != nil {
+		return nil, err
+	}
 	// retPtr is stored atomically before doneChan is closed; wait() guarantees
 	// the store is visible here without an additional mutex acquisition.
 	r := gvm.retPtr.Load()
@@ -291,6 +307,9 @@ func isolateClosureFreeRec(fn *CompiledFunction, seen map[*ObjectPtr]*ObjectPtr)
 		fn.spawnAlias = alias
 	})
 
+	if seen == nil {
+		seen = make(map[*ObjectPtr]*ObjectPtr)
+	}
 	n := len(fn.Free)
 	newCells := make([]*ObjectPtr, n) // indexed by canonical (first-occurrence) index
 	newFree := make([]*ObjectPtr, n)
@@ -304,33 +323,24 @@ func isolateClosureFreeRec(fn *CompiledFunction, seen map[*ObjectPtr]*ObjectPtr)
 		}
 		// Canonical slot: check the cross-function seen map for sharing
 		// between this function's cells and those of any inner closure.
-		if seen != nil {
-			if dup, ok := seen[fv]; ok {
-				newCells[i] = dup
-				newFree[i] = dup
-				continue
-			}
+		if dup, ok := seen[fv]; ok {
+			newCells[i] = dup
+			newFree[i] = dup
+			continue
 		}
-		// Create a fresh isolated cell.
-		val := *fv.Value
+		var val Object = UndefinedValue
+		if fv.Value != nil {
+			val = *fv.Value
+		}
+		// Register the replacement before recursing so a self-referential
+		// closure finds its placeholder instead of recursing forever.
+		newFV := &ObjectPtr{Value: new(Object)}
+		*newFV.Value = UndefinedValue
+		seen[fv] = newFV
 		if inner, ok := val.(*CompiledFunction); ok && len(inner.Free) > 0 {
-			if seen == nil {
-				// Lazily allocate seen and retroactively register all
-				// canonical cells processed so far, so the recursive call
-				// can find them if inner shares a cell with this function.
-				seen = make(map[*ObjectPtr]*ObjectPtr, i)
-				for k := 0; k < i; k++ {
-					if fn.spawnAlias[k] == k {
-						seen[fn.Free[k]] = newCells[k]
-					}
-				}
-			}
 			val = isolateClosureFreeRec(inner, seen)
 		}
-		newFV := &ObjectPtr{Value: &val}
-		if seen != nil {
-			seen[fv] = newFV
-		}
+		*newFV.Value = val
 		newCells[i] = newFV
 		newFree[i] = newFV
 	}
@@ -368,6 +378,17 @@ func builtinChan(ctx context.Context, args ...Object) (Object, error) {
 				Found:    args[0].TypeName(),
 			}
 		}
+		if n < 0 {
+			return nil, ErrInvalidArgumentType{
+				Name:     "first",
+				Expected: "non-negative int",
+				Found:    args[0].TypeName(),
+			}
+		}
+		cfg := ConfigFromContext(ctx)
+		if cfg.MaxAllocs > 0 && int64(n) > cfg.MaxAllocs {
+			return nil, ErrObjectAllocLimit
+		}
 		size = n
 	default:
 		return nil, ErrWrongNumArguments
@@ -387,6 +408,9 @@ func (oc *objchan) send(ctx context.Context, args ...Object) (ret Object, err er
 	if atomic.LoadInt64(&oc.done) == 1 {
 		return nil, ErrSendOnClosedChannel
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, ErrVMAborted
+	}
 	// Even with the atomic check above there is a tiny window where
 	// close() can race between the check and the actual send. Recover
 	// from the resulting panic to avoid crashing the goroutine.
@@ -400,6 +424,9 @@ func (oc *objchan) send(ctx context.Context, args ...Object) (ret Object, err er
 		return nil, ErrVMAborted
 	case oc.ch <- args[0]:
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, ErrVMAborted
+	}
 	return nil, nil
 }
 
@@ -409,10 +436,16 @@ func (oc *objchan) recv(ctx context.Context, args ...Object) (Object, error) {
 	if len(args) != 0 {
 		return nil, ErrWrongNumArguments
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, ErrVMAborted
+	}
 	select {
 	case <-ctx.Done():
 		return nil, ErrVMAborted
 	case obj, ok := <-oc.ch:
+		if err := ctx.Err(); err != nil {
+			return nil, ErrVMAborted
+		}
 		if ok {
 			return obj, nil
 		}

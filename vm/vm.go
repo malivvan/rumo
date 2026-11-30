@@ -79,9 +79,25 @@ type VM struct {
 	err           error
 	childCtl      vmChildCtl
 	config        *Config
+	writeMu       *sync.Mutex
 	In            io.Reader
 	Out           io.Writer
 	Args          []string
+}
+
+// lockedWriter serializes writes to a shared VM output stream.
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	if l == nil || l.w == nil {
+		return len(p), nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 const (
@@ -102,6 +118,7 @@ func NewVM(ctx context.Context, bytecode *Bytecode, globals []Object, cfg *Confi
 	if globals == nil {
 		globals = make([]Object, cfg.GlobalsSize)
 	}
+	writeMu := new(sync.Mutex)
 	v := &VM{
 		constants:   bytecode.Constants,
 		sp:          0,
@@ -113,8 +130,9 @@ func NewVM(ctx context.Context, bytecode *Bytecode, globals []Object, cfg *Confi
 		maxAllocs:   cfg.MaxAllocs,
 		childCtl:    vmChildCtl{vmMap: make(map[*VM]struct{}), cancelFns: make(map[uint64]context.CancelFunc)},
 		config:      cfg,
+		writeMu:     writeMu,
 		In:          os.Stdin,
-		Out:         os.Stdout,
+		Out:         &lockedWriter{mu: writeMu, w: os.Stdout},
 		Args:        nil, // callers must set Args explicitly; do not default to os.Args
 	}
 	v.ctx, v.cancel = context.WithCancel(context.WithValue(ctx, vmContextKey, v))
@@ -170,9 +188,16 @@ var emptyEntry = &CompiledFunction{
 // in parent and child do not race on the same slice.
 // ShallowClone is typically followed by RunCompiled to run user supplied compiled function.
 func (v *VM) ShallowClone() *VM {
-	// Copy globals to eliminate data race between parent and child VMs.
+	// Deep-copy globals so mutable containers and closure cells are not shared
+	// between parent and child VMs.
 	globals := make([]Object, len(v.globals))
-	copy(globals, v.globals)
+	for i, g := range v.globals {
+		if g != nil {
+			globals[i] = g.Copy()
+		}
+	}
+	cfg := *v.config
+	args := append([]string(nil), v.Args...)
 
 	vClone := &VM{
 		constants:   v.constants,
@@ -184,10 +209,11 @@ func (v *VM) ShallowClone() *VM {
 		ip:          -1,
 		maxAllocs:   v.maxAllocs,
 		childCtl:    vmChildCtl{vmMap: make(map[*VM]struct{}), cancelFns: make(map[uint64]context.CancelFunc)},
-		config:      v.config,
+		config:      &cfg,
+		writeMu:     v.writeMu,
 		In:          v.In,
 		Out:         v.Out,
-		Args:        v.Args,
+		Args:        args,
 	}
 	vClone.ctx, vClone.cancel = context.WithCancel(context.WithValue(v.ctx, vmContextKey, vClone))
 	frame := &frame{
@@ -280,10 +306,24 @@ func (e ErrPanic) Error() string {
 	return fmt.Sprintf("panic: %v\n%s", e.perr, e.stack)
 }
 
+// maxChildErrors bounds the aggregate child-error history kept by a parent VM.
+const maxChildErrors = 64
+
 func (v *VM) addError(err error) {
 	v.childCtl.Lock()
 	v.childCtl.errors = append(v.childCtl.errors, err)
+	if len(v.childCtl.errors) > maxChildErrors {
+		v.childCtl.errors = append([]error(nil), v.childCtl.errors[len(v.childCtl.errors)-maxChildErrors:]...)
+	}
 	v.childCtl.Unlock()
+}
+
+// ChildErrors returns a snapshot of the parent VM's bounded child-error
+// history.
+func (v *VM) ChildErrors() []error {
+	v.childCtl.Lock()
+	defer v.childCtl.Unlock()
+	return append([]error(nil), v.childCtl.errors...)
 }
 
 // Abort aborts the execution of current VM and all its descendant VMs.
@@ -315,6 +355,9 @@ func (v *VM) addChild(cvm *VM, cancelFn context.CancelFunc) (uint64, error) {
 	defer v.childCtl.Unlock()
 	if atomic.LoadInt64(&v.aborting) != 0 {
 		return 0, ErrVMAborted
+	}
+	if max := v.config.MaxRoutines; max >= 0 && len(v.childCtl.vmMap) >= max {
+		return 0, ErrTooManyRoutines
 	}
 	v.childCtl.Add(1)
 	if cvm != nil {

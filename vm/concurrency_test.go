@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -251,7 +252,7 @@ func TestRoutineVMRetOrderingIsCorrect(t *testing.T) {
 		for range readers {
 			go func() {
 				defer rg.Done()
-				gvm.wait(-1)
+				gvm.wait(context.Background(), -1)
 				r := gvm.retPtr.Load()
 				if r == nil || r.val != want {
 					atomic.AddInt64(&bad, 1)

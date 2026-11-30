@@ -32,6 +32,15 @@
   removed unrestricted defaults from the js runtime, switched bytes/fmt/
   base64/hex/read_file/exec limits to the per-VM config, and added aggregate
   allocation accounting/limits. New os permission tests pass.
+- **Gate D (crash/concurrency) — complete.** Fixed recursive-closure
+  isolation by registering replacement cells before recursion; made `chan(-1)`
+  and oversized buffers script errors; added send-on-closed prechecks/recover
+  in `select`; made waits context-aware with stopped timers and overflow
+  clamping; deep-copied clone globals/args/config with a shared locked output
+  writer; isolated closures in `CallFunc`; prioritized abort over ready channel
+  cases; bounded child-error history; added `MaxRoutines`; and cached channel
+  method objects. `go test -race ./vm/...` passes, including new channel/select
+  regression tests.
 
 ---
 

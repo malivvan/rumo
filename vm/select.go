@@ -2,7 +2,10 @@ package vm
 
 import (
 	"context"
+	"fmt"
 	"reflect"
+	"strings"
+	"sync/atomic"
 )
 
 // builtinSelect is the runtime helper that implements Go-style `select`.
@@ -66,6 +69,9 @@ func builtinSelect(ctx context.Context, args ...Object) (Object, error) {
 				Found:    chObj.TypeName(),
 			}
 		}
+		if opObj.Value == 1 && atomic.LoadInt64(&local.oc.done) == 1 {
+			return nil, ErrSendOnClosedChannel
+		}
 		sc := reflect.SelectCase{Chan: reflect.ValueOf(local.oc.ch)}
 		switch opObj.Value {
 		case 0: // recv
@@ -96,7 +102,16 @@ func builtinSelect(ctx context.Context, args ...Object) (Object, error) {
 		selCases = append(selCases, reflect.SelectCase{Dir: reflect.SelectDefault})
 	}
 
-	chosen, recvValue, recvOk := reflect.Select(selCases)
+	if err := ctx.Err(); err != nil {
+		return nil, ErrVMAborted
+	}
+	chosen, recvValue, recvOk, err := selectWithRecover(selCases)
+	if err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, ErrVMAborted
+	}
 
 	switch chosen {
 	case ctxIdx:
@@ -130,3 +145,18 @@ func builtinSelect(ctx context.Context, args ...Object) (Object, error) {
 	}}, nil
 }
 
+// selectWithRecover runs reflect.Select and converts its panics (notably
+// send-on-closed-channel races) into VM errors.
+func selectWithRecover(cases []reflect.SelectCase) (chosen int, recvValue reflect.Value, recvOk bool, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if strings.Contains(fmt.Sprint(r), "send on closed channel") {
+				err = ErrSendOnClosedChannel
+				return
+			}
+			err = fmt.Errorf("%w: select: %v", ErrInvalidBytecode, r)
+		}
+	}()
+	chosen, recvValue, recvOk = reflect.Select(cases)
+	return
+}
