@@ -96,7 +96,7 @@ make stdlib                   # regenerate stdlib.go + std/*/README.md
 make wasm                     # GOOS=js GOARCH=wasm build + web bundle
 GOOS=js GOARCH=wasm go vet ./cmd   # quick wasm-target compile check
 make cross-quick              # fast portability check (test-compile a few targets)
-make cross                    # build every Go target, test-compile the cross-section
+make cross                    # build included Go targets, test-compile the cross-section
 make bench                    # run the benchmarks (BENCH=Fib, BENCH_COUNT=3)
 make report             # render the last bench run as a Markdown table
 ```
@@ -105,10 +105,11 @@ make report             # render the last bench run as a Markdown table
 uploads to Codecov.
 
 `make cross` is the broad target check the CI `cross` job runs: every package is
-built for every pair in `go tool dist list`, then the test files are compiled
-(`go test -exec=/bin/true`, never executed) on a cross-section covering both byte
-orders, the 32-bit hosts, Windows, the BSDs, aix and both wasm environments. It
-has already caught an unaligned 64-bit atomic and an `int`-truncating conversion
+built for each included pair in `go tool dist list`, then the test files are
+compiled (`go test -exec=/bin/true`, never executed) on a cross-section covering
+both byte orders, the 32-bit hosts, Windows, the BSDs and both wasm environments.
+Android, iOS, illumos, AIX, DragonFly, Solaris and plan9 are excluded. It has
+already caught an unaligned 64-bit atomic and an `int`-truncating conversion
 that only break where `int` is 32 bits, so run `make cross-quick` after touching
 anything that uses `int` for sizes, indices or atomics.
 

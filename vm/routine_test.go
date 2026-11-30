@@ -2,6 +2,8 @@ package vm_test
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1456,6 +1458,40 @@ func TestDeferOnStopLIFO(t *testing.T) {
 		if events[i] != w {
 			t.Fatalf("expected %v, got %v", want, events)
 		}
+	}
+}
+
+func TestDeferOnStopBlockedBuiltinError(t *testing.T) {
+	_, recordFn, read := makeDeferTestBuiltins()
+	blockFn := &vm.BuiltinFunction{
+		Name: "block",
+		Value: func(ctx context.Context, args ...vm.Object) (vm.Object, error) {
+			ch := args[0].(*vm.Chan)
+			if err := ch.Core().Send(ctx, vm.TrueValue); err != nil {
+				return nil, err
+			}
+			<-ctx.Done()
+			return nil, fmt.Errorf("blocked call: %w", vm.ErrVMAborted)
+		},
+	}
+	expectRun(t, `
+startCh := chan()
+r := go func() {
+	defer record("outer")
+	inner := func() {
+		defer record("inner")
+		block(startCh)
+		record("after-block")
+	}
+	inner()
+}()
+startCh.recv()
+r.stop()
+r.wait()
+out = "ok"
+`, Opts().Skip2ndPass().Symbol("block", blockFn).Symbol("record", recordFn), "ok")
+	if got, want := read(), []string{"inner", "outer"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("expected %v, got %v", want, got)
 	}
 }
 

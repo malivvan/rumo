@@ -158,14 +158,12 @@ jobs:
       - name: Build for wasip1
         run: GOOS=wasip1 GOARCH=wasm go build ./...
 
-  # Broad target testing. Every target Go supports must build and its test files
-  # must compile, which is what `make cross` checks: the whole `go tool dist
-  # list` is built, then a cross-section of it — both byte orders, the 32-bit
-  # hosts, Windows, the BSDs, aix and both wasm environments — is test-compiled
-  # with `go test -exec=/bin/true`. The recipes live in the Makefile so this
-  # runs identically from a laptop.
+  # Broad target testing. `make cross` builds the included targets from
+  # `go tool dist list`, then test-compiles a cross-section covering both byte
+  # orders, 32-bit hosts, Windows, the BSDs and both wasm environments.
+  # Android, iOS, illumos, AIX, DragonFly, Solaris and plan9 are excluded.
   cross:
-    name: Cross (every Go target)
+    name: Cross (included Go targets)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -179,7 +177,7 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Build every target and test-compile the cross-section
+      - name: Build included targets and test-compile the cross-section
         run: make cross
 
   # The release matrix is declared once, in RELEASE_TARGETS above. This job

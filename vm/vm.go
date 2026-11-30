@@ -1874,6 +1874,13 @@ func (v *VM) run() {
 
 				// runtime error
 				if e != nil {
+					// Cancellation may make a blocking call fail before the
+					// dispatch loop observes the abort and unwinds defers.
+					if !v.inAbortUnwind && errors.Is(e, ErrVMAborted) &&
+						(atomic.LoadInt64(&v.aborting) != 0 || v.ctx.Err() != nil) {
+						v.Abort()
+						continue
+					}
 					if e == ErrWrongNumArguments {
 						v.err = fmt.Errorf(
 							"wrong number of arguments in call to '%s'",

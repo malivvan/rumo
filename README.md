@@ -405,7 +405,7 @@ make lint        # go vet ./...
 make stdlib      # regenerate stdlib.go and std/*/README.md
 make build       # build the CLI for this platform
 make release     # cross-compile every release target
-make cross       # build every target Go supports, test-compile a cross-section
+make cross       # build included Go targets, test-compile a cross-section
 make bench       # run the benchmarks (BENCH=Fib, BENCH_COUNT=3, BENCH_TIME=1s)
 make report      # render the last bench run as a Markdown table
 make wasm        # js/wasm runtime plus the browser bundle in build/web/
@@ -417,12 +417,10 @@ make fmt         # gofmt the tree
 `make test` writes `build/coverage.out`, which CI uploads to Codecov.
 
 `make cross` is the broad target check CI runs. It builds every package for every
-pair in `go tool dist list`, then compiles — never runs — the test files on a
-cross-section covering both byte orders, the 32-bit hosts, Windows, the BSDs, aix
-and both wasm environments. plan9 is excluded (`std/sys` maps Unix errno values
-through the `syscall` package, which has no equivalent there) and android/ios are
-built library-only, because linking a main package for them needs a cgo
-toolchain. `make cross-quick` runs the fast subset for a local check.
+included pair in `go tool dist list`, then compiles — never runs — the test files
+on a cross-section covering both byte orders, 32-bit hosts, Windows, the BSDs
+and both wasm environments. Android, iOS, illumos, AIX, DragonFly, Solaris and
+plan9 are excluded. `make cross-quick` runs the fast subset for a local check.
 
 The benchmarks in `bench_test.go` are the workloads the other Go-embeddable
 interpreters publish, so their numbers can be read next to tengo's rather than
