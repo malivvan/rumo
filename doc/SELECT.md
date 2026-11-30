@@ -1,4 +1,8 @@
-# select
+---
+title: select
+---
+
+## select
 
 A `select` statement waits on multiple channel operations and runs the body
 of the first one that becomes ready.  It mirrors Go's `select`, but uses
@@ -28,8 +32,11 @@ default:                   // optional: fires when no other case is ready
 - If no `default` is present, the select blocks until at least one case is
   ready.  When several cases are ready, one is chosen pseudo-randomly
   (Go's `reflect.Select` semantics).
-- A `break` statement inside a case body exits the surrounding select.
-- `continue` and `fallthrough` are not allowed inside `select`.
+- A `break` statement inside a case body exits the surrounding select and
+  does not exit any enclosing loop.
+- `continue` inside a case body targets the enclosing loop (it is an error
+  when the select is not inside a loop).
+- `fallthrough` is not allowed inside `select`.
 - Per-case bindings (`v`, `ok`) are scoped to that case body only.
 - Channels are in-process objects: only channels created by `chan(...)` can
   participate in a select. Scripts cannot construct foreign channel

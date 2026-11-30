@@ -1,4 +1,8 @@
-# switch
+---
+title: switch
+---
+
+## switch
 
 Rumo's `switch` statement is Go-style: each case auto-breaks (no implicit
 fallthrough), and an explicit `fallthrough` keyword can be used to continue
