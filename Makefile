@@ -1,5 +1,7 @@
 .DEFAULT_GOAL := help
 
+GO ?= go
+
 ifeq ($(shell git status --porcelain),)
 	VERSION = $(shell git describe --tags --abbrev=0)
 endif
@@ -24,12 +26,34 @@ install/build: ## Install build dependencies
 install/test: ## Install test dependencies
 	@go install gotest.tools/gotestsum@latest
 
+.PHONY: install/lint
+install/lint: ## Install lint dependencies
+	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+
 .PHONY: install
-install: install/build install/test ## Install all dependencies
+install: install/build install/test install/lint ## Install all dependencies
+
+.PHONY: vet
+vet: ## Run go vet
+	@go vet ./...
+
+.PHONY: fmt-check
+fmt-check: ## Fail if any Go file is not gofmt-formatted
+	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then \
+		echo "not gofmt-formatted:"; echo "$$out"; exit 1; \
+	fi
+
+.PHONY: deps-check
+deps-check: ## Fail if go.mod/go.sum are not tidy
+	@go mod tidy && git diff --exit-code -- go.mod go.sum
 
 .PHONY: lint
-lint: ## Run linters
-	@go vet ./...
+lint: fmt-check vet ## Run linters (gofmt, go vet, golangci-lint when installed)
+	@if command -v golangci-lint >/dev/null 2>&1; then \
+		golangci-lint run ./...; \
+	else \
+		echo "golangci-lint not installed; skipping (run: make install/lint)"; \
+	fi
 
 .PHONY: test
 COVERAGE_FILE ?= build/coverage.out
@@ -38,6 +62,20 @@ test: stdlib ## Run tests and write a coverage profile to $(COVERAGE_FILE)
 	@mkdir -p $(dir $(COVERAGE_FILE))
 	@gotestsum --format $(TEST_FORMAT) --format-hide-empty-pkg --hide-summary skipped --raw-command -- go test -json -race -cover -covermode=atomic -coverprofile=$(COVERAGE_FILE) ./...
 	@go run ./cmd vm/testing/cli/test.rumo > /dev/null 2>&1 || (echo "END TO END TEST FAILED" && exit 1)
+
+# Benchmarks are written so their numbers can be read next to tengo's and the
+# other Go-embeddable interpreters: the same workloads (fib(35), fibt(35), a
+# million-step loop, a closure call, a routine start, a channel round trip) over
+# the same public API an embedder uses. The release job renders this output into
+# the release body, and CI writes the table to the job summary.
+BENCH ?= .
+BENCH_TIME ?= 200ms
+BENCH_COUNT ?= 1
+BENCH_PKGS ?= .
+
+.PHONY: bench
+bench: ## Run benchmarks (BENCH=Fib to filter, BENCH_COUNT=n for statistics)
+	@$(GO) test -run='^$$' -bench='$(BENCH)' -benchmem -benchtime=$(BENCH_TIME) -count=$(BENCH_COUNT) $(BENCH_PKGS)
 
 .PHONY: fmt
 fmt: ## Format code
@@ -51,19 +89,113 @@ build: clean ## Build the project for the current platform
 preview: clean ## Build the project for the current platform with optimizations
 	$(call build,$(shell go env GOOS),$(shell go env GOARCH),-s -w,)
 
+# Single source for the release matrix. The CI workflow mirrors this list and
+# fails when the two drift apart; `make targets` prints it for rendering.
+#
+# There is no windows/arm entry: go tool dist list has not shipped that pair
+# since Go 1.27, so any build of it fails. Use `make cross` to prove that every
+# target Go does support still compiles.
+RELEASE_TARGETS ?= linux/386 linux/amd64 linux/arm linux/arm64 \
+	darwin/amd64 darwin/arm64 \
+	windows/amd64 windows/386 windows/arm64 \
+	wasip1/wasm
+
+.PHONY: targets
+targets: ## Print the release target list (one goos/goarch per line)
+	@printf '%s\n' $(RELEASE_TARGETS)
+
+# Broad target testing. The runtime is pure Go and the standard modules reach
+# for the syscall package, so every target Go supports must keep compiling.
+# `make cross` builds every package for every pair in `go tool dist list`, then
+# compiles (never runs) the test files on a representative cross-section: both
+# byte orders, the 32-bit hosts, Windows, the BSDs, aix and both wasm
+# environments. `cross-quick` skips the full sweep for a fast local check.
+#
+# plan9 is excluded: std/sys maps Unix errno values through the syscall package,
+# which exposes none of those constants on plan9.
+#
+# Android and iOS link the runtime through cgo, so the Go tool refuses to build
+# a main package for them with CGO_ENABLED=0 ("requires external (cgo)
+# linking"); there the recipe builds the non-main packages only, which is what
+# the module ships for those platforms.
+#
+# /bin/true is what `go test -exec` runs instead of the test binary: the tests
+# are compiled and linked, never executed. That needs a POSIX shell and
+# /bin/true, so `cross` runs on Linux and macOS, not on Windows.
+CROSS_SKIP_TARGETS ?= plan9/386 plan9/amd64 plan9/arm
+
+CROSS_TEST_TARGETS := \
+	linux/386 linux/amd64 linux/arm linux/arm64 linux/mips linux/mipsle \
+	linux/mips64 linux/ppc64 linux/ppc64le linux/riscv64 linux/s390x \
+	darwin/amd64 darwin/arm64 windows/386 windows/amd64 windows/arm64 \
+	freebsd/amd64 openbsd/amd64 netbsd/arm64 solaris/amd64 illumos/amd64 \
+	js/wasm wasip1/wasm aix/ppc64
+
+# cross-quick keeps the legs where a portability break shows up first: the
+# 32-bit hosts, a big-endian host, Windows and both wasm environments.
+CROSS_QUICK_TARGETS := linux/386 linux/arm linux/mips linux/s390x linux/riscv64 \
+	windows/386 darwin/arm64 js/wasm wasip1/wasm
+
+define run-cross
+	@set -eu; \
+	quick=$(1); \
+	test_targets="$(CROSS_TEST_TARGETS)"; \
+	if [ "$$quick" -eq 0 ]; then \
+		nonmain="$$($(GO) list -f '{{if ne .Name "main"}}{{.ImportPath}}{{end}}' ./...)"; \
+		count=0; \
+		skipped=0; \
+		for target in $$($(GO) tool dist list); do \
+			case " $(CROSS_SKIP_TARGETS) " in *" $$target "*) \
+				printf 'build %-18s skipped (this module does not support it)\n' "$$target"; \
+				skipped=$$((skipped + 1)); continue;; \
+			esac; \
+			count=$$((count + 1)); \
+			printf 'build %-18s ' "$$target"; \
+			case "$$target" in \
+			android/*|ios/*) \
+				packages="$$nonmain"; note="ok (library; main packages need a cgo toolchain)" ;; \
+			*) \
+				packages="./..."; note="ok" ;; \
+			esac; \
+			if ! out="$$(GOOS=$${target%%/*} GOARCH=$${target#*/} CGO_ENABLED=0 $(GO) build $$packages 2>&1)"; then \
+				echo failed; echo "cross: the build failed for $$target:" >&2; echo "$$out" >&2; exit 1; \
+			fi; \
+			echo "$$note"; \
+		done; \
+		echo "cross: $$count targets build ($$skipped skipped)"; \
+	else \
+		test_targets="$(CROSS_QUICK_TARGETS)"; \
+	fi; \
+	for target in $$test_targets; do \
+		printf 'test-compile %-18s ' "$$target"; \
+		if ! out="$$(GOOS=$${target%%/*} GOARCH=$${target#*/} $(GO) test -exec=/bin/true -count=1 ./... 2>&1)"; then \
+			echo failed; echo "cross: the test files do not compile for $$target:" >&2; echo "$$out" >&2; exit 1; \
+		fi; \
+		echo ok; \
+	done; \
+	echo "cross: the test files compile on every listed target"
+endef
+
+.PHONY: cross
+cross: ## Build every dist target and test-compile the cross-section (slow)
+	$(call run-cross,0)
+
+.PHONY: cross-quick
+cross-quick: ## Fast portability check: test-compile a few representative targets
+	$(call run-cross,1)
+
+.PHONY: release-one
+release-one: # Internal: build one release target (GOOS, GOARCH, OUT)
+	$(call build,$(GOOS),$(GOARCH),-s -w,,$(OUT))
+
 .PHONY: release
-release: clean ## Build the project for all platforms with optimizations
-	$(call build,linux,386,-s -w,,rumo_linux_386)
-	$(call build,linux,amd64,-s -w,,rumo_linux_amd64)
-	$(call build,linux,arm,-s -w,,rumo_linux_arm)
-	$(call build,linux,arm64,-s -w,,rumo_linux_arm64)
-	$(call build,darwin,amd64,-s -w,,rumo_darwin_amd64)
-	$(call build,darwin,arm64,-s -w,,rumo_darwin_arm64)
-	$(call build,windows,amd64,-s -w,,rumo_windows_amd64.exe)
-	$(call build,windows,386,-s -w,,rumo_windows_386.exe)
-	$(call build,windows,arm,-s -w,,rumo_windows_arm.exe)
-	$(call build,windows,arm64,-s -w,,rumo_windows_arm64.exe)
-	$(call build,wasip1,wasm,-s -w,,rumo_wasip1.wasm)
+release: clean ## Build the project for every target in RELEASE_TARGETS
+	@set -e; for target in $(RELEASE_TARGETS); do \
+		goos=$${target%%/*}; goarch=$${target#*/}; \
+		out="rumo_$${goos}_$${goarch}"; \
+		if [ "$$goos" = "windows" ]; then out="$$out.exe"; fi; \
+		$(MAKE) --no-print-directory release-one GOOS=$$goos GOARCH=$$goarch OUT=$$out; \
+	done
 
 .PHONY: info
 info: ## Show information about the dependencies

@@ -268,13 +268,19 @@ func ToString(o Object) (v string, ok bool) {
 	return
 }
 
-// ToInt will try to convert object o to int value.
+// ToInt will try to convert object o to int value. A value that does not fit
+// the host int — 32 bits wide on 386, arm and mips — is rejected instead of
+// truncated, so a builtin sees the same argument error on every platform.
 func ToInt(o Object) (v int, ok bool) {
 	n, ok := ToInt64(o)
-	if ok {
-		v = int(n)
+	if !ok {
+		return 0, false
 	}
-	return
+	v = int(n)
+	if int64(v) != n {
+		return 0, false
+	}
+	return v, true
 }
 
 // ToInt64 will try to convert object o to int64 value.
@@ -712,6 +718,12 @@ type vmChildCtl struct {
 
 // VM is a virtual machine that executes the bytecode compiled by Compiler.
 type VM struct {
+	// aborting is accessed with the 64-bit atomics in this file. On 32-bit
+	// hosts (386, arm, mips) a 64-bit atomic needs an 8-byte aligned address,
+	// which is only guaranteed for the first word of the struct, so it stays
+	// first: putting another field in front of it panics the runtime with
+	// "unaligned 64-bit atomic operation".
+	aborting      int64
 	ctx           context.Context
 	cancel        context.CancelFunc
 	constants     []Object
@@ -724,7 +736,6 @@ type VM struct {
 	curFrame      *frame
 	curInsts      []byte
 	ip            int
-	aborting      int64
 	inAbortUnwind bool // true while running deferred calls due to abort
 	maxAllocs     int64
 	allocs        int64

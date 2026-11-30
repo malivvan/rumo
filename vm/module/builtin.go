@@ -157,7 +157,7 @@ func Func(impl any) vm.CallableFunc {
 	case func() int:
 		return funcARI(f)
 	case func() int64:
-		return funcARI(func() int { return int(f()) })
+		return funcARI64(f)
 	case func(int64) int64:
 		return funcAI64RI64(f)
 	case func(int):
@@ -274,6 +274,17 @@ func funcARI(fn func() int) vm.CallableFunc {
 			return nil, vm.ErrWrongNumArguments
 		}
 		return &vm.Int{Value: int64(fn())}, nil
+	}
+}
+
+// funcARI64 is funcARI for a 64-bit result. Rounding it through int first would
+// truncate the value on 32-bit hosts, where int is 32 bits wide.
+func funcARI64(fn func() int64) vm.CallableFunc {
+	return func(ctx context.Context, args ...vm.Object) (ret vm.Object, err error) {
+		if len(args) != 0 {
+			return nil, vm.ErrWrongNumArguments
+		}
+		return &vm.Int{Value: fn()}, nil
 	}
 }
 

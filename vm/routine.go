@@ -19,12 +19,14 @@ type ret struct {
 }
 
 type routineVM struct {
+	// done is written and read with 64-bit atomics, so it must stay the first
+	// field: only the first word of a struct is 8-byte aligned on 32-bit hosts.
+	done     int64
 	mu       sync.Mutex
 	*VM                          // if not nil, run CompiledFunction in VM
 	cancelFn context.CancelFunc  // stop for non-compiled callables
 	retPtr   atomic.Pointer[ret] // written once before doneChan is closed
 	doneChan chan struct{}
-	done     int64
 }
 
 // Starts a independent concurrent routine which runs fn(arg1, arg2, ...)
@@ -358,9 +360,9 @@ func isolateClosureFreeRec(fn *CompiledFunction, seen map[*ObjectPtr]*ObjectPtr)
 // double-close and send-on-closed return clean errors instead of
 // panicking the goroutine.
 type objchan struct {
+	done   int64 // 1 after close; read with 64-bit atomics, so it stays first
 	ch     chan Object
 	closed sync.Once
-	done   int64 // 1 after close
 }
 
 // Makes a channel to send/receive object
