@@ -2,6 +2,7 @@ package rumo
 
 import (
 	"sort"
+	"sync"
 
 	"github.com/malivvan/rumo/std/base64"
 	"github.com/malivvan/rumo/std/crand"
@@ -18,17 +19,22 @@ import (
 	"github.com/malivvan/rumo/vm/module"
 )
 
+// moduleRegistryMu protects the builtin/source module registries. Direct
+// writes to the exported maps bypass the lock and are unsafe; use the
+// Register functions instead.
+var moduleRegistryMu sync.RWMutex
+
 // BuiltinModules are builtin type standard library modules.
 var BuiltinModules = map[string]*module.BuiltinModule{
-	"base64":   base64.Module,
-	"crand":   crand.Module,
-	"fmt":   fmt.Module,
-	"hex":   hex.Module,
+	"base64": base64.Module,
+	"crand":  crand.Module,
+	"fmt":    fmt.Module,
+	"hex":    hex.Module,
 	"json":   json.Module,
 	"math":   math.Module,
-	"os":   os.Module,
+	"os":     os.Module,
 	"rand":   rand.Module,
-	"sys":   sys.Module,
+	"sys":    sys.Module,
 	"text":   text.Module,
 	"time":   time.Module,
 }
@@ -189,6 +195,8 @@ export {
 
 // AllModuleNames returns a list of all default module names.
 func AllModuleNames() []string {
+	moduleRegistryMu.RLock()
+	defer moduleRegistryMu.RUnlock()
 	var names []string
 	for name := range BuiltinModules {
 		names = append(names, name)
@@ -204,6 +212,8 @@ func AllModuleNames() []string {
 // for the given module names.
 func GetModuleMap(names ...string) *vm.ModuleMap {
 	modules := vm.NewModuleMap()
+	moduleRegistryMu.RLock()
+	defer moduleRegistryMu.RUnlock()
 	for _, name := range names {
 		if mod := BuiltinModules[name]; mod != nil {
 			modules.AddBuiltinModule(name, mod.Objects())
@@ -218,6 +228,8 @@ func GetModuleMap(names ...string) *vm.ModuleMap {
 // GetExportMap returns the export map of all modules for the given module names.
 func GetExportMap(names ...string) map[string]map[string]*module.Export {
 	exports := make(map[string]map[string]*module.Export)
+	moduleRegistryMu.RLock()
+	defer moduleRegistryMu.RUnlock()
 	for _, name := range names {
 		if mod := BuiltinModules[name]; mod != nil {
 			exports[name] = mod.Exports()
@@ -227,4 +239,32 @@ func GetExportMap(names ...string) map[string]map[string]*module.Export {
 		}
 	}
 	return exports
+}
+
+// RegisterBuiltinModule adds or replaces a builtin module in the registry.
+func RegisterBuiltinModule(name string, mod *module.BuiltinModule) {
+	moduleRegistryMu.Lock()
+	BuiltinModules[name] = mod
+	moduleRegistryMu.Unlock()
+}
+
+// RegisterSourceModule adds or replaces a source module in the registry.
+func RegisterSourceModule(name string, mod *module.SourceModule) {
+	moduleRegistryMu.Lock()
+	SourceModules[name] = mod
+	moduleRegistryMu.Unlock()
+}
+
+// RemoveBuiltinModule removes a builtin module from the registry.
+func RemoveBuiltinModule(name string) {
+	moduleRegistryMu.Lock()
+	delete(BuiltinModules, name)
+	moduleRegistryMu.Unlock()
+}
+
+// RemoveSourceModule removes a source module from the registry.
+func RemoveSourceModule(name string) {
+	moduleRegistryMu.Lock()
+	delete(SourceModules, name)
+	moduleRegistryMu.Unlock()
 }

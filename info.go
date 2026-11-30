@@ -71,8 +71,15 @@ func ModuleAvailable(name string) bool {
 // is satisfied by the current interpreter: every module in Modules must be
 // available (ModuleAvailable returns true).
 func (i *Info) CanRun() bool {
+	return i.CanRunWithModules(Modules())
+}
+
+// CanRunWithModules reports whether every required module is present in the
+// supplied module map.
+func (i *Info) CanRunWithModules(modules *vm.ModuleMap) bool {
 	for _, m := range i.Modules {
-		if !ModuleAvailable(m) {
+		if modules == nil ||
+			(modules.GetBuiltinModule(m) == nil && modules.GetSourceModule(m) == nil) {
 			return false
 		}
 	}
@@ -131,6 +138,11 @@ func boolMark(v bool) string {
 // checksum, and returns an Info struct describing the file's metadata,
 // required modules, and embedded source files.
 func Stat(path string) (*Info, error) {
+	return StatWithModules(path, Modules())
+}
+
+// StatWithModules is Stat with an explicit module map for compatibility checks.
+func StatWithModules(path string, modules *vm.ModuleMap) (*Info, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("stat: read %q: %w", path, err)
@@ -183,7 +195,7 @@ func Stat(path string) (*Info, error) {
 	// source file set.  Use the full standard-library module map so that
 	// builtin-module BuiltinFunction constants can be resolved correctly.
 	p := &Program{}
-	if err := p.UnmarshalWithModules(data, Modules()); err != nil {
+	if err := p.UnmarshalWithModules(data, modules); err != nil {
 		return nil, fmt.Errorf("stat: decode: %w", err)
 	}
 

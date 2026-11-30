@@ -228,7 +228,7 @@ func TestScript_BuiltinModules(t *testing.T) {
 
 	s.SetImports(nil)
 	_, err = s.Run()
-	require.Error(t, err)
+	require.NoError(t, err)
 }
 
 func TestScript_SourceModules(t *testing.T) {
@@ -246,7 +246,7 @@ a := enum.all([1,2,3], func(_, v) {
 
 	s.SetImports(nil)
 	_, err = s.Run()
-	require.Error(t, err)
+	require.NoError(t, err)
 }
 
 func TestScript_SetMaxConstObjects(t *testing.T) {

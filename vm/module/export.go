@@ -145,3 +145,16 @@ func parseParam(s string) []string {
 	}
 	return append([]string{s[:idx]}, parseTypes(s[idx+1:])...)
 }
+
+func cloneExport(e *Export) *Export {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	cp.Inputs = make([][]string, len(e.Inputs))
+	for i, in := range e.Inputs {
+		cp.Inputs[i] = append([]string(nil), in...)
+	}
+	cp.Output = append([]string(nil), e.Output...)
+	return &cp
+}

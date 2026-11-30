@@ -263,3 +263,24 @@ func searchInts(a []int, x int) int {
 	}
 	return i - 1
 }
+
+// CloneFileSet deep-copies a SourceFileSet.
+func CloneFileSet(fs *SourceFileSet) *SourceFileSet {
+	if fs == nil {
+		return nil
+	}
+	clone := &SourceFileSet{Base: fs.Base, Files: make([]*SourceFile, len(fs.Files))}
+	for i, f := range fs.Files {
+		if f == nil {
+			continue
+		}
+		clone.Files[i] = &SourceFile{
+			set:   clone,
+			Name:  f.Name,
+			Base:  f.Base,
+			Size:  f.Size,
+			Lines: append([]int(nil), f.Lines...),
+		}
+	}
+	return clone
+}

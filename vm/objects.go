@@ -795,6 +795,12 @@ func (o *Error) TypeName() string {
 	return "error"
 }
 
+// Error lets an Error value satisfy the Go error interface while preserving
+// the VM object identity.
+func (o *Error) Error() string {
+	return o.String()
+}
+
 func (o *Error) String() string {
 	if o.Value != nil {
 		return fmt.Sprintf("error: %s", o.Value.String())

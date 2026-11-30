@@ -14,14 +14,22 @@ type BuiltinModule struct {
 	object map[string]vm.Object
 }
 
-// Exports returns the export map of the module.
+// Exports returns a snapshot of the export map of the module.
 func (m *BuiltinModule) Exports() map[string]*Export {
-	return m.export
+	out := make(map[string]*Export, len(m.export))
+	for k, v := range m.export {
+		out[k] = cloneExport(v)
+	}
+	return out
 }
 
-// Objects returns the object map of the module.
+// Objects returns a copy of the object map of the module.
 func (m *BuiltinModule) Objects() map[string]vm.Object {
-	return m.object
+	out := make(map[string]vm.Object, len(m.object))
+	for k, v := range m.object {
+		out[k] = v
+	}
+	return out
 }
 
 // NewBuiltin creates a new BuiltinModule with the given name and registers it in the module map. It panics if the name is empty or already exists.

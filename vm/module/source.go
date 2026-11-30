@@ -9,9 +9,13 @@ type SourceModule struct {
 // Module returns the source code of the module.
 func (m *SourceModule) Module() []byte { return m.module }
 
-// Exports returns the export map of the module.
+// Exports returns a snapshot of the export map of the module.
 func (m *SourceModule) Exports() map[string]*Export {
-	return m.export
+	out := make(map[string]*Export, len(m.export))
+	for k, v := range m.export {
+		out[k] = cloneExport(v)
+	}
+	return out
 }
 
 // NewSource creates a new source module with the given name and data, and registers it in the module map.

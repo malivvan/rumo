@@ -50,6 +50,14 @@
   assignment, trailing commas, 3-index slices, expression map keys, and
   selector-chain type names are implemented; type declarations validate known
   field/parameter/result/underlying types. New language regression tests pass.
+- **Gate F (API/lifecycle) — complete.** Stack sizes are honored with bounded
+  growth; `Program.Clone`/`Bytecode()` return independent deep snapshots;
+  `MaxBytesLen` is exposed and propagated; program limits are serialized, while
+  embedded permissions are metadata only and never self-granted; compile-time
+  limits come from the host config; `StatWithModules`/`CanRunWithModules` are
+  available; module registries/export maps are locked/snapshotted; `Variable`
+  error identity and fallible conversions are fixed; `SetImports(nil)` means
+  the default registry; and `Script.Add` registration is sorted.
 
 ---
 

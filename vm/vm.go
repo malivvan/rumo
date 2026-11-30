@@ -244,11 +244,22 @@ func (v *VM) releaseSpace() {
 
 // RunCompiled run the VM with user supplied function fn.
 func (v *VM) RunCompiled(fn *CompiledFunction, args ...Object) (val Object, err error) {
-	v.stack = make([]Object, initialStackSize)
+	size := initialStackSize
+	if v.config.StackSize > 0 && size > v.config.StackSize {
+		size = v.config.StackSize
+	}
+	if size < 1 {
+		size = 1
+	}
+	v.stack = make([]Object, size)
 	if fn == nil { // normal Run
 		// reset VM states
 		v.sp = 0
 	} else { // run user supplied function
+		if 2+len(args) > size {
+			v.err = ErrStackOverflow
+			return nil, v.err
+		}
 		entry := &CompiledFunction{
 			Instructions: concatInsts(
 				MakeInstruction(parser.OpCall, 1+len(args), 0),
@@ -1605,7 +1616,7 @@ func (v *VM) checkGrowStack(added int) bool {
 	if should < len(v.stack) {
 		return true
 	}
-	if should >= v.config.StackSize {
+	if v.config.StackSize > 0 && should > v.config.StackSize {
 		v.err = ErrStackOverflow
 		return false
 	}
@@ -1613,6 +1624,9 @@ func (v *VM) checkGrowStack(added int) bool {
 	newSize := len(v.stack) * 2
 	if should > newSize {
 		newSize = (should + roundup) / roundup * roundup
+	}
+	if v.config.StackSize > 0 && newSize > v.config.StackSize {
+		newSize = v.config.StackSize
 	}
 	new := make([]Object, newSize)
 	copy(new, v.stack)

@@ -609,3 +609,47 @@ func FromInterface(v interface{}) (Object, error) {
 	}
 	return nil, fmt.Errorf("cannot convert to object: %T", v)
 }
+
+// EncodePermissions returns a stable bitmask for p.
+func EncodePermissions(p Permissions) uint32 {
+	var bits uint32
+	if p.AllowExec {
+		bits |= 1 << 0
+	}
+	if p.AllowExit {
+		bits |= 1 << 1
+	}
+	if p.AllowEnvRead {
+		bits |= 1 << 2
+	}
+	if p.AllowEnvWrite {
+		bits |= 1 << 3
+	}
+	if p.AllowChdir {
+		bits |= 1 << 4
+	}
+	if p.AllowFileRead {
+		bits |= 1 << 5
+	}
+	if p.AllowFileWrite {
+		bits |= 1 << 6
+	}
+	if p.AllowFileStat {
+		bits |= 1 << 7
+	}
+	return bits
+}
+
+// DecodePermissions decodes a bitmask produced by EncodePermissions.
+func DecodePermissions(bits uint32) Permissions {
+	return Permissions{
+		AllowExec:      bits&(1<<0) != 0,
+		AllowExit:      bits&(1<<1) != 0,
+		AllowEnvRead:   bits&(1<<2) != 0,
+		AllowEnvWrite:  bits&(1<<3) != 0,
+		AllowChdir:     bits&(1<<4) != 0,
+		AllowFileRead:  bits&(1<<5) != 0,
+		AllowFileWrite: bits&(1<<6) != 0,
+		AllowFileStat:  bits&(1<<7) != 0,
+	}
+}

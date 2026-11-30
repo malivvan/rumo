@@ -1,8 +1,6 @@
 package rumo
 
 import (
-	"errors"
-
 	"github.com/malivvan/rumo/vm"
 )
 
@@ -39,91 +37,129 @@ func (v *Variable) ValueType() string {
 	return v.value.TypeName()
 }
 
+// TryInt returns the int value and whether the conversion succeeded.
+func (v *Variable) TryInt() (int, bool) { return vm.ToInt(v.value) }
+
 // Int returns int value of the variable value.
 // It returns 0 if the value is not convertible to int.
 func (v *Variable) Int() int {
-	c, _ := vm.ToInt(v.value)
+	c, _ := v.TryInt()
 	return c
 }
+
+// TryInt64 returns the int64 value and whether the conversion succeeded.
+func (v *Variable) TryInt64() (int64, bool) { return vm.ToInt64(v.value) }
 
 // Int64 returns int64 value of the variable value. It returns 0 if the value
 // is not convertible to int64.
 func (v *Variable) Int64() int64 {
-	c, _ := vm.ToInt64(v.value)
+	c, _ := v.TryInt64()
 	return c
 }
+
+// TryFloat returns the float64 value and whether the conversion succeeded.
+func (v *Variable) TryFloat() (float64, bool) { return vm.ToFloat64(v.value) }
 
 // Float returns float64 value of the variable value. It returns 0.0 if the
 // value is not convertible to float64.
 func (v *Variable) Float() float64 {
-	c, _ := vm.ToFloat64(v.value)
+	c, _ := v.TryFloat()
 	return c
 }
+
+// TryChar returns the rune value and whether the conversion succeeded.
+func (v *Variable) TryChar() (rune, bool) { return vm.ToRune(v.value) }
 
 // Char returns rune value of the variable value. It returns 0 if the value is
 // not convertible to rune.
 func (v *Variable) Char() rune {
-	c, _ := vm.ToRune(v.value)
+	c, _ := v.TryChar()
 	return c
 }
+
+// TryBool returns the bool value and whether the conversion succeeded.
+func (v *Variable) TryBool() (bool, bool) { return vm.ToBool(v.value) }
 
 // Bool returns bool value of the variable value. It returns false if the value
 // is not convertible to bool.
 func (v *Variable) Bool() bool {
-	c, _ := vm.ToBool(v.value)
+	c, _ := v.TryBool()
 	return c
+}
+
+// TryArray returns the []interface value and whether the value is an array.
+func (v *Variable) TryArray() ([]interface{}, bool) {
+	val, ok := v.value.(*vm.Array)
+	if !ok {
+		return nil, false
+	}
+	arr := make([]interface{}, 0, len(val.Value))
+	for _, e := range val.Value {
+		arr = append(arr, vm.ToInterface(e))
+	}
+	return arr, true
 }
 
 // Array returns []interface value of the variable value. It returns nil if the
 // value is not convertible to []interface.
 func (v *Variable) Array() []interface{} {
-	switch val := v.value.(type) {
-	case *vm.Array:
-		var arr []interface{}
-		for _, e := range val.Value {
-			arr = append(arr, vm.ToInterface(e))
-		}
-		return arr
+	c, _ := v.TryArray()
+	return c
+}
+
+// TryMap returns the map value and whether the value is a map.
+func (v *Variable) TryMap() (map[string]interface{}, bool) {
+	val, ok := v.value.(*vm.Map)
+	if !ok {
+		return nil, false
 	}
-	return nil
+	kv := make(map[string]interface{}, len(val.Value))
+	for mk, mv := range val.Value {
+		kv[mk] = vm.ToInterface(mv)
+	}
+	return kv, true
 }
 
 // Map returns map[string]interface{} value of the variable value. It returns
 // nil if the value is not convertible to map[string]interface{}.
 func (v *Variable) Map() map[string]interface{} {
-	switch val := v.value.(type) {
-	case *vm.Map:
-		kv := make(map[string]interface{})
-		for mk, mv := range val.Value {
-			kv[mk] = vm.ToInterface(mv)
-		}
-		return kv
-	}
-	return nil
+	c, _ := v.TryMap()
+	return c
 }
+
+// TryString returns the string value and whether the conversion succeeded.
+func (v *Variable) TryString() (string, bool) { return vm.ToString(v.value) }
 
 // String returns string value of the variable value. It returns an empty
 // string if the value is not convertible to string.
 func (v *Variable) String() string {
-	c, _ := vm.ToString(v.value)
+	c, _ := v.TryString()
 	return c
 }
+
+// TryBytes returns the byte slice and whether the conversion succeeded.
+func (v *Variable) TryBytes() ([]byte, bool) { return vm.ToByteSlice(v.value) }
 
 // Bytes returns a byte slice of the variable value. It returns nil if the
 // value is not convertible to byte slice.
 func (v *Variable) Bytes() []byte {
-	c, _ := vm.ToByteSlice(v.value)
+	c, _ := v.TryBytes()
 	return c
+}
+
+// TryError returns the underlying error and whether the value is an error.
+func (v *Variable) TryError() (error, bool) {
+	if err, ok := v.value.(*vm.Error); ok {
+		return err, true
+	}
+	return nil, false
 }
 
 // Error returns an error if the underlying value is error object. If not,
 // this returns nil.
 func (v *Variable) Error() error {
-	err, ok := v.value.(*vm.Error)
-	if ok {
-		return errors.New(err.String())
-	}
-	return nil
+	c, _ := v.TryError()
+	return c
 }
 
 // Object returns an underlying Object of the variable value. Note that

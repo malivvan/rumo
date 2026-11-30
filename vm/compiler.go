@@ -110,6 +110,8 @@ type Compiler struct {
 	tempCounter      int
 	pendingLoopLabel string
 	knownTypes       map[string]bool
+	maxStringLen     int
+	maxBytesLen      int
 }
 
 // Warnings returns all non-fatal diagnostics emitted during compilation.
@@ -135,6 +137,26 @@ func (c *Compiler) addWarning(node parser.Node, format string, args ...interface
 		Node:    node,
 		Message: fmt.Sprintf(format, args...),
 	})
+}
+
+// SetLimits sets compile-time string/bytes limits. Zero uses DefaultConfig.
+func (c *Compiler) SetLimits(maxStringLen, maxBytesLen int) {
+	c.maxStringLen = maxStringLen
+	c.maxBytesLen = maxBytesLen
+}
+
+func (c *Compiler) stringLimit() int {
+	if c.maxStringLen != 0 {
+		return c.maxStringLen
+	}
+	return DefaultConfig.MaxStringLen
+}
+
+func (c *Compiler) bytesLimit() int {
+	if c.maxBytesLen != 0 {
+		return c.maxBytesLen
+	}
+	return DefaultConfig.MaxBytesLen
 }
 
 // NewCompiler creates a Compiler.
@@ -289,7 +311,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			c.emit(node, parser.OpFalse)
 		}
 	case *parser.StringLit:
-		if len(node.Value) > DefaultConfig.MaxStringLen {
+		if len(node.Value) > c.stringLimit() {
 			return c.error(node, ErrStringLimit)
 		}
 		c.emit(node, parser.OpConstant,
@@ -511,7 +533,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 					return err
 				}
 			} else {
-				if len(elt.Key) > DefaultConfig.MaxStringLen {
+				if len(elt.Key) > c.stringLimit() {
 					return c.error(node, ErrStringLimit)
 				}
 				c.emit(node, parser.OpConstant,
@@ -1300,12 +1322,12 @@ func (c *Compiler) compileEmbed(node *parser.EmbedStmt) error {
 		}
 		var obj Object
 		if kind == embedString {
-			if len(data) > DefaultConfig.MaxStringLen {
+			if len(data) > c.stringLimit() {
 				return c.error(node, ErrStringLimit)
 			}
 			obj = &String{Value: string(data)}
 		} else {
-			if len(data) > DefaultConfig.MaxBytesLen {
+			if len(data) > c.bytesLimit() {
 				return c.error(node, ErrBytesLimit)
 			}
 			obj = &Bytes{Value: data}
@@ -1331,12 +1353,12 @@ func (c *Compiler) compileEmbed(node *parser.EmbedStmt) error {
 			rel = filepath.ToSlash(rel) // normalize to forward slashes
 			var valObj Object
 			if kind == embedMapString {
-				if len(data) > DefaultConfig.MaxStringLen {
+				if len(data) > c.stringLimit() {
 					return c.error(node, ErrStringLimit)
 				}
 				valObj = &String{Value: string(data)}
 			} else {
-				if len(data) > DefaultConfig.MaxBytesLen {
+				if len(data) > c.bytesLimit() {
 					return c.error(node, ErrBytesLimit)
 				}
 				valObj = &Bytes{Value: data}

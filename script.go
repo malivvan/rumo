@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing/fstest"
@@ -44,6 +45,7 @@ type Script struct {
 	maxAllocs       int64
 	maxConstObjects int
 	maxStringLen    int
+	maxBytesLen     int
 	permissions     vm.Permissions
 }
 
@@ -118,6 +120,10 @@ func (s *Script) Remove(name string) bool {
 
 // SetImports sets import modules.
 func (s *Script) SetImports(modules *vm.ModuleMap) {
+	if modules == nil {
+		s.modules = Modules()
+		return
+	}
 	s.modules = modules
 }
 
@@ -146,6 +152,12 @@ func (s *Script) SetPermissions(p vm.Permissions) {
 // during script execution. Zero (the default) defers to DefaultConfig.
 func (s *Script) SetMaxStringLen(n int) {
 	s.maxStringLen = n
+}
+
+// SetMaxBytesLen sets the maximum bytes length for the compiled script.
+// Zero uses the VM default; -1 disables the limit for trusted scripts.
+func (s *Script) SetMaxBytesLen(n int) {
+	s.maxBytesLen = n
 }
 
 // resolveImportPaths returns the absolute (OS-level) importBase and importDir
@@ -202,6 +214,7 @@ func (s *Script) Compile() (*Program, error) {
 	}
 
 	c := vm.NewCompiler(srcFile, symbolTable, nil, s.modules, nil)
+	c.SetLimits(s.maxStringLen, s.maxBytesLen)
 	c.EnableFileImport(true)
 	// First call sets importBase; second call updates importDir without changing importBase.
 	c.SetImportDir(importBase)
@@ -241,6 +254,7 @@ func (s *Script) Compile() (*Program, error) {
 		globals:       globals,
 		maxAllocs:     s.maxAllocs,
 		maxStringLen:  s.maxStringLen,
+		maxBytesLen:   s.maxBytesLen,
 		permissions:   s.permissions,
 	}, nil
 }
@@ -282,6 +296,7 @@ func (s *Script) prepCompile() (symbolTable *vm.SymbolTable, globals []vm.Object
 	for name := range s.variables {
 		names = append(names, name)
 	}
+	sort.Strings(names)
 
 	symbolTable = vm.NewSymbolTable()
 	for idx, fn := range vm.GetAllBuiltinFunctions() {
@@ -315,6 +330,7 @@ type Program struct {
 	globals       []vm.Object
 	maxAllocs     int64
 	maxStringLen  int
+	maxBytesLen   int
 	args          []string
 	permissions   vm.Permissions
 	stdin         io.Reader
@@ -359,11 +375,21 @@ func (p *Program) SetMaxStringLen(n int) {
 	p.maxStringLen = n
 }
 
+// SetMaxBytesLen sets the maximum bytes length for the program.
+func (p *Program) SetMaxBytesLen(n int) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.maxBytesLen = n
+}
+
 // Bytecode returns the compiled bytecode of the Program.
 func (p *Program) Bytecode() *vm.Bytecode {
 	p.lock.RLock()
 	defer p.lock.RUnlock()
-	return p.bytecode
+	if p.bytecode == nil {
+		return nil
+	}
+	return p.bytecode.Clone()
 }
 
 // Unmarshal deserializes the Program from a byte slice.
@@ -430,6 +456,26 @@ func (p *Program) UnmarshalWithModules(b []byte, modules *vm.ModuleMap) (err err
 	if err != nil {
 		return err
 	}
+	p.maxStringLen, read, err = bvarint.Int.Unmarshal(body[n:])
+	n += read
+	if err != nil {
+		return err
+	}
+	p.maxBytesLen, read, err = bvarint.Int.Unmarshal(body[n:])
+	n += read
+	if err != nil {
+		return err
+	}
+	var permBits uint32
+	permBits, read, err = bvarint.Uint32.Unmarshal(body[n:])
+	n += read
+	if err != nil {
+		return err
+	}
+	// Embedded permissions are metadata only: untrusted bytecode must never
+	// grant itself capabilities. Hosts opt in explicitly via SetPermissions.
+	_ = vm.DecodePermissions(permBits)
+	p.permissions = vm.Permissions{}
 
 	if modules == nil {
 		modules = vm.NewModuleMap()
@@ -464,10 +510,16 @@ func (p *Program) Marshal() ([]byte, error) {
 	data := make([]byte,
 		programGlobalIndicesCodec.Size(p.globalIndices)+
 			programGlobalsCodec.Size(p.globals)+
-			bvarint.Int64.Size(p.maxAllocs))
+			bvarint.Int64.Size(p.maxAllocs)+
+			bvarint.Int.Size(p.maxStringLen)+
+			bvarint.Int.Size(p.maxBytesLen)+
+			bvarint.Uint32.Size(vm.EncodePermissions(p.permissions)))
 	n += programGlobalIndicesCodec.Marshal(p.globalIndices, data[n:])
 	n += programGlobalsCodec.Marshal(p.globals, data[n:])
 	n += bvarint.Int64.Marshal(p.maxAllocs, data[n:])
+	n += bvarint.Int.Marshal(p.maxStringLen, data[n:])
+	n += bvarint.Int.Marshal(p.maxBytesLen, data[n:])
+	n += bvarint.Uint32.Marshal(vm.EncodePermissions(p.permissions), data[n:])
 	if n != len(data) {
 		return nil, fmt.Errorf("encoded length mismatch: %d != %d", n, len(data))
 	}
@@ -495,13 +547,14 @@ func (p *Program) Run() error {
 	bytecode := p.bytecode
 	maxAllocs := p.maxAllocs
 	maxStringLen := p.maxStringLen
+	maxBytesLen := p.maxBytesLen
 	args := p.args
 	permissions := p.permissions
 	stdin := p.stdin
 	stdout := p.stdout
 	p.lock.RUnlock()
 
-	v := vm.NewVM(context.Background(), bytecode, globals, &vm.Config{MaxAllocs: maxAllocs, MaxStringLen: maxStringLen, Permissions: permissions})
+	v := vm.NewVM(context.Background(), bytecode, globals, &vm.Config{MaxAllocs: maxAllocs, MaxStringLen: maxStringLen, MaxBytesLen: maxBytesLen, Permissions: permissions})
 	// Always override Args so the script never inherits os.Args from the VM default.
 	// Default to an empty slice when the caller did not call SetArgs.
 	if args == nil {
@@ -533,13 +586,14 @@ func (p *Program) RunContext(ctx context.Context) (err error) {
 	bytecode := p.bytecode
 	maxAllocs := p.maxAllocs
 	maxStringLen := p.maxStringLen
+	maxBytesLen := p.maxBytesLen
 	args := p.args
 	permissions := p.permissions
 	stdin := p.stdin
 	stdout := p.stdout
 	p.lock.RUnlock()
 
-	v := vm.NewVM(ctx, bytecode, globals, &vm.Config{MaxAllocs: maxAllocs, MaxStringLen: maxStringLen, Permissions: permissions})
+	v := vm.NewVM(ctx, bytecode, globals, &vm.Config{MaxAllocs: maxAllocs, MaxStringLen: maxStringLen, MaxBytesLen: maxBytesLen, Permissions: permissions})
 	// Always override Args so the script never inherits os.Args from the VM default.
 	// Default to an empty slice when the caller did not call SetArgs.
 	if args == nil {
@@ -581,12 +635,19 @@ func (p *Program) Clone() *Program {
 
 	clone := &Program{
 		id:            programIDCounter.Add(1),
-		globalIndices: p.globalIndices,
-		bytecode:      p.bytecode,
+		globalIndices: make(map[string]int, len(p.globalIndices)),
+		bytecode:      p.bytecode.Clone(),
 		globals:       make([]vm.Object, len(p.globals)),
 		maxAllocs:     p.maxAllocs,
 		maxStringLen:  p.maxStringLen,
+		maxBytesLen:   p.maxBytesLen,
 		permissions:   p.permissions,
+		args:          append([]string(nil), p.args...),
+		stdin:         p.stdin,
+		stdout:        p.stdout,
+	}
+	for k, v := range p.globalIndices {
+		clone.globalIndices[k] = v
 	}
 	// deep-copy global objects so mutations in the clone do not affect
 	// the original (or vice versa). (Issue #10)
