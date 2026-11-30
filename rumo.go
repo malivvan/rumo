@@ -633,13 +633,41 @@ func StatWithModules(path string, modules *vm.ModuleMap) (*Info, error) {
 	return info, nil
 }
 
-// version is the current rumo release version. Bump it before tagging a
-// release; `rumo version` and the host API report this value verbatim.
-const version = "1.0.0-rc.1"
+// version is set by the build for tagged releases.
+var version string
 
-// Version returns the version of rumo.
+// Version returns the release version, the module version when available, or
+// "devel" for builds without version information.
 func Version() string {
-	return version
+	if version != "" {
+		return version
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "devel"
+	}
+	return moduleVersion(info)
+}
+
+func moduleVersion(info *debug.BuildInfo) string {
+	const modulePath = "github.com/malivvan/rumo"
+	mod := &info.Main
+	if mod.Path != modulePath {
+		mod = nil
+		for _, dep := range info.Deps {
+			if dep.Path == modulePath {
+				mod = dep
+				break
+			}
+		}
+	}
+	if mod != nil && mod.Replace != nil {
+		mod = mod.Replace
+	}
+	if mod != nil && mod.Version != "" && mod.Version != "(devel)" {
+		return strings.TrimPrefix(mod.Version, "v")
+	}
+	return "devel"
 }
 
 // Commit returns the VCS revision the binary was built from, or "unknown"

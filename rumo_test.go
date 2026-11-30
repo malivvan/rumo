@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -1136,6 +1138,7 @@ func TestStat_CanRunStringRepresentation(t *testing.T) {
 	if err := os.WriteFile(srcFile, []byte(src), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
+
 	if err := rumo.CompileOnly(srcFile, outFile); err != nil {
 		t.Fatalf("compile: %v", err)
 	}
@@ -1171,5 +1174,83 @@ func TestStat_CanRunStringRepresentation(t *testing.T) {
 	}
 	if !strings.Contains(s, "Can Run:         "+canRunMark) {
 		t.Errorf("String() has wrong can-run mark (want %q):\n%s", canRunMark, s)
+	}
+}
+
+func TestVersionTagValidation(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+		t.Skip("Makefile version checks require a POSIX host")
+	}
+	for _, tool := range []string{"make", "sh", "awk"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not available", tool)
+		}
+	}
+	tests := []struct {
+		tag   string
+		valid bool
+	}{
+		{"v1.0.0", true}, {"v0.0.0", true},
+		{"v1.2.3-rc.1+build.01", true}, {"v1.0.0-0", true},
+		{"v1.0.0+01", true}, {"v1.0.0-alpha-beta", true},
+		{"1.0.0", false}, {"v1.0", false}, {"v01.0.0", false},
+		{"v1.00.0", false}, {"v1.0.01", false}, {"v1.0.0-01", false},
+		{"v1.0.0-rc.01", false}, {"v1.0.0-", false}, {"v1.0.0+", false},
+		{"v1.0.0-a..b", false}, {"v1.0.0\nbad", false}, {"", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tag, func(t *testing.T) {
+			cmd := exec.Command("make", "-s", "check-version")
+			cmd.Env = append(os.Environ(), "VERSION="+tt.tag)
+			if err := cmd.Run(); (err == nil) != tt.valid {
+				t.Fatalf("tag %q: valid=%t, error=%v", tt.tag, tt.valid, err)
+			}
+		})
+	}
+}
+
+func TestVersionTagSelection(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+		t.Skip("Makefile version checks require a POSIX host")
+	}
+	for _, tool := range []string{"make", "sh", "awk", "git"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not available", tool)
+		}
+	}
+	makefile, err := filepath.Abs("Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	run := func(name string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(name, args...)
+		cmd.Dir = dir
+		for _, env := range os.Environ() {
+			if !strings.HasPrefix(env, "VERSION=") {
+				cmd.Env = append(cmd.Env, env)
+			}
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v: %s", name, args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("git", "init", "-q")
+	run("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "test")
+	if got := run("make", "-s", "-f", makefile, "version-tag"); got != "" {
+		t.Fatalf("untagged commit: got %q", got)
+	}
+	run("git", "tag", "v0.2.1")
+	run("git", "tag", "v1.0.0")
+	run("git", "tag", "v9.0.0-01")
+	if got := run("make", "-s", "-f", makefile, "version-tag"); got != "v1.0.0" {
+		t.Fatalf("tagged commit: got %q, want v1.0.0", got)
+	}
+	run("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "next")
+	if got := run("make", "-s", "-f", makefile, "version-tag"); got != "" {
+		t.Fatalf("commit after tag: got %q", got)
 	}
 }

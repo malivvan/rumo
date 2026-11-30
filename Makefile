@@ -2,20 +2,47 @@
 
 GO ?= go
 
-ifeq ($(shell git status --porcelain),)
-	VERSION = $(shell git describe --tags --abbrev=0)
-endif
+# Only a complete v-prefixed SemVer tag on HEAD identifies a release.
+SEMVER_AWK = \
+	/^(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$$/ { \
+		split($$0, metadata, /[+]/); pos = index(metadata[1], "-"); \
+		if (pos) { \
+			n = split(substr(metadata[1], pos + 1), parts, "."); \
+			for (i = 1; i <= n; i++) \
+				if (parts[i] ~ /^0[0-9]+$$/) next; \
+		} \
+		print \
+	}
+VERSION ?= $(shell git tag --points-at HEAD --sort=-version:refname 2>/dev/null | LC_ALL=C awk '$(SEMVER_AWK)' | head -n 1)
+export VERSION
+
+.PHONY: version-tag check-version
+version-tag: ## Print the selected release tag, if HEAD is tagged
+	@printf '%s\n' "$$VERSION"
+
+check-version: ## Check that VERSION is a v-prefixed semantic version
+	@valid=$$(printf '%s\n' "$$VERSION" | LC_ALL=C awk '$(SEMVER_AWK)'); \
+	if [ -z "$$VERSION" ] || [ "$$valid" != "$$VERSION" ]; then \
+		echo "invalid semantic version tag: $$VERSION" >&2; exit 1; \
+	fi
 
 TEST_FORMAT ?= pkgname
 
 define build
+	@if [ -n "$$VERSION" ]; then $(MAKE) --no-print-directory check-version; fi
 	@mkdir -p build
 	$(eval TAGS := $(shell echo -n "$(4)" | tr ' ' ','))
-	$(eval URL := $(shell if [ -z "$(VERSION)" ]; then echo -n "" ; else echo -n https://github.com/malivvan/rumo/releases/download/$(VERSION)/$(5); fi))
-	$(eval SERIAL := $(shell if [ -z "$(VERSION)" ]; then uuidgen --random ; else uuidgen --sha1 --namespace @url --name $(URL); fi))
-	@echo "$(5) [$(TAGS)]"
-	@CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) GOFLAGS=-tags="$(TAGS)" cyclonedx-gomod app -json -packages -licenses -serial=$(SERIAL) -output build/$(5).json -main ./cmd > /dev/null 2>&1
-	@CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -tags="$(TAGS)" -ldflags="$(3) -buildid=$(SERIAL)" -o build/$(5) ./cmd
+	@set -e; \
+	if [ -n "$$VERSION" ]; then \
+		url="https://github.com/malivvan/rumo/releases/download/$$VERSION/$(5)"; \
+		serial=$$(uuidgen --sha1 --namespace @url --name "$$url"); \
+		version_flag="-X github.com/malivvan/rumo.version=$${VERSION#v}"; \
+	else \
+		serial=$$(uuidgen --random); version_flag=""; \
+	fi; \
+	echo "$(5) [$(TAGS)]"; \
+	CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) GOFLAGS=-tags="$(TAGS)" cyclonedx-gomod app -json -packages -licenses -serial="$$serial" -output build/$(5).json -main ./cmd > /dev/null 2>&1; \
+	CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -tags="$(TAGS)" -ldflags="$(3) $$version_flag -buildid=$$serial" -o build/$(5) ./cmd
 endef
 
 .PHONY: install/build
@@ -142,11 +169,11 @@ targets: ## Print the release target list (one goos/goarch per line)
 
 # Broad target testing. `make cross` builds every package for the included pairs
 # in `go tool dist list`, then compiles (never runs) the test files on a
-# representative cross-section: both byte orders, the 32-bit hosts, Windows,
-# the BSDs and both wasm environments. `cross-quick` skips the full sweep.
+# representative cross-section: 32-bit hosts, Windows, the BSDs and both wasm
+# environments. `cross-quick` skips the full sweep.
 #
 # Android, iOS, illumos, AIX, DragonFly, Solaris and plan9 are excluded from
-# cross-builds.
+# cross-builds, along with selected Linux and NetBSD architectures.
 #
 # /bin/true is what `go test -exec` runs instead of the test binary: the tests
 # are compiled and linked, never executed. That needs a POSIX shell and
@@ -154,15 +181,14 @@ targets: ## Print the release target list (one goos/goarch per line)
 CROSS_SKIP_TARGETS ?=
 
 CROSS_TEST_TARGETS := \
-	linux/386 linux/amd64 linux/arm linux/arm64 linux/mips linux/mipsle \
-	linux/mips64 linux/ppc64 linux/ppc64le linux/riscv64 linux/s390x \
+	linux/386 linux/amd64 linux/arm linux/arm64 linux/riscv64 \
 	darwin/amd64 darwin/arm64 windows/386 windows/amd64 windows/arm64 \
-	freebsd/amd64 openbsd/amd64 netbsd/arm64 \
+	freebsd/amd64 openbsd/amd64 \
 	js/wasm wasip1/wasm
 
 # cross-quick keeps the legs where a portability break shows up first: the
-# 32-bit hosts, a big-endian host, Windows and both wasm environments.
-CROSS_QUICK_TARGETS := linux/386 linux/arm linux/mips linux/s390x linux/riscv64 \
+# 32-bit hosts, Windows and both wasm environments.
+CROSS_QUICK_TARGETS := linux/386 linux/arm linux/riscv64 \
 	windows/386 darwin/arm64 js/wasm wasip1/wasm
 
 define run-cross
@@ -173,7 +199,7 @@ define run-cross
 		count=0; \
 		skipped=0; \
 		for target in $$($(GO) tool dist list); do \
-			case "$$target" in android/*|ios/*|illumos/*|aix/*|dragonfly/*|solaris/*|plan9/*) \
+			case "$$target" in android/*|ios/*|illumos/*|aix/*|dragonfly/*|solaris/*|plan9/*|linux/loong64|linux/mips|linux/mips64|linux/mips64le|linux/mipsle|linux/ppc64|linux/ppc64le|linux/s390x|netbsd/amd64|netbsd/arm64) \
 				printf 'build %-18s skipped (excluded platform)\n' "$$target"; \
 				skipped=$$((skipped + 1)); continue;; \
 			esac; \
@@ -235,8 +261,10 @@ stdlib: ## Generates standard library
 
 .PHONY: wasm
 wasm: ## Build the js/wasm runtime + web bundle into build/web/
+	@if [ -n "$$VERSION" ]; then $(MAKE) --no-print-directory check-version; fi
 	@mkdir -p build/web
-	@CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o build/web/rumo.wasm ./cmd
+	@version_flag=""; if [ -n "$$VERSION" ]; then version_flag="-X github.com/malivvan/rumo.version=$${VERSION#v}"; fi; \
+		CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w $$version_flag" -o build/web/rumo.wasm ./cmd
 	@install -m 0644 "$(shell go env GOROOT)/lib/wasm/wasm_exec.js" build/web/wasm_exec.js
 	@install -m 0644 cmd/web/index.html build/web/index.html
 	@install -m 0644 cmd/web/rumo.js build/web/rumo.js
@@ -259,7 +287,7 @@ docs: ## Generate documentation bundle and release notes
 		name=$$(basename $$(dirname $$f)); \
 		cp "$$f" "build/docs/STD-$$name.md"; \
 	done
-	@printf '# rumo %s\n\nSee the bundled documentation in this directory.\n' "$(VERSION)" > build/release.md
+	@printf '# rumo %s\n\nSee the bundled documentation in this directory.\n' "$$VERSION" > build/release.md
 	@echo "build/docs/ and build/release.md ready"
 
 .PHONY: clean

@@ -40,7 +40,8 @@ rumo help
   (alias: `rumo compile`).
 - `rumo -o <output_file> <file>` is a shorthand for choosing the build output file.
 - `rumo info <file>` prints metadata for a compiled file (alias: `rumo stat`).
-- `rumo version` prints the current version string.
+- `rumo version` prints the release version without its `v` prefix. Untagged
+  builds use Go module build information when available, or print `devel`.
 - `rumo repl` starts the REPL explicitly.
 - Running `rumo` with no arguments also starts the REPL.
 

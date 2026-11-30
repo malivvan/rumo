@@ -159,9 +159,9 @@ jobs:
         run: GOOS=wasip1 GOARCH=wasm go build ./...
 
   # Broad target testing. `make cross` builds the included targets from
-  # `go tool dist list`, then test-compiles a cross-section covering both byte
-  # orders, 32-bit hosts, Windows, the BSDs and both wasm environments.
-  # Android, iOS, illumos, AIX, DragonFly, Solaris and plan9 are excluded.
+  # `go tool dist list`, then test-compiles a cross-section covering 32-bit
+  # hosts, Windows, the BSDs and both wasm environments. Some platforms and
+  # architectures are excluded; see the Makefile.
   cross:
     name: Cross (included Go targets)
     runs-on: ubuntu-latest
@@ -381,6 +381,8 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+    env:
+      VERSION: ${{ github.ref_name }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -394,14 +396,12 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Verify the tag matches the version constant
+      - name: Validate the release tag
         shell: bash
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME#v}"
-          version="$(go run ./cmd version)"
-          if [ "$tag" != "$version" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match the version in rumo.go (${version})"
+          if ! make check-version; then
+            echo "::error::release tag is not a valid semantic version: $VERSION"
             exit 1
           fi
 

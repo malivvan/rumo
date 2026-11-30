@@ -107,8 +107,9 @@ uploads to Codecov.
 `make cross` is the broad target check the CI `cross` job runs: every package is
 built for each included pair in `go tool dist list`, then the test files are
 compiled (`go test -exec=/bin/true`, never executed) on a cross-section covering
-both byte orders, the 32-bit hosts, Windows, the BSDs and both wasm environments.
-Android, iOS, illumos, AIX, DragonFly, Solaris and plan9 are excluded. It has
+32-bit hosts, Windows, the BSDs and both wasm environments. Android, iOS,
+illumos, AIX, DragonFly, Solaris and plan9 are excluded, along with selected
+Linux and NetBSD architectures listed in the Makefile. It has
 already caught an unaligned 64-bit atomic and an `int`-truncating conversion
 that only break where `int` is 32 bits, so run `make cross-quick` after touching
 anything that uses `int` for sizes, indices or atomics.
@@ -150,8 +151,10 @@ touching anything used by `cmd/`. Concurrency work must pass
   surface.
 - **Docs are generated for std modules** - edit the `Func(...)` signature
   strings in the Go source, not `std/*/README.md` directly.
-- **The version is a Go constant** in `rumo.go`; bump it before tagging a
-  release. There is no VERSION file and no `-X` version ldflag.
+- **Release versions come from Git tags.** Tags must be valid `v`-prefixed
+  semantic versions. The release workflow validates its triggering tag and
+  passes it to the build, which injects it into `rumo.Version()`; untagged
+  builds use module build information or report `devel`.
 
 ## Host embedding
 

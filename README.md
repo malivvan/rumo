@@ -90,6 +90,8 @@ go build -o rumo ./cmd
 ```
 
 The full command reference lives in [cmd/README.md](cmd/README.md).
+Release builds take their version from a `v`-prefixed semantic-version Git tag;
+untagged builds report the module version when available, or `devel`.
 
 ## Language guide
 
@@ -418,9 +420,10 @@ make fmt         # gofmt the tree
 
 `make cross` is the broad target check CI runs. It builds every package for every
 included pair in `go tool dist list`, then compiles — never runs — the test files
-on a cross-section covering both byte orders, 32-bit hosts, Windows, the BSDs
+on a cross-section covering 32-bit hosts, Windows, the BSDs
 and both wasm environments. Android, iOS, illumos, AIX, DragonFly, Solaris and
-plan9 are excluded. `make cross-quick` runs the fast subset for a local check.
+plan9 are excluded, along with selected Linux and NetBSD architectures (listed
+in the Makefile). `make cross-quick` runs the fast subset for a local check.
 
 The benchmarks in `bench_test.go` are the workloads the other Go-embeddable
 interpreters publish, so their numbers can be read next to tengo's rather than
