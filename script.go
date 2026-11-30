@@ -25,12 +25,12 @@ import (
 // format: [4]MAGIC [2]VERSION [4]SIZE [N]DATA [32]SHA256(DATA)
 const Magic = "RUMO"
 
-// FormatVersion is the current bytecode format version; bump on incompatible
-// format change.
-const FormatVersion uint16 = 1
+// FormatVersion is the current program/bytecode format version; bump on
+// incompatible format change.
+const FormatVersion uint16 = vm.BytecodeVersion
 
 var (
-	programGlobalIndicesCodec = bvalues.NewMapSerializer[string, int](bvalues.String, bvarint.Int, nil)
+	programGlobalIndicesCodec = bvalues.NewSortedMapSerializer[string, int](bvalues.String, bvarint.Int, nil)
 	programGlobalsCodec       = bvalues.NewSliceSerializer[vm.Object](vm.ObjectCodec{}, nil)
 )
 
@@ -437,6 +437,13 @@ func (p *Program) UnmarshalWithModules(b []byte, modules *vm.ModuleMap) (err err
 	p.bytecode = &vm.Bytecode{}
 	err = p.bytecode.Unmarshal(body[n:], modules)
 	if err != nil {
+		return err
+	}
+
+	if err := vm.VerifyBytecode(p.bytecode, vm.VerifyOptions{
+		GlobalsSize: len(p.globals),
+		StackSize:   vm.DefaultConfig.StackSize,
+	}); err != nil {
 		return err
 	}
 

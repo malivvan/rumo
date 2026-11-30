@@ -118,6 +118,9 @@ func (s *SourceFileSet) Position(p Pos) (pos SourceFilePos) {
 }
 
 func (s *SourceFileSet) file(p Pos) *SourceFile {
+	if len(s.Files) == 0 {
+		return nil
+	}
 	// common case: p is in last file
 	f := s.Files[len(s.Files)-1]
 	if f != nil && f.Base <= int(p) && int(p) <= f.Base+f.Size {
@@ -219,9 +222,11 @@ func (f *SourceFile) Offset(p Pos) int {
 
 // Position translates the file set position into the file position.
 func (f *SourceFile) Position(p Pos) (pos SourceFilePos) {
-	if p != NoPos {
+	if p != NoPos && f != nil {
 		if int(p) < f.Base || int(p) > f.Base+f.Size {
-			panic("illegal SourcePos value")
+			// Decoded bytecode may contain arbitrary positions. Treat an
+			// out-of-range position as NoPos instead of panicking the host.
+			return SourceFilePos{}
 		}
 		pos = f.position(p)
 	}

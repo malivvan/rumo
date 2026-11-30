@@ -7,6 +7,7 @@ import (
 	"sort"
 	"sync"
 
+	bscalar "github.com/malivvan/binco/pkg/byte/scalar"
 	bvalues "github.com/malivvan/binco/pkg/byte/values"
 	bvarint "github.com/malivvan/binco/pkg/byte/varint"
 
@@ -17,6 +18,15 @@ import (
 // mu protects concurrent access to MainFunction.Instructions and Constants:
 // RemoveDuplicates holds the write lock; Marshal and any read-only inspection
 // hold the read lock.
+const (
+	// BytecodeMagic identifies a serialized Bytecode payload.
+	BytecodeMagic = "BYTC"
+	// BytecodeVersion is the current Bytecode format version.
+	BytecodeVersion uint16 = 1
+	// bytecodeHeaderSize is the length of the magic+version header.
+	bytecodeHeaderSize = 4 + 2
+)
+
 type Bytecode struct {
 	mu           sync.RWMutex
 	FileSet      *parser.SourceFileSet
@@ -45,11 +55,13 @@ func collectBuiltinIndices(insts []byte) map[int]bool {
 	used := make(map[int]bool)
 	i := 0
 	for i < len(insts) {
-		op := insts[i]
-		numOperands := parser.OpcodeOperands[op]
-		_, read := parser.ReadOperands(numOperands, insts[i+1:])
-		if op == parser.OpGetBuiltin {
-			used[int(insts[i+1])] = true
+		op := parser.Opcode(insts[i])
+		operands, read, err := parser.ReadOperandsChecked(op, insts[i+1:])
+		if err != nil {
+			break
+		}
+		if op == parser.OpGetBuiltin && len(operands) > 0 {
+			used[operands[0]] = true
 		}
 		i += 1 + read
 	}
@@ -115,7 +127,8 @@ func unmarshalBuiltinNameTable(n int, data []byte) (int, []int, error) {
 	if err != nil {
 		return n, nil, fmt.Errorf("builtin name table: %w", err)
 	}
-	if count < 0 || count > 256 {
+	// Each entry needs at least an index byte and a name-length byte.
+	if count < 0 || count > 256 || count > (len(data)-n)/2 {
 		return n, nil, fmt.Errorf("builtin name table: invalid entry count %d", count)
 	}
 
@@ -152,12 +165,16 @@ func unmarshalBuiltinNameTable(n int, data []byte) (int, []int, error) {
 func patchBuiltinIndices(insts []byte, remap []int) {
 	i := 0
 	for i < len(insts) {
-		op := insts[i]
-		numOperands := parser.OpcodeOperands[op]
-		_, read := parser.ReadOperands(numOperands, insts[i+1:])
-		if op == parser.OpGetBuiltin {
-			old := int(insts[i+1])
-			insts[i+1] = byte(remap[old])
+		op := parser.Opcode(insts[i])
+		operands, read, err := parser.ReadOperandsChecked(op, insts[i+1:])
+		if err != nil {
+			return
+		}
+		if op == parser.OpGetBuiltin && len(operands) > 0 {
+			old := operands[0]
+			if old >= 0 && old < len(remap) {
+				insts[i+1] = byte(remap[old])
+			}
 		}
 		i += 1 + read
 	}
@@ -222,7 +239,7 @@ func unmarshalEmbedTable(n int, data []byte) (int, []EmbedFile, error) {
 	}
 	// Every entry needs at least one byte for its name length and one for its
 	// size, so a larger count cannot be satisfied by the remaining input.
-	if count < 0 || count > len(data)-n {
+	if count < 0 || count > (len(data)-n)/2 {
 		return n, nil, fmt.Errorf("embed table: invalid entry count %d", count)
 	}
 	embeds := make([]EmbedFile, count)
@@ -256,9 +273,13 @@ func (b *Bytecode) Marshal() ([]byte, error) {
 
 	n := 0
 	c := make([]byte,
-		sizeBuiltinNameTable(indices)+
+		bytecodeHeaderSize+
+			sizeBuiltinNameTable(indices)+
 			parser.SizeFileSet(b.FileSet)+SizeOfObject(b.MainFunction)+objectSliceCodec.Size(b.Constants)+
 			sizeEmbedTable(b.Embeds))
+	copy(c[0:4], BytecodeMagic)
+	bscalar.Uint16.Marshal(BytecodeVersion, c[4:6])
+	n = bytecodeHeaderSize
 	n = marshalBuiltinNameTable(n, c, indices)
 	n = parser.MarshalFileSet(n, c, b.FileSet)
 	n = MarshalObject(n, c, b.MainFunction)
@@ -309,7 +330,22 @@ func (b *Bytecode) Unmarshal(data []byte, modules *ModuleMap) (err error) {
 		modules = NewModuleMap()
 	}
 
-	n := 0
+	if len(data) < bytecodeHeaderSize {
+		return fmt.Errorf("%w: bytecode too short (%d bytes)", ErrInvalidBytecode, len(data))
+	}
+	if string(data[0:4]) != BytecodeMagic {
+		return fmt.Errorf("%w: bad bytecode magic %q", ErrInvalidBytecode, string(data[0:4]))
+	}
+	ver, _, err := bscalar.Uint16.Unmarshal(data[4:6])
+	if err != nil {
+		return fmt.Errorf("%w: bytecode version: %v", ErrInvalidBytecode, err)
+	}
+	if ver != BytecodeVersion {
+		return fmt.Errorf("%w: incompatible bytecode version: got %d, want %d",
+			ErrInvalidBytecode, ver, BytecodeVersion)
+	}
+
+	n := bytecodeHeaderSize
 
 	// Read the builtin name table and build a remap from serialized indices
 	// to current runtime indices.  This decouples on-disk bytecode from the
@@ -372,6 +408,13 @@ func (b *Bytecode) Unmarshal(data []byte, modules *ModuleMap) (err error) {
 
 	if len(b.Constants) == 0 {
 		b.Constants = nil
+	}
+
+	if err := VerifyBytecode(b, VerifyOptions{
+		GlobalsSize: 1 << 16,
+		StackSize:   DefaultConfig.StackSize,
+	}); err != nil {
+		return err
 	}
 
 	return nil
@@ -547,11 +590,21 @@ func mapContentHash(m *Map) [32]byte {
 		keys = append(keys, k)
 		snap[k] = v
 	}
+	frozen := m.Frozen
 	m.mu.RUnlock()
 
 	sort.Strings(keys)
 
 	h := sha256.New()
+	// Include the object kind and mutability so equal contents with different
+	// semantics never deduplicate into one constant.
+	h.Write([]byte{_map})
+	if frozen {
+		h.Write([]byte{1})
+	} else {
+		h.Write([]byte{0})
+	}
+	h.Write([]byte{0})
 	for _, k := range keys {
 		h.Write([]byte(k))
 		h.Write([]byte{0}) // NUL separator to prevent key boundary ambiguity
@@ -616,9 +669,11 @@ func fixDecodedObject(
 func updateConstIndexes(insts []byte, indexMap map[int]int) {
 	i := 0
 	for i < len(insts) {
-		op := insts[i]
-		numOperands := parser.OpcodeOperands[op]
-		_, read := parser.ReadOperands(numOperands, insts[i+1:])
+		op := parser.Opcode(insts[i])
+		_, read, err := parser.ReadOperandsChecked(op, insts[i+1:])
+		if err != nil {
+			panic(fmt.Errorf("%w: %v", ErrInvalidBytecode, err))
+		}
 
 		switch op {
 		case parser.OpConstant:
@@ -627,7 +682,11 @@ func updateConstIndexes(insts []byte, indexMap map[int]int) {
 			if !ok {
 				panic(fmt.Errorf("constant index not found: %d", curIdx))
 			}
-			copy(insts[i:], MakeInstruction(op, newIdx))
+			inst, err := MakeInstructionChecked(op, newIdx)
+			if err != nil {
+				panic(fmt.Errorf("%w: %v", ErrInvalidBytecode, err))
+			}
+			copy(insts[i:], inst)
 		case parser.OpClosure:
 			curIdx := int(insts[i+2]) | int(insts[i+1])<<8
 			numFree := int(insts[i+3])
@@ -635,7 +694,11 @@ func updateConstIndexes(insts []byte, indexMap map[int]int) {
 			if !ok {
 				panic(fmt.Errorf("constant index not found: %d", curIdx))
 			}
-			copy(insts[i:], MakeInstruction(op, newIdx, numFree))
+			inst, err := MakeInstructionChecked(op, newIdx, numFree)
+			if err != nil {
+				panic(fmt.Errorf("%w: %v", ErrInvalidBytecode, err))
+			}
+			copy(insts[i:], inst)
 		}
 
 		i += 1 + read

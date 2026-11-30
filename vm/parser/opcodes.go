@@ -1,7 +1,15 @@
 package parser
 
+import (
+	"errors"
+	"fmt"
+)
+
 // Opcode represents a single byte operation code.
 type Opcode = byte
+
+// ErrInvalidOpcode is returned when an opcode is outside the known table.
+var ErrInvalidOpcode = errors.New("invalid opcode")
 
 // List of opcodes
 const (
@@ -144,7 +152,34 @@ var OpcodeOperands = [...][]int{
 	OpDefer:         {1, 1},
 }
 
+// OpcodeOperandWidths returns the operand widths for op and reports whether
+// the opcode is known.
+func OpcodeOperandWidths(op Opcode) ([]int, bool) {
+	i := int(op)
+	if i < 0 || i >= len(OpcodeOperands) {
+		return nil, false
+	}
+	return OpcodeOperands[i], true
+}
+
+// InstructionLength returns the encoded length of op (opcode plus operands)
+// and reports whether the opcode is known.
+func InstructionLength(op Opcode) (int, bool) {
+	widths, ok := OpcodeOperandWidths(op)
+	if !ok {
+		return 0, false
+	}
+	n := 1
+	for _, width := range widths {
+		n += width
+	}
+	return n, true
+}
+
 // ReadOperands reads operands from the bytecode.
+//
+// Deprecated: use ReadOperandsChecked for untrusted or possibly truncated
+// input. This helper assumes the operand widths fit in ins.
 func ReadOperands(numOperands []int, ins []byte) (operands []int, offset int) {
 	for _, width := range numOperands {
 		switch width {
@@ -156,4 +191,21 @@ func ReadOperands(numOperands []int, ins []byte) (operands []int, offset int) {
 		offset += width
 	}
 	return
+}
+
+// ReadOperandsChecked validates the opcode and that ins contains all operand
+// bytes before reading them.
+func ReadOperandsChecked(op Opcode, ins []byte) (operands []int, offset int, err error) {
+	widths, ok := OpcodeOperandWidths(op)
+	if !ok {
+		return nil, 0, fmt.Errorf("%w: %d", ErrInvalidOpcode, op)
+	}
+	length, _ := InstructionLength(op)
+	payload := length - 1
+	if payload < 0 || len(ins) < payload {
+		return nil, 0, fmt.Errorf("%w: opcode %d needs %d operand bytes, have %d",
+			ErrInvalidOpcode, op, payload, len(ins))
+	}
+	operands, _ = ReadOperands(widths, ins)
+	return operands, payload, nil
 }

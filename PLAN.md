@@ -18,6 +18,12 @@
   are removed; the `readline` build tag and `golint` are gone; version reporting
   uses the embedded `VERSION` file plus VCS build info; unused numeric aliases
   are removed. `go test ./...` and `go vet ./...` pass.
+- **Gate B (bytecode foundation) — complete.** Added checked instruction
+  construction/length helpers, `BYTC` + version headers, a structural and
+  stack-depth verifier with dispatch backstops, bounded name/embed tables,
+  panic-free source metadata, deterministic sorted map serialization, and
+  canonical dedup hashing that keeps frozen and mutable maps distinct. New
+  verifier/determinism/fuzz tests pass; `go test -race ./vm/...` passes.
 
 ---
 

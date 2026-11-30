@@ -76,10 +76,10 @@ var _typeMap = map[byte]func() Object{
 
 var (
 	objectSliceCodec    = bvalues.NewSliceSerializer[Object](ObjectCodec{}, nil)
-	objectMapCodec      = bvalues.NewMapSerializer[string, Object](bvalues.String, ObjectCodec{}, nil)
+	objectMapCodec      = bvalues.NewSortedMapSerializer[string, Object](bvalues.String, ObjectCodec{}, nil)
 	objectPtrCodec      = ObjectPtrCodec{}
 	objectPtrSliceCodec = bvalues.NewSliceSerializer[*ObjectPtr](objectPtrCodec, nil)
-	sourceMapCodec      = bvalues.NewMapSerializer[int, parser.Pos](bvarint.Int, parser.PosCodec{}, nil)
+	sourceMapCodec      = bvalues.NewSortedMapSerializer[int, parser.Pos](bvarint.Int, parser.PosCodec{}, nil)
 	stringSliceCodec    = bvalues.NewSliceSerializer[string](bvalues.String, nil)
 )
 

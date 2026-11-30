@@ -88,6 +88,14 @@ var (
 	// the middle of an instruction (hand-crafted or corrupted bytecode)
 	// instead of panicking with an out-of-range index.
 	ErrTruncatedBytecode = errors.New("truncated bytecode: instruction stream ends mid-instruction")
+
+	// ErrInvalidInstruction is returned when an instruction cannot be encoded
+	// because its opcode or operands are invalid.
+	ErrInvalidInstruction = errors.New("invalid instruction")
+
+	// ErrInvalidBytecode is returned when a decoded bytecode program fails
+	// verification.
+	ErrInvalidBytecode = errors.New("invalid bytecode")
 )
 
 // ErrInvalidArgumentType represents an invalid argument value type error.

@@ -23,9 +23,9 @@ type compilationScope struct {
 	// ("" for anonymous literals). selfCall is set when the body calls a
 	// function by that name — used to narrow the defer/TCO warning to
 	// plausible self-recursion.
-	fnName     string
-	selfCall   bool
-	labels     map[string]int
+	fnName       string
+	selfCall     bool
+	labels       map[string]int
 	pendingGotos map[string][]pendingGoto
 }
 
@@ -167,8 +167,22 @@ func NewCompiler(file *parser.SourceFile, symbolTable *SymbolTable, constants []
 	}
 }
 
+// instructionPanic carries an instruction-encoding error through the
+// recursive Compile call stack. Compile recovers it and returns a normal
+// compiler error.
+type instructionPanic struct{ err error }
+
 // Compile compiles the AST node.
-func (c *Compiler) Compile(node parser.Node) error {
+func (c *Compiler) Compile(node parser.Node) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if ip, ok := r.(instructionPanic); ok {
+				err = ip.err
+				return
+			}
+			panic(r)
+		}
+	}()
 	if c.trace != nil {
 		if node != nil {
 			defer untracec(tracec(c, fmt.Sprintf("%s", node.String())))
@@ -1038,10 +1052,10 @@ func (c *Compiler) compileEmbed(node *parser.EmbedStmt) error {
 	// Determine desired output type from the RHS placeholder expression.
 	type embedKind int
 	const (
-		embedString      embedKind = iota // single file as string
-		embedBytes                        // single file as bytes
-		embedMapString                    // multi-file as map[string]string
-		embedMapBytes                     // multi-file as map[string]bytes
+		embedString    embedKind = iota // single file as string
+		embedBytes                      // single file as bytes
+		embedMapString                  // multi-file as map[string]string
+		embedMapBytes                   // multi-file as map[string]bytes
 	)
 
 	kind := embedString
@@ -1187,7 +1201,6 @@ func (c *Compiler) compileEmbed(node *parser.EmbedStmt) error {
 	}
 	return nil
 }
-
 
 func (c *Compiler) compileLogical(node *parser.BinaryExpr) error {
 	// left side term
@@ -2003,8 +2016,6 @@ func (c *Compiler) compileSelectStmt(node *parser.SelectStmt) error {
 	return nil
 }
 
-
-
 func (c *Compiler) currentInstructions() []byte {
 	return c.scopes[c.scopeIndex].Instructions
 }
@@ -2060,8 +2071,8 @@ func (c *Compiler) fork(file *parser.SourceFile, modulePath string, symbolTable 
 	child.allowFileImport = c.allowFileImport
 	child.importDir = c.importDir
 	child.importBase = c.importBase
-	child.importEntryDir = c.importEntryDir  // propagate entrypoint dir for consistent display paths
-	child.importFS = c.importFS               // propagate virtualised filesystem to child
+	child.importEntryDir = c.importEntryDir // propagate entrypoint dir for consistent display paths
+	child.importFS = c.importFS             // propagate virtualised filesystem to child
 	if isFile && c.importDir != "" {
 		child.importDir = filepath.Dir(modulePath)
 	}
@@ -2138,8 +2149,19 @@ func (c *Compiler) replaceInstruction(pos int, inst []byte) {
 
 func (c *Compiler) changeOperand(opPos int, operand ...int) {
 	op := c.currentInstructions()[opPos]
-	inst := MakeInstruction(op, operand...)
+	inst, err := MakeInstructionChecked(op, operand...)
+	if err != nil {
+		panic(instructionPanic{c.instructionError(nil, err)})
+	}
 	c.replaceInstruction(opPos, inst)
+}
+
+// instructionError wraps an instruction-encoding failure as a compiler error.
+func (c *Compiler) instructionError(node parser.Node, err error) error {
+	if node != nil {
+		return c.errorf(node, "%v", err)
+	}
+	return fmt.Errorf("%w: %w", ErrInvalidInstruction, err)
 }
 
 // optimizeFunc performs some code-level optimization for the current function
@@ -2241,7 +2263,10 @@ func (c *Compiler) emit(node parser.Node, opcode parser.Opcode, operands ...int)
 		filePos = node.Pos()
 	}
 
-	inst := MakeInstruction(opcode, operands...)
+	inst, err := MakeInstructionChecked(opcode, operands...)
+	if err != nil {
+		panic(instructionPanic{c.instructionError(node, err)})
+	}
 	pos := c.addInstruction(inst)
 	c.scopes[c.scopeIndex].SourceMap[pos] = filePos
 	if c.trace != nil {
@@ -2283,13 +2308,16 @@ func resolveAssignLHS(expr parser.Expr) (name string, selectors []parser.Expr) {
 }
 
 func iterateInstructions(b []byte, fn func(pos int, opcode parser.Opcode, operands []int) bool) {
-	for i := 0; i < len(b); i++ {
-		numOperands := parser.OpcodeOperands[b[i]]
-		operands, read := parser.ReadOperands(numOperands, b[i+1:])
-		if !fn(i, b[i], operands) {
-			break
+	for i := 0; i < len(b); {
+		op := parser.Opcode(b[i])
+		operands, read, err := parser.ReadOperandsChecked(op, b[i+1:])
+		if err != nil {
+			return
 		}
-		i += read
+		if !fn(i, op, operands) {
+			return
+		}
+		i += 1 + read
 	}
 }
 

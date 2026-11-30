@@ -406,7 +406,7 @@ func (v *VM) run() {
 		if ctxCheck&0xFF == 0 && v.ctx.Err() != nil {
 			v.Abort()
 		}
-		if atomic.LoadInt64(&v.aborting) != 0 && !v.inAbortUnwind {			// Abort requested. Start executing deferred calls across all
+		if atomic.LoadInt64(&v.aborting) != 0 && !v.inAbortUnwind { // Abort requested. Start executing deferred calls across all
 			// pending frames before exiting. handleReturn walks up the
 			// frame stack, running each frame's defers in LIFO order.
 			v.inAbortUnwind = true
@@ -438,6 +438,15 @@ func (v *VM) run() {
 		}
 		if v.ip+instrLen > len(v.curInsts) {
 			v.err = ErrTruncatedBytecode
+			return
+		}
+		operands, _, err := parser.ReadOperandsChecked(op, v.curInsts[v.ip+1:])
+		if err != nil {
+			v.err = ErrTruncatedBytecode
+			return
+		}
+		if err := v.validateDispatch(op, operands); err != nil {
+			v.err = err
 			return
 		}
 
@@ -928,12 +937,12 @@ func (v *VM) run() {
 						continue
 					}
 				}
-			if v.framesIndex >= v.config.MaxFrames {
-				v.err = ErrStackOverflow
-				return
-			}
+				if v.framesIndex >= v.config.MaxFrames {
+					v.err = ErrStackOverflow
+					return
+				}
 
-			// update call frame
+				// update call frame
 				v.curFrame.ip = v.ip // store current ip before call
 				if v.framesIndex >= len(v.frames) {
 					v.frames = append(v.frames, &frame{})
@@ -1399,12 +1408,12 @@ func (v *VM) runNextDefer(f *frame) bool {
 				return false
 			}
 
-		if v.framesIndex >= v.config.MaxFrames {
-			v.err = ErrStackOverflow
-			return false
-		}
+			if v.framesIndex >= v.config.MaxFrames {
+				v.err = ErrStackOverflow
+				return false
+			}
 
-		v.curFrame.ip = v.ip
+			v.curFrame.ip = v.ip
 			if v.framesIndex >= len(v.frames) {
 				v.frames = append(v.frames, &frame{})
 			}
@@ -1481,6 +1490,165 @@ func indexAssign(dst, src Object, selectors []Object) error {
 			return fmt.Errorf("invalid index value type: %s", src.TypeName())
 		}
 		return err
+	}
+	return nil
+}
+
+// validateDispatch performs the runtime backstop checks that protect the
+// dispatch loop from malformed bytecode. The static verifier runs before
+// execution; this covers bytecode mutated or constructed by a host after
+// verification.
+func (v *VM) validateDispatch(op parser.Opcode, operands []int) error {
+	bad := func(format string, args ...any) error {
+		return fmt.Errorf("%w: %s", ErrInvalidBytecode, fmt.Sprintf(format, args...))
+	}
+	operand := func(i int) int {
+		if i < 0 || i >= len(operands) {
+			return -1
+		}
+		return operands[i]
+	}
+	needStack := func(n int) error {
+		if v.sp < n {
+			return bad("stack underflow: depth %d, need %d", v.sp, n)
+		}
+		return nil
+	}
+	checkLocal := func(idx int) error {
+		if v.curFrame == nil || v.curFrame.fn == nil ||
+			idx < 0 || idx >= v.curFrame.fn.NumLocals ||
+			v.curFrame.basePointer+idx >= len(v.stack) {
+			return bad("local index %d out of range", idx)
+		}
+		return nil
+	}
+	checkGlobal := func(idx int) error {
+		if idx < 0 || idx >= len(v.globals) {
+			return bad("global index %d out of range", idx)
+		}
+		return nil
+	}
+	checkFree := func(idx int) error {
+		if v.curFrame == nil || idx < 0 || idx >= len(v.curFrame.freeVars) {
+			return bad("free index %d out of range", idx)
+		}
+		return nil
+	}
+
+	switch op {
+	case parser.OpConstant:
+		if idx := operand(0); idx < 0 || idx >= len(v.constants) {
+			return bad("constant index %d out of range", idx)
+		}
+	case parser.OpGetBuiltin:
+		if idx := operand(0); idx < 0 || idx >= len(builtinFuncs) {
+			return bad("builtin index %d out of range", idx)
+		}
+	case parser.OpGetGlobal, parser.OpSetGlobal, parser.OpSetSelGlobal:
+		if err := checkGlobal(operand(0)); err != nil {
+			return err
+		}
+		if op == parser.OpSetSelGlobal {
+			if err := needStack(operand(1) + 1); err != nil {
+				return err
+			}
+		} else if op == parser.OpSetGlobal {
+			if err := needStack(1); err != nil {
+				return err
+			}
+		}
+	case parser.OpGetLocal, parser.OpSetLocal, parser.OpDefineLocal, parser.OpGetLocalPtr:
+		if err := checkLocal(operand(0)); err != nil {
+			return err
+		}
+		if op != parser.OpGetLocal && op != parser.OpGetLocalPtr {
+			if err := needStack(1); err != nil {
+				return err
+			}
+		}
+	case parser.OpSetSelLocal:
+		if err := checkLocal(operand(0)); err != nil {
+			return err
+		}
+		if err := needStack(operand(1) + 1); err != nil {
+			return err
+		}
+	case parser.OpGetFree, parser.OpSetFree, parser.OpGetFreePtr:
+		if err := checkFree(operand(0)); err != nil {
+			return err
+		}
+		if op == parser.OpSetFree {
+			if err := needStack(1); err != nil {
+				return err
+			}
+		}
+	case parser.OpSetSelFree:
+		if err := checkFree(operand(0)); err != nil {
+			return err
+		}
+		if err := needStack(operand(1) + 1); err != nil {
+			return err
+		}
+	case parser.OpClosure:
+		if idx := operand(0); idx < 0 || idx >= len(v.constants) {
+			return bad("closure constant index %d out of range", idx)
+		}
+		if err := needStack(operand(1)); err != nil {
+			return err
+		}
+	case parser.OpPop, parser.OpMinus, parser.OpBComplement, parser.OpLNot, parser.OpError,
+		parser.OpIteratorInit, parser.OpJumpFalsy, parser.OpAndJump, parser.OpOrJump:
+		if err := needStack(1); err != nil {
+			return err
+		}
+	case parser.OpEqual, parser.OpNotEqual, parser.OpBinaryOp, parser.OpIndex:
+		if err := needStack(2); err != nil {
+			return err
+		}
+	case parser.OpSliceIndex:
+		if err := needStack(3); err != nil {
+			return err
+		}
+	case parser.OpArray, parser.OpMap:
+		if err := needStack(operand(0)); err != nil {
+			return err
+		}
+		if op == parser.OpMap {
+			n := operand(0)
+			for i := v.sp - n; i < v.sp; i += 2 {
+				if i < 0 || i >= len(v.stack) {
+					return bad("map key stack index %d out of range", i)
+				}
+				if _, ok := v.stack[i].(*String); !ok {
+					return bad("map key is not a string: %T", v.stack[i])
+				}
+			}
+		}
+	case parser.OpCall, parser.OpRoutine, parser.OpDefer:
+		if err := needStack(operand(0) + 1); err != nil {
+			return err
+		}
+		if s := operand(1); s != 0 && s != 1 {
+			return bad("invalid spread flag %d", s)
+		}
+	case parser.OpReturn:
+		if operand(0) == 1 {
+			if err := needStack(1); err != nil {
+				return err
+			}
+		}
+	case parser.OpJump:
+		target := operand(0)
+		if target < 0 || target >= len(v.curInsts) {
+			return bad("jump target %d out of range", target)
+		}
+	case parser.OpIteratorNext, parser.OpIteratorKey, parser.OpIteratorValue:
+		if err := needStack(1); err != nil {
+			return err
+		}
+		if _, ok := v.stack[v.sp-1].(Iterator); !ok {
+			return bad("value is not an iterator: %T", v.stack[v.sp-1])
+		}
 	}
 	return nil
 }
