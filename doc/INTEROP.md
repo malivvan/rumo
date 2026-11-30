@@ -18,28 +18,30 @@ title: interop
 Embedding and executing the rumo code in Go is very easy. At a high level,
 this process is like:
 
-- create a [Script](https://godoc.org/github.com/malivvan/rumo#Script) instance with
+- create a [Script](https://pkg.go.dev/github.com/malivvan/rumo#Script) instance with
 your code,
 - _optionally_ add some
-[Script Variables](https://godoc.org/github.com/malivvan/rumo#Variable) to Script,
+[Script Variables](https://pkg.go.dev/github.com/malivvan/rumo#Variable) to Script,
 - compile or directly run the script,
 - retrieve _output_ values from the
-[Program](https://godoc.org/github.com/malivvan/rumo#Program) instance.
+[Program](https://pkg.go.dev/github.com/malivvan/rumo#Program) instance.
 
 The following is an example where a rumo script is compiled and run with no
 input/output variables.
 
 ```golang
-import "github.com/malivvan/rumo/vm"
+import "github.com/malivvan/rumo"
 
 var code = `
+fmt := import("fmt")
+
 reduce := func(seq, fn) {
     s := 0
     for x in seq { fn(x, s) }
     return s
 }
 
-print(reduce([1, 2, 3], func(x, s) { s += x }))
+fmt.print(reduce([1, 2, 3], func(x, s) { s += x }))
 `
 
 func main() {
@@ -52,13 +54,13 @@ func main() {
 
 Here's another example where an input variable is added to the script, and, an
 output variable is accessed through
-[Variable.Int](https://godoc.org/github.com/malivvan/rumo#Variable.Int) function:
+[Variable.Int](https://pkg.go.dev/github.com/malivvan/rumo#Variable.Int) function:
 
 ```golang
 import (
     "fmt"
 
-    "github.com/malivvan/rumo/vm"
+    "github.com/malivvan/rumo"
 )
 
 func main() {
@@ -95,48 +97,55 @@ func main() {
 ```
 
 A variable `b` is defined by the user before compilation using
-[Script.Add](https://godoc.org/github.com/malivvan/rumo#Script.Add) function. Then a
+[Script.Add](https://pkg.go.dev/github.com/malivvan/rumo#Script.Add) function. Then a
 compiled bytecode `c` is used to execute the bytecode and get the value of
 global variables. In this example, the value of global variable `a` is read
-using [Program.Get](https://godoc.org/github.com/malivvan/rumo#Program.Get)
+using [Program.Get](https://pkg.go.dev/github.com/malivvan/rumo#Program.Get)
 function. See
-[documentation](https://godoc.org/github.com/malivvan/rumo#Variable) for the
+[documentation](https://pkg.go.dev/github.com/malivvan/rumo#Variable) for the
 full list of variable value functions.
 
 Value of the global variables can be replaced using
-[Program.Set](https://godoc.org/github.com/malivvan/rumo#Program.Set) function.
+[Program.Set](https://pkg.go.dev/github.com/malivvan/rumo#Program.Set) function.
 But it will return an error if you try to set the value of un-defined global
 variables _(e.g. trying to set the value of `x` in the example)_.  
 
 ### Type Conversion Table
 
 When adding a Variable
-_([Script.Add](https://godoc.org/github.com/malivvan/rumo#Script.Add))_, Script
+_([Script.Add](https://pkg.go.dev/github.com/malivvan/rumo#Script.Add))_, Script
 converts Go values into rumo values based on the following conversion table.
 
-| Go Type | Rumo Type       | Note |
-| :--- |:----------------| :--- |
-|`nil`| `Undefined`     ||
-|`string`| `String`        ||
-|`int64`| `Int`           ||
-|`int`| `Int`           ||
-|`bool`| `Bool`          ||
-|`rune`| `Char`          ||
-|`byte`| `Char`          ||
-|`float64`| `Float`         ||
-|`[]byte`| `Bytes`         ||
-|`time.Time`| `Time`          ||
-|`error`| `Error{String}` |use `error.Error()` as String value|
-|`map[string]Object`| `Map`           ||
-|`map[string]interface{}`| `Map`           |individual elements converted to rumo objects|
-|`[]Object`| `Array`         ||
-|`[]interface{}`| `Array`         |individual elements converted to rumo objects|
-|`Object`| `Object`        |_(no type conversion performed)_|
+| Go Type | Rumo Type | Note |
+| :--- |:--- | :--- |
+|`nil`| `Undefined` | |
+|`string`| `String` | bounded by the script's `MaxStringLen` |
+|`int`, `int64`| `Int` | |
+|`int8`| `Int8` | |
+|`int16`| `Int16` | |
+|`uint`, `uint32`| `Uint` | |
+|`uint8`, `byte`| `Uint8` | |
+|`uint16`| `Uint16` | |
+|`uint64`| `Uint64` | |
+|`rune` (and `int32`)| `Char` | |
+|`float32`| `Float32` | |
+|`float64`| `Float64` | |
+|`bool`| `Bool` | |
+|`[]byte`| `Bytes` | bounded by the script's `MaxBytesLen` |
+|`error`| `Error{String}` | uses `error.Error()` as the String value |
+|`map[string]Object`| `Map` | |
+|`map[string]interface{}`| `Map` | elements converted individually |
+|`[]Object`| `Array` | |
+|`[]interface{}`| `Array` | elements converted individually |
+|`Object`| `Object` | no conversion performed |
+|`vm.CallableFunc`| `BuiltinFunction` | |
+
+Any other Go type cannot be converted and makes `Script.Add` return an error.
 
 ### User Types
 
 Users can add and use a custom user type in rumo code by implementing
-[Object](https://godoc.org/github.com/malivvan/rumo#Object) interface. rumo runtime
+[Object](https://pkg.go.dev/github.com/malivvan/rumo/vm#Object) interface. rumo runtime
 will treat the user types in the same way it does to the runtime types with no
 performance overhead. See
 [Object Types](OBJECTS.md) for
@@ -161,13 +170,12 @@ s.SetImports(rumo.GetModuleMap("math"))
 s.SetImports(rumo.Modules())
 ```
 
-You can also include rumo's written module using `objects.SourceModule`
-(which implements `objects.Importable`).
+You can also include a rumo source module with `vm.SourceModule`.
 
 ```golang
 s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(`double := import("double"); a := double(20)`) }), "main.rumo")
 
-mods := rumo.NewModuleMap()
+mods := vm.NewModuleMap()
 mods.AddSourceModule("double", []byte(`export func(x) { return x * 2 }`))
 s.SetImports(mods)
 ```
@@ -218,9 +226,9 @@ for i := 0; i < concurrency; i++ {
 ## Compiler and VM
 
 Although it's not recommended, you can directly create and run the rumo
-[Compiler](https://godoc.org/github.com/malivvan/rumo#Compiler), and
-[VM](https://godoc.org/github.com/malivvan/rumo#VM) for yourself instead of using
-Scripts and Script Variables. It's a bit more involved as you have to manage
+[Compiler](https://pkg.go.dev/github.com/malivvan/rumo/vm#Compiler) and
+[VM](https://pkg.go.dev/github.com/malivvan/rumo/vm#VM) for yourself instead of
+using Scripts and Script Variables. It's a bit more involved as you have to manage
 the symbol tables and global variables between them, but, basically that's what
 Script and Script Variable is doing internally.
 
