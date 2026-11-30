@@ -650,9 +650,8 @@ func jsCompile(this js.Value, args []js.Value) any {
 
 // runViaRoutine creates and launches a routine for `rumo.run` /
 // `rumo.runCompiled`, returning a Promise that resolves with the
-// {output, error} envelope when the routine finishes. The routine is visible
-// in the monitor for its lifetime and pruned by the caller via `rumo.routines.prune()`
-// or removed automatically once it completes.
+// {output, error} envelope when the routine finishes. Completed routines remain
+// visible in the monitor until the caller prunes them.
 func runViaRoutine(rt *routine, source []byte, compiled []byte, scriptArgs []string, stdinPreload string) js.Value {
 	return newPromise(func(resolve, reject func(any)) {
 		if compiled != nil {
@@ -671,12 +670,6 @@ func runViaRoutine(rt *routine, source []byte, compiled []byte, scriptArgs []str
 		} else {
 			res.Set("error", js.Null())
 		}
-		// short-lived runs disappear from the monitor automatically; spawn
-		// keeps the entry until the page calls .close().
-		go func() {
-			time.Sleep(2 * time.Second)
-			routines.del(rt.id)
-		}()
 		resolve(res)
 	})
 }
@@ -1325,10 +1318,6 @@ func handlePortMessage(port js.Value, data js.Value) {
 			err = fmt.Errorf("%s", errStr)
 		}
 		rt.finish(err)
-		go func() {
-			time.Sleep(2 * time.Second)
-			routines.del(rt.id)
-		}()
 		portReply(port, id, true)
 	default:
 		portError(port, id, fmt.Sprintf("unknown op: %s", op.String()))
@@ -1403,10 +1392,6 @@ func portRun(port js.Value, id js.Value, data js.Value, compiled bool) {
 		out.Set("error", js.Null())
 	}
 	portReply(port, id, out)
-	go func() {
-		time.Sleep(2 * time.Second)
-		routines.del(rt.id)
-	}()
 }
 
 func portSpawn(port js.Value, id js.Value, data js.Value) {

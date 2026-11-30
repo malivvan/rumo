@@ -146,11 +146,11 @@ fmt: ## Format code
 
 .PHONY: build
 build: clean ## Build the project for the current platform
-	$(call build,$(shell go env GOOS),$(shell go env GOARCH),,)
+	$(call build,$(shell go env GOOS),$(shell go env GOARCH),,,rumo$(if $(filter windows,$(shell go env GOOS)),.exe))
 
 .PHONY: preview
 preview: clean ## Build the project for the current platform with optimizations
-	$(call build,$(shell go env GOOS),$(shell go env GOARCH),-s -w,)
+	$(call build,$(shell go env GOOS),$(shell go env GOARCH),-s -w,,rumo$(if $(filter windows,$(shell go env GOOS)),.exe))
 
 # Single source for the release matrix. The CI workflow mirrors this list and
 # fails when the two drift apart; `make targets` prints it for rendering.
@@ -266,6 +266,7 @@ wasm: ## Build the js/wasm runtime + web bundle into build/web/
 	@install -m 0644 cmd/web/index.html build/web/index.html
 	@install -m 0644 cmd/web/rumo.js build/web/rumo.js
 	@install -m 0644 cmd/web/worker.js build/web/worker.js
+	@install -m 0644 cmd/web/sw.js build/web/sw.js
 	@echo "build/web/ ready ($$(du -h build/web/rumo.wasm | cut -f1) wasm) - run 'make serve' to launch a local server"
 
 JS_SERVE_PORT ?= 8080
@@ -277,11 +278,15 @@ serve: wasm ## Build then serve build/web/ at http://localhost:$(JS_SERVE_PORT)
 
 .PHONY: docs
 docs: ## Generate documentation bundle and release notes
-	@mkdir -p build/docs
-	@cp README.md AGENTS.md build/docs/
+	@mkdir -p build/docs/res build/docs/cmd
+	@cp README.md AGENTS.md LICENSE go.mod build/docs/
+	@cp res/logo-dark.png res/logo-light.png build/docs/res/
 	@cp cmd/README.md build/docs/CLI.md
+	@cp cmd/README.md build/docs/cmd/README.md
 	@for f in std/*/README.md; do \
 		name=$$(basename $$(dirname $$f)); \
+		mkdir -p "build/docs/std/$$name"; \
+		cp "$$f" "build/docs/std/$$name/README.md"; \
 		cp "$$f" "build/docs/STD-$$name.md"; \
 	done
 	@printf '# rumo %s\n\nSee the bundled documentation in this directory.\n' "$$VERSION" > build/release.md

@@ -79,10 +79,9 @@ scripts are compiled to portable bytecode once and then executed by the VM.
   strings feed the generated `std/<name>/README.md`.
 - `cmd/` - CLI (`main.go`) and the js/wasm runtime (`main_js.go`, build
   tag `js && wasm`, plus `cmd/web/` glue: `index.html`, `rumo.js`,
-  `worker.js`).
+  `worker.js`, and `sw.js` for cross-origin isolation).
 - `README.md` - the user guide: language reference, types, operators,
-  builtins, standard library. The logo is embedded in it as a base64 data
-  URI (light and dark variants), so no image files are kept in the tree.
+  builtins, standard library. Light and dark logos are stored in `res/`.
 - `cmd/README.md` - CLI reference (bundled into the docs bundle as CLI.md).
 - `vm/testing/` - `.rumo` fixtures used by tests.
 

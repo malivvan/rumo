@@ -98,3 +98,36 @@ func TestGetModules(t *testing.T) {
 	require.Equal(t, 1, mods.Len())
 	require.NotNil(t, mods.Get("text"))
 }
+
+func TestRenamedModules(t *testing.T) {
+	mods := rumo.GetModuleMap("base", "rand", "prand", "base64", "crand")
+	require.Equal(t, 3, mods.Len())
+	for _, name := range []string{"base", "rand", "prand"} {
+		require.NotNil(t, mods.Get(name), "module %q missing", name)
+	}
+	for _, name := range []string{"base64", "crand"} {
+		if mods.Get(name) != nil {
+			t.Fatalf("obsolete module %q still registered", name)
+		}
+	}
+
+	src := `base := import("base")
+rand := import("rand")
+prand := import("prand")
+encoded := base.encode(bytes("hello"))
+secure := rand.intn(1)
+generator := prand.rand(42)
+first := generator.int()
+generator2 := prand.rand(42)
+same := first == generator2.int()
+`
+	script := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(src)}), "main.rumo")
+	script.SetImports(mods)
+	program, err := script.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	require.Equal(t, "aGVsbG8=", program.Get("encoded").String())
+	require.Equal(t, 0, program.Get("secure").Int())
+	require.Equal(t, true, program.Get("same").Bool())
+}

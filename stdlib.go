@@ -3,8 +3,7 @@ package rumo
 import (
 	"sort"
 
-	"github.com/malivvan/rumo/std/base64"
-	"github.com/malivvan/rumo/std/crand"
+	"github.com/malivvan/rumo/std/base"
 	"github.com/malivvan/rumo/std/fmt"
 	"github.com/malivvan/rumo/std/hash"
 	"github.com/malivvan/rumo/std/hex"
@@ -12,6 +11,7 @@ import (
 	"github.com/malivvan/rumo/std/math"
 	"github.com/malivvan/rumo/std/os"
 	"github.com/malivvan/rumo/std/path"
+	"github.com/malivvan/rumo/std/prand"
 	"github.com/malivvan/rumo/std/rand"
 	sortmod "github.com/malivvan/rumo/std/sort"
 	"github.com/malivvan/rumo/std/sys"
@@ -24,21 +24,21 @@ import (
 
 // BuiltinModules are builtin type standard library modules.
 var BuiltinModules = map[string]*module.BuiltinModule{
-	"base64": base64.Module,
-	"crand":  crand.Module,
-	"fmt":    fmt.Module,
-	"hash":   hash.Module,
-	"hex":    hex.Module,
-	"json":   json.Module,
-	"math":   math.Module,
-	"os":     os.Module,
-	"path":   path.Module,
-	"rand":   rand.Module,
-	"sort":   sortmod.Module,
-	"sys":    sys.Module,
-	"text":   text.Module,
-	"time":   time.Module,
-	"url":    url.Module,
+	"base":  base.Module,
+	"fmt":   fmt.Module,
+	"hash":  hash.Module,
+	"hex":   hex.Module,
+	"json":  json.Module,
+	"math":  math.Module,
+	"os":    os.Module,
+	"path":  path.Module,
+	"prand": prand.Module,
+	"rand":  rand.Module,
+	"sort":  sortmod.Module,
+	"sys":   sys.Module,
+	"text":  text.Module,
+	"time":  time.Module,
+	"url":   url.Module,
 }
 
 // SourceModules are source type standard library modules.

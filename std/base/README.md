@@ -1,11 +1,11 @@
 ---
-title: Standard Library - base64
+title: Standard Library - base
 ---
 
 ## Import
 
 ```golang
-base64 := import("base64")
+base := import("base")
 ```
 
 ## Functions

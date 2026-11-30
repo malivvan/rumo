@@ -12,6 +12,10 @@ go build -o rumo ./cmd
 make build
 ```
 
+`make build` writes the binary to `build/rumo` (`build/rumo.exe` on Windows)
+alongside its SBOM. It requires `uuidgen` and `cyclonedx-gomod`; install the
+Go tool with `make install/build`.
+
 If you want it on your `PATH`:
 
 ```bash

@@ -1,40 +1,90 @@
-package rand_test
+package rand
 
 import (
-	"math/rand"
+	"context"
 	"testing"
 
 	"github.com/malivvan/rumo/vm"
-	"github.com/malivvan/rumo/vm/require"
 )
 
-func TestRand(t *testing.T) {
-	// Global rand functions are non-deterministic in Go 1.20+ (auto-seeded).
-	// We only verify that they complete without error.
-	require.Module(t, "rand").Call("int").ExpectNoError()
-	require.Module(t, "rand").Call("float").ExpectNoError()
-	require.Module(t, "rand").Call("intn", 111).ExpectNoError()
-	require.Module(t, "rand").Call("exp_float").ExpectNoError()
-	require.Module(t, "rand").Call("norm_float").ExpectNoError()
-	require.Module(t, "rand").Call("perm", 10).ExpectNoError()
+func TestReadFillsBuffer(t *testing.T) {
+	buf := &vm.Bytes{Value: make([]byte, 16)}
+	obj, err := crandRead(context.Background(), buf)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	n, ok := obj.(*vm.Int)
+	if !ok || n.Value != int64(len(buf.Value)) {
+		t.Fatalf("read = %v, want %d", obj, len(buf.Value))
+	}
 
-	buf2 := &vm.Bytes{Value: make([]byte, 10)}
-	require.Module(t, "rand").Call("read", buf2).ExpectNoError()
+	// All-zero output for 16 bytes is astronomically unlikely; if it happens
+	// the buffer was never filled.
+	zero := true
+	for _, b := range buf.Value {
+		if b != 0 {
+			zero = false
+			break
+		}
+	}
+	if zero {
+		t.Fatal("read did not fill the buffer")
+	}
+}
 
-	// Per-instance rand is still deterministic via rand(seed).
-	var seed int64 = 9191
-	r := rand.New(rand.NewSource(seed))
-	randObj := require.Module(t, "rand").Call("rand", seed)
-	randObj.Call("int").Expect(r.Int63())
-	randObj.Call("float").Expect(r.Float64())
-	randObj.Call("intn", 111).Expect(r.Int63n(111))
-	randObj.Call("exp_float").Expect(r.ExpFloat64())
-	randObj.Call("norm_float").Expect(r.NormFloat64())
-	randObj.Call("perm", 10).Expect(r.Perm(10))
+func TestReadArgumentValidation(t *testing.T) {
+	if _, err := crandRead(context.Background()); err != vm.ErrWrongNumArguments {
+		t.Fatalf("no args: err = %v, want ErrWrongNumArguments", err)
+	}
+	if _, err := crandRead(context.Background(), &vm.String{Value: "x"}); err == nil {
+		t.Fatal("string argument: expected an error")
+	}
+}
 
-	buf1 := make([]byte, 12)
-	buf2 = &vm.Bytes{Value: make([]byte, 12)}
-	n, _ := r.Read(buf1)
-	randObj.Call("read", buf2).Expect(n)
-	require.Equal(t, buf1, buf2.Value)
+func TestIntInRange(t *testing.T) {
+	for i := 0; i < 8; i++ {
+		obj, err := crandInt(context.Background())
+		if err != nil {
+			t.Fatalf("int: %v", err)
+		}
+		v, ok := obj.(*vm.Int)
+		if !ok {
+			t.Fatalf("int returned %T, want *vm.Int", obj)
+		}
+		if v.Value < 0 {
+			t.Fatalf("int = %d, want non-negative", v.Value)
+		}
+	}
+	if _, err := crandInt(context.Background(), vm.TrueValue); err != vm.ErrWrongNumArguments {
+		t.Fatalf("int(arg): err = %v, want ErrWrongNumArguments", err)
+	}
+}
+
+func TestIntnInRange(t *testing.T) {
+	const n = 10
+	for i := 0; i < 16; i++ {
+		obj, err := crandIntn(context.Background(), &vm.Int{Value: n})
+		if err != nil {
+			t.Fatalf("intn: %v", err)
+		}
+		v, ok := obj.(*vm.Int)
+		if !ok {
+			t.Fatalf("intn returned %T, want *vm.Int", obj)
+		}
+		if v.Value < 0 || v.Value >= n {
+			t.Fatalf("intn = %d, want [0, %d)", v.Value, n)
+		}
+	}
+}
+
+func TestIntnArgumentValidation(t *testing.T) {
+	ctx := context.Background()
+	if _, err := crandIntn(ctx); err != vm.ErrWrongNumArguments {
+		t.Fatalf("no args: err = %v, want ErrWrongNumArguments", err)
+	}
+	for _, arg := range []vm.Object{&vm.Int{Value: 0}, &vm.Int{Value: -1}, &vm.String{Value: "x"}} {
+		if _, err := crandIntn(ctx, arg); err == nil {
+			t.Fatalf("intn(%v): expected an error", arg)
+		}
+	}
 }

@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <title>rumo · js/wasm playground</title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
+    <script src="sw.js"></script>
     <style>
         :root {
             color-scheme: dark light;
@@ -40,12 +41,18 @@
         #src, #out { height: 20rem; min-height: 20rem; flex: 1; }
         #src { resize: vertical; }
         #modules { min-height: 0; }
+        button, #fsName, #example {
+            box-sizing: border-box;
+            width: 260px;
+            height: 30px;
+            border: 1px solid #888;
+            border-radius: 4px;
+            text-align: center;
+        }
         button {
             color: inherit;
             font-size: 0.9rem;
-            padding: 0.45rem 0.8rem;
-            border: 1px solid #888;
-            border-radius: 4px;
+            padding: 0.3rem 0.8rem;
             background: rgba(127,127,127,0.1);
             cursor: pointer;
         }
@@ -56,6 +63,7 @@
         .small { font-size: 0.8rem; color: #888; }
         .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0; }
         #fsName { font-family: var(--mono); padding: 0.3rem 0.5rem; min-width: 0; max-width: 100%; }
+        #example { color: inherit; font-size: 0.9rem; padding: 0 0.5rem; }
         .file-list {
             font-family: var(--mono);
             font-size: 0.85rem;
@@ -107,42 +115,26 @@
     <h1>rumo · js/wasm</h1>
     <div class="meta" id="meta" role="status">connecting to rumo SharedWorker…</div>
 
-    <h2>shared filesystem</h2>
     <div class="toolbar">
-        <input id="fsName" aria-label="File path" placeholder="path (e.g. helper.rumo)">
-        <button id="fsAdd" disabled>add file from source ⇒ FS</button>
-        <button id="fsRefresh" disabled>refresh list</button>
-        <button id="fsClear" disabled>clear FS</button>
-    </div>
-    <div class="file-list" id="fsList"><span class="empty">(empty)</span></div>
-
-    <h2>routines <span class="small" id="routinesCount"></span></h2>
-    <div class="toolbar">
-        <button id="rPrune" disabled>prune finished</button>
-        <span class="small" id="rEvent"></span>
-    </div>
-    <div class="table-scroll">
-        <table class="routines">
-            <thead>
-                <tr>
-                    <th>id</th><th>kind</th><th>name</th><th>worker</th><th>state</th>
-                    <th>age</th><th>bytes</th><th>error</th>
-                </tr>
-            </thead>
-            <tbody id="routinesBody">
-                <tr class="empty"><td colspan="8" class="empty">(none)</td></tr>
-            </tbody>
-        </table>
-    </div>
-
-    <h2>modules</h2>
-    <pre id="modules" class="small">…</pre>
-    <div class="toolbar">
+        <select id="example" aria-label="Example">
+            <option value="channels">routines and channels</option>
+            <option value="closures">closures</option>
+            <option value="collections">arrays and maps</option>
+            <option value="json">JSON</option>
+            <option value="fibonacci">recursive Fibonacci</option>
+            <option value="structs">structs</option>
+            <option value="defer">defer and cleanup</option>
+            <option value="select">channel select</option>
+            <option value="text">text processing</option>
+            <option value="routine">routine results</option>
+            <option value="custom" disabled>custom source</option>
+        </select>
         <button id="run" disabled>▶ run</button>
         <button id="compile" disabled>build → bytecode</button>
         <button id="runc" disabled>▶ run bytecode</button>
         <button id="spawn" disabled>spawn (routine)</button>
         <button id="cancel" disabled>cancel routine</button>
+        <button id="rPrune" disabled>clear routines</button>
         <button id="clear">clear output</button>
     </div>
 
@@ -176,13 +168,151 @@ fmt.println("done.")
             <pre id="out" aria-label="Output" aria-live="polite"></pre>
         </div>
     </div>
-    <script src="./rumo.js"></script>
+
+    <h2>routines <span class="small" id="routinesCount"></span></h2>
+    <div class="toolbar">
+        <span class="small" id="rEvent"></span>
+    </div>
+    <div class="table-scroll">
+        <table class="routines">
+            <thead>
+                <tr>
+                    <th>id</th><th>kind</th><th>name</th><th>worker</th><th>state</th>
+                    <th>age</th><th>bytes</th><th>error</th>
+                </tr>
+            </thead>
+            <tbody id="routinesBody">
+                <tr class="empty"><td colspan="8" class="empty">(none)</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <h2>modules</h2>
+    <pre id="modules" class="small">…</pre>
+
+    <h2>filesystem</h2>
+    <div class="toolbar">
+        <input id="fsName" aria-label="File path" placeholder="path (e.g. helper.rumo)">
+        <button id="fsAdd" disabled>add file from source ⇒ FS</button>
+        <button id="fsRefresh" disabled>refresh list</button>
+        <button id="fsClear" disabled>clear FS</button>
+    </div>
+    <div class="file-list" id="fsList"><span class="empty">(empty)</span></div>
+    <script src="rumo.js"></script>
     <script>
         const $ = (id) => document.getElementById(id);
         const out = $("out");
         const meta = $("meta");
         const srcInfo = $("srcInfo");
         const append = (s) => { out.textContent += s; out.scrollTop = out.scrollHeight; };
+        const examples = {
+            channels: $("src").value,
+            closures: `fmt := import("fmt")
+
+counter := func(start) {
+    value := start
+    return func() {
+        value += 1
+        return value
+    }
+}
+
+next := counter(10)
+fmt.println("first:", next())
+fmt.println("second:", next())
+`,
+            collections: `fmt := import("fmt")
+
+scores := {alice: 8, bob: 12, carol: 10}
+names := ["alice", "bob", "carol"]
+total := 0
+for name in names {
+    score := scores[name]
+    fmt.println(name, ":", score)
+    total += score
+}
+fmt.println("total:", total)
+`,
+            json: `fmt := import("fmt")
+json := import("json")
+
+message := json.decode("{\\"name\\":\\"rumo\\",\\"values\\":[1,2,3]}")
+fmt.println("name:", message.name)
+fmt.println("values:", message.values)
+fmt.println("encoded:", string(json.encode(message)))
+`,
+            fibonacci: `fmt := import("fmt")
+
+fib := func(n) {
+    if n < 2 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+for i := 0; i < 10; i++ {
+    fmt.println("fib(", i, ") =", fib(i))
+}
+`,
+            structs: `fmt := import("fmt")
+
+type Person struct {
+    Name string
+    Age int
+}
+
+person := Person("Ada", 36)
+fmt.println("name:", person.Name)
+fmt.println("age:", person.Age)
+`,
+            defer: `fmt := import("fmt")
+
+work := func() {
+    defer fmt.println("cleanup: first")
+    defer fmt.println("cleanup: second")
+    fmt.println("doing work")
+}
+
+work()
+`,
+            select: `fmt := import("fmt")
+
+messages := chan(1)
+messages.send("hello")
+select {
+case value := messages.recv():
+    fmt.println("received:", value)
+default:
+    fmt.println("no message ready")
+}
+select {
+case value := messages.recv():
+    fmt.println("received:", value)
+default:
+    fmt.println("no message ready")
+}
+`,
+            text: `fmt := import("fmt")
+text := import("text")
+
+words := text.fields("  hello   rumo world  ")
+fmt.println("words:", words)
+fmt.println("uppercase:", text.to_upper(text.join(words, " ")))
+fmt.println("contains rumo:", text.contains(words[1], "rumo"))
+`,
+            routine: `fmt := import("fmt")
+
+square := func(n) { return n * n }
+job := go square(12)
+job.wait()
+fmt.println("result:", job.result())
+`,
+        };
+
+        $("example").onchange = () => {
+            $("src").value = examples[$("example").value];
+        };
+        $("src").addEventListener("input", () => {
+            $("example").value = "custom";
+        });
 
         let rumo = null;
         let lastBytecode = null;
@@ -190,7 +320,7 @@ fmt.println("done.")
 
         async function init() {
             try {
-                rumo = await Rumo.connect("./worker.js");
+                rumo = await Rumo.connect("worker.js");
                 const v = await rumo.version();
                 const c = await rumo.commit();
                 meta.textContent = `connected · rumo ${v} (${c}) · runtime running in SharedWorker`;

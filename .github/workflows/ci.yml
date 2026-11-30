@@ -155,6 +155,9 @@ jobs:
       - name: Build for js/wasm
         run: GOOS=js GOARCH=wasm go build ./...
 
+      - name: Build the browser bundle
+        run: make wasm
+
       - name: Build for wasip1
         run: GOOS=wasip1 GOARCH=wasm go build ./...
 
@@ -472,6 +475,12 @@ jobs:
       - name: Build the documentation bundle
         run: make docs
 
+      - name: Build the browser playground
+        run: |
+          make wasm
+          mkdir -p build/docs/web
+          cp -R build/web/. build/docs/web/
+
       - name: Assemble the release notes
         shell: bash
         run: |
@@ -503,8 +512,9 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" build/rumo_* build/checksums.txt --clobber
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
-      - name: Publish the documentation
+      - name: Publish the documentation and playground
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./build/docs
+          publish_branch: gh-pages
