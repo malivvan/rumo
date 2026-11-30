@@ -2063,3 +2063,142 @@ func parseSource(
 	p := NewParser(file, src, trace)
 	return p.ParseFile()
 }
+
+// TestParseStatementForms parses the statement and type forms that the parser
+// supports but that the expression-focused tests above do not reach. Each case
+// asserts only that the form parses and produces the expected AST node, which
+// keeps the test independent of position bookkeeping.
+func TestParseStatementForms(t *testing.T) {
+	cases := []struct {
+		src   string
+		check func(t *testing.T, file *File)
+	}{
+		{
+			src: "switch x { case 1: y = 2; default: }",
+			check: func(t *testing.T, file *File) {
+				if _, ok := file.Stmts[0].(*SwitchStmt); !ok {
+					t.Fatalf("got %T, want *SwitchStmt", file.Stmts[0])
+				}
+			},
+		},
+		{
+			src: "select { case v := c.recv(): }",
+			check: func(t *testing.T, file *File) {
+				if _, ok := file.Stmts[0].(*SelectStmt); !ok {
+					t.Fatalf("got %T, want *SelectStmt", file.Stmts[0])
+				}
+			},
+		},
+		{
+			src: "defer f()",
+			check: func(t *testing.T, file *File) {
+				if _, ok := file.Stmts[0].(*DeferStmt); !ok {
+					t.Fatalf("got %T, want *DeferStmt", file.Stmts[0])
+				}
+			},
+		},
+		{
+			src: "for { break }",
+			check: func(t *testing.T, file *File) {
+				loop, ok := file.Stmts[0].(*ForStmt)
+				if !ok {
+					t.Fatalf("got %T, want *ForStmt", file.Stmts[0])
+				}
+				if _, ok := loop.Body.Stmts[0].(*BranchStmt); !ok {
+					t.Fatalf("got %T, want *BranchStmt", loop.Body.Stmts[0])
+				}
+			},
+		},
+		{
+			src: "for { continue }",
+			check: func(t *testing.T, file *File) {
+				loop := file.Stmts[0].(*ForStmt)
+				branch, ok := loop.Body.Stmts[0].(*BranchStmt)
+				if !ok {
+					t.Fatalf("got %T, want *BranchStmt", loop.Body.Stmts[0])
+				}
+				if branch.Token != token.Continue {
+					t.Fatalf("branch token = %v, want continue", branch.Token)
+				}
+			},
+		},
+		{
+			src: "x := 1; goto L; L: x = 2",
+			check: func(t *testing.T, file *File) {
+				if len(file.Stmts) != 3 {
+					t.Fatalf("got %d statements, want 3", len(file.Stmts))
+				}
+				branch, ok := file.Stmts[1].(*BranchStmt)
+				if !ok {
+					t.Fatalf("got %T, want *BranchStmt", file.Stmts[1])
+				}
+				if branch.Label == nil || branch.Label.Name != "L" {
+					t.Fatalf("goto label = %+v, want L", branch.Label)
+				}
+				if _, ok := file.Stmts[2].(*LabeledStmt); !ok {
+					t.Fatalf("got %T, want *LabeledStmt", file.Stmts[2])
+				}
+			},
+		},
+		{
+			src: "export 1",
+			check: func(t *testing.T, file *File) {
+				if _, ok := file.Stmts[0].(*ExportStmt); !ok {
+					t.Fatalf("got %T, want *ExportStmt", file.Stmts[0])
+				}
+			},
+		},
+		{
+			src: "type Point struct { x int; y int }",
+			check: func(t *testing.T, file *File) {
+				typeStmt, ok := file.Stmts[0].(*TypeStmt)
+				if !ok {
+					t.Fatalf("got %T, want *TypeStmt", file.Stmts[0])
+				}
+				if _, ok := typeStmt.Type.(*StructType); !ok {
+					t.Fatalf("got %T, want *StructType", typeStmt.Type)
+				}
+			},
+		},
+		{
+			src: "type F func(a int) int",
+			check: func(t *testing.T, file *File) {
+				typeStmt, ok := file.Stmts[0].(*TypeStmt)
+				if !ok {
+					t.Fatalf("got %T, want *TypeStmt", file.Stmts[0])
+				}
+				if _, ok := typeStmt.Type.(*TypedFuncType); !ok {
+					t.Fatalf("got %T, want *TypedFuncType", typeStmt.Type)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		file, err := parseSource("test", []byte(tc.src), nil)
+		if err != nil {
+			t.Fatalf("%q: unexpected parse error: %v", tc.src, err)
+		}
+		if file == nil || len(file.Stmts) == 0 {
+			t.Fatalf("%q: parsed no statements", tc.src)
+		}
+		tc.check(t, file)
+	}
+}
+
+// TestParseStatementFormsErrors covers the error branches of the same forms.
+func TestParseStatementFormsErrors(t *testing.T) {
+	for _, src := range []string{
+		"switch {",
+		"select {",
+		"defer",
+		"export",
+		"type",
+		"type Point struct { x }",
+		"for { goto }",
+	} {
+		if _, err := parseSource("test", []byte(src), nil); err == nil {
+			t.Fatalf("%q: expected a parse error", src)
+		}
+	}
+}

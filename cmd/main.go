@@ -52,7 +52,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return 1
 		}
 		file, scriptArgs := splitArgs(args[1:])
-		return runFile(ctx, file, scriptArgs, stderr)
+		return runFile(ctx, file, scriptArgs, stdin, stdout, stderr)
 	case "build", "compile":
 		switch len(args) {
 		case 2:
@@ -77,7 +77,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return buildFile(args[2], args[1], stdout, stderr)
 	default:
 		file, scriptArgs := splitArgs(args)
-		return runFile(ctx, file, scriptArgs, stderr)
+		return runFile(ctx, file, scriptArgs, stdin, stdout, stderr)
 	}
 }
 
@@ -95,7 +95,7 @@ With no command, starts the REPL.
 `, os.Args[0])
 }
 
-func runFile(ctx context.Context, inputFile string, scriptArgs []string, errOut io.Writer) int {
+func runFile(ctx context.Context, inputFile string, scriptArgs []string, stdin io.Reader, stdout, errOut io.Writer) int {
 	data, err := os.ReadFile(inputFile)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Error reading input file %s: %s\n", inputFile, err.Error())
@@ -105,15 +105,31 @@ func runFile(ctx context.Context, inputFile string, scriptArgs []string, errOut 
 	// Build the args list: [scriptName, scriptArgs...]
 	args := append([]string{inputFile}, scriptArgs...)
 
+	// Compile or decode to a Program rather than using the run-this-file
+	// helpers: the Program carries the injected streams, so script output
+	// goes to stdout instead of the process's os.Stdout.
+	var program *rumo.Program
 	if bytes.HasPrefix(data, []byte(rumo.Magic)) {
-		if err := rumo.RunCompiled(ctx, data, args); err != nil {
+		program = &rumo.Program{}
+		if err := program.UnmarshalWithModules(data, rumo.Modules()); err != nil {
 			_, _ = fmt.Fprintf(errOut, "Error running %s: %s\n", inputFile, err.Error())
 			return 1
 		}
-		return 0
+	} else {
+		script := rumo.NewScript(nil, inputFile)
+		script.SetImports(rumo.Modules())
+		compiled, err := script.Compile()
+		if err != nil {
+			_, _ = fmt.Fprintf(errOut, "Error: %s: %s\n", inputFile, err.Error())
+			return 1
+		}
+		program = compiled
 	}
 
-	if err := rumo.CompileAndRun(ctx, inputFile, args); err != nil {
+	program.SetArgs(args)
+	program.SetStdin(stdin)
+	program.SetStdout(stdout)
+	if err := program.RunContext(ctx); err != nil {
 		_, _ = fmt.Fprintf(errOut, "Error: %s: %s\n", inputFile, err.Error())
 		return 1
 	}

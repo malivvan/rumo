@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -468,21 +467,14 @@ func TestRunCompiledFileExecutesOnlyOnce(t *testing.T) {
 		t.Fatalf("compile: %v", err)
 	}
 
-	oldStdout := os.Stdout
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = pw
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{compiledFile}, strings.NewReader(""), &stdout, &stderr)
-	_ = pw.Close()
-	os.Stdout = oldStdout
-	outBytes, _ := io.ReadAll(pr)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if got := string(outBytes); got != "x" {
+	// The program writes to the stream the CLI was given, and runs once: a
+	// double execution would print "xx".
+	if got := stdout.String(); got != "x" {
 		t.Fatalf("compiled program output = %q, want %q", got, "x")
 	}
 
@@ -495,5 +487,124 @@ func TestRunCompiledFileExecutesOnlyOnce(t *testing.T) {
 	stderr.Reset()
 	if code := run(context.Background(), []string{bad}, strings.NewReader(""), &stdout, &stderr); code == 0 {
 		t.Fatal("expected malformed compiled file to fail")
+	}
+}
+
+func TestHelpListsCommands(t *testing.T) {
+	for _, args := range [][]string{{"help"}, {"-h"}, {"--help"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(context.Background(), args, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatalf("%v: exit code = %d, want 0", args, code)
+		}
+		out := stdout.String()
+		for _, want := range []string{"usage:", "rumo run", "rumo build", "rumo info", "rumo repl", "rumo version"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("%v: usage output missing %q:\n%s", args, want, out)
+			}
+		}
+	}
+}
+
+func TestSubcommandArgumentErrors(t *testing.T) {
+	cases := [][]string{
+		{"version", "extra"},
+		{"run"},
+		{"build"},
+		{"build", "a", "b", "c"},
+		{"info"},
+		{"-o", "only-one"},
+	}
+	for _, args := range cases {
+		var stdout, stderr bytes.Buffer
+		if code := run(context.Background(), args, strings.NewReader(""), &stdout, &stderr); code != 1 {
+			t.Fatalf("%v: exit code = %d, want 1", args, code)
+		}
+		if stderr.Len() == 0 {
+			t.Fatalf("%v: expected a usage message on stderr", args)
+		}
+	}
+}
+
+func TestBasename(t *testing.T) {
+	cases := map[string]string{
+		"script.rumo":          "script",
+		"/tmp/dir/script.rumo": "script",
+		"script":               "script",
+		".hidden":              ".hidden",
+		"a.b.c.rumo":           "a.b.c",
+	}
+	for in, want := range cases {
+		if got := basename(in); got != want {
+			t.Fatalf("basename(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestBuildThenRunCompiled(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.rumo")
+	out := filepath.Join(dir, "main.out")
+	if err := os.WriteFile(src, []byte(`fmt := import("fmt"); fmt.print("compiled")`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"build", src, out}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("build: exit %d, stderr=%q", code, stderr.String())
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Fatalf("build did not write %s: %v", out, err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(context.Background(), []string{out}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("run compiled: exit %d, stderr=%q", code, stderr.String())
+	}
+	if got := stdout.String(); got != "compiled" {
+		t.Fatalf("compiled output = %q, want %q", got, "compiled")
+	}
+}
+
+func TestRunMissingFileFails(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	missing := filepath.Join(t.TempDir(), "nope.rumo")
+	if code := run(context.Background(), []string{missing}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "Error") {
+		t.Fatalf("stderr = %q, want an error message", stderr.String())
+	}
+}
+
+func TestCompileAlias(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.rumo")
+	out := filepath.Join(dir, "alias.out")
+	if err := os.WriteFile(src, []byte(`x := 1`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"compile", src, out}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("compile: exit %d, stderr=%q", code, stderr.String())
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Fatalf("compile alias did not write output: %v", err)
+	}
+}
+
+func TestOutputFlagForm(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.rumo")
+	out := filepath.Join(dir, "o.out")
+	if err := os.WriteFile(src, []byte(`x := 1`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"-o", out, src}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("-o: exit %d, stderr=%q", code, stderr.String())
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Fatalf("-o did not write output: %v", err)
 	}
 }

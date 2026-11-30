@@ -569,3 +569,204 @@ func funcCall(
 func array(elements ...vm.Object) *vm.Array {
 	return &vm.Array{Value: elements}
 }
+
+// callCtx invokes a CallableFunc with an explicit context, so limit-sensitive
+// wrappers can be exercised against a VM configuration.
+func callCtx(ctx context.Context, fn vm.CallableFunc, args ...vm.Object) (vm.Object, error) {
+	return (&vm.BuiltinFunction{Value: fn}).Call(ctx, args...)
+}
+
+func ctxWithConfig(t *testing.T, cfg *vm.Config) context.Context {
+	t.Helper()
+	v := vm.NewVM(context.Background(), &vm.Bytecode{MainFunction: &vm.CompiledFunction{}}, nil, cfg)
+	return v.Context()
+}
+
+func TestBuiltinModuleRegistry(t *testing.T) {
+	m := module.NewBuiltin()
+	m.Func("join(a string, b string) (c string) joins", func(a, b string) string { return a + b })
+	m.Const("answer int the answer", 42)
+
+	objects := m.Objects()
+	if len(objects) != 2 {
+		t.Fatalf("Objects() has %d entries, want 2", len(objects))
+	}
+	fn, ok := objects["join"].(*vm.BuiltinFunction)
+	if !ok {
+		t.Fatalf("join is %T, want *vm.BuiltinFunction", objects["join"])
+	}
+	ret, err := callCtx(context.Background(), fn.Value, &vm.String{Value: "a"}, &vm.String{Value: "b"})
+	require.NoError(t, err)
+	require.Equal(t, &vm.String{Value: "ab"}, ret)
+	require.Equal(t, &vm.Int{Value: 42}, objects["answer"])
+
+	exports := m.Exports()
+	join := exports["join"]
+	if join == nil {
+		t.Fatal("missing export for join")
+	}
+	if join.Name != "join" || join.Comment != "joins" {
+		t.Fatalf("export = %+v", join)
+	}
+	// Inputs/Output hold "<name> <type>" pairs: [[a string] [b string]] and
+	// [c string].
+	if len(join.Inputs) != 2 || join.Inputs[0][0] != "a" || join.Inputs[1][0] != "b" {
+		t.Fatalf("export inputs = %+v", join.Inputs)
+	}
+	if len(join.Output) != 2 || join.Output[0] != "c" {
+		t.Fatalf("export output = %+v", join.Output)
+	}
+
+	// Both accessors must copy: mutating the result may not affect the module.
+	delete(objects, "join")
+	join.Inputs[0][0] = "changed"
+	join.Output[0] = "changed"
+	again := m.Objects()
+	if _, ok := again["join"]; !ok {
+		t.Fatal("Objects() exposed the module's internal map")
+	}
+	fresh := m.Exports()["join"]
+	if fresh.Inputs[0][0] != "a" || fresh.Output[0] != "c" {
+		t.Fatalf("Exports() exposed the module's internal export: %+v", fresh)
+	}
+}
+
+func TestBuiltinModuleTryFuncAndTryConst(t *testing.T) {
+	m := module.NewBuiltin()
+
+	if _, err := m.TryFunc("ok() () ok", func() {}); err != nil {
+		t.Fatalf("TryFunc valid: %v", err)
+	}
+	if _, err := m.TryFunc("", func() {}); err == nil {
+		t.Fatal("TryFunc bad definition: expected an error")
+	}
+	if _, err := m.TryFunc("x() () x", 42); err == nil {
+		t.Fatal("TryFunc unsupported implementation: expected an error")
+	}
+	if _, err := m.TryConst("num int n", 7); err != nil {
+		t.Fatalf("TryConst valid: %v", err)
+	}
+	if _, err := m.TryConst("", 7); err == nil {
+		t.Fatal("TryConst bad definition: expected an error")
+	}
+
+	objects := m.Objects()
+	if _, ok := objects["ok"]; !ok {
+		t.Fatal("TryFunc did not register the function")
+	}
+	if _, ok := objects["x"]; ok {
+		t.Fatal("TryFunc registered an unsupported implementation")
+	}
+	require.Equal(t, &vm.Int{Value: 7}, objects["num"])
+}
+
+func TestFuncAI64RS(t *testing.T) {
+	fn := module.Func(func(i int64) string { return strings.Repeat("x", int(i)) })
+
+	ret, err := funcCall(fn, &vm.Int{Value: 2})
+	require.NoError(t, err)
+	require.Equal(t, &vm.String{Value: "xx"}, ret)
+
+	_, err = funcCall(fn)
+	require.Equal(t, vm.ErrWrongNumArguments, err)
+	_, err = funcCall(fn, vm.UndefinedValue)
+	requireInvalidArgumentType(t, err)
+
+	// MaxStringLen is enforced on the result.
+	_, err = callCtx(ctxWithConfig(t, &vm.Config{MaxStringLen: 1}), fn, &vm.Int{Value: 2})
+	require.Equal(t, vm.ErrStringLimit, err)
+}
+
+func TestFuncASI64RS(t *testing.T) {
+	fn := module.Func(func(i int64) int64 { return i * 2 })
+
+	ret, err := funcCall(fn, &vm.Int{Value: 21})
+	require.NoError(t, err)
+	require.Equal(t, &vm.Int{Value: 42}, ret)
+	_, err = funcCall(fn)
+	require.Equal(t, vm.ErrWrongNumArguments, err)
+	_, err = funcCall(fn, vm.UndefinedValue)
+	requireInvalidArgumentType(t, err)
+}
+
+func TestFuncASRSsE(t *testing.T) {
+	fn := module.Func(func(s string) ([]string, error) {
+		if s == "err" {
+			return nil, errors.New("boom")
+		}
+		return strings.Split(s, ","), nil
+	})
+
+	ret, err := funcCall(fn, &vm.String{Value: "a,b"})
+	require.NoError(t, err)
+	require.Equal(t, array(&vm.String{Value: "a"}, &vm.String{Value: "b"}), ret)
+
+	// A Go error becomes an error object, not a Go-level failure.
+	failed, err := funcCall(fn, &vm.String{Value: "err"})
+	require.NoError(t, err)
+	if _, ok := failed.(*vm.Error); !ok {
+		t.Fatalf("error result = %T, want *vm.Error", failed)
+	}
+
+	_, err = funcCall(fn)
+	require.Equal(t, vm.ErrWrongNumArguments, err)
+	_, err = funcCall(fn, vm.UndefinedValue)
+	requireInvalidArgumentType(t, err)
+
+	_, err = callCtx(ctxWithConfig(t, &vm.Config{MaxStringLen: 1}), fn, &vm.String{Value: "long,value"})
+	require.Equal(t, vm.ErrStringLimit, err)
+}
+
+func TestFuncAYRYE(t *testing.T) {
+	fn := module.Func(func(b []byte) ([]byte, error) {
+		if string(b) == "err" {
+			return nil, errors.New("boom")
+		}
+		return append([]byte("got:"), b...), nil
+	})
+
+	ret, err := funcCall(fn, &vm.Bytes{Value: []byte("x")})
+	require.NoError(t, err)
+	require.Equal(t, &vm.Bytes{Value: []byte("got:x")}, ret)
+
+	failed, err := funcCall(fn, &vm.Bytes{Value: []byte("err")})
+	require.NoError(t, err)
+	if _, ok := failed.(*vm.Error); !ok {
+		t.Fatalf("error result = %T, want *vm.Error", failed)
+	}
+	_, err = funcCall(fn, vm.UndefinedValue)
+	requireInvalidArgumentType(t, err)
+	_, err = callCtx(ctxWithConfig(t, &vm.Config{MaxBytesLen: 1}), fn, &vm.Bytes{Value: []byte("xx")})
+	require.Equal(t, vm.ErrBytesLimit, err)
+}
+
+func TestFuncAYRE(t *testing.T) {
+	fn := module.Func(func(b []byte) error {
+		if string(b) == "err" {
+			return errors.New("boom")
+		}
+		return nil
+	})
+
+	ret, err := funcCall(fn, &vm.Bytes{Value: []byte("ok")})
+	require.NoError(t, err)
+	require.Equal(t, vm.TrueValue, ret)
+
+	failed, err := funcCall(fn, &vm.Bytes{Value: []byte("err")})
+	require.NoError(t, err)
+	if _, ok := failed.(*vm.Error); !ok {
+		t.Fatalf("error result = %T, want *vm.Error", failed)
+	}
+	_, err = funcCall(fn, vm.UndefinedValue)
+	requireInvalidArgumentType(t, err)
+}
+
+// requireInvalidArgumentType asserts that err is the typed argument error the
+// callable wrappers return for unconvertible arguments.
+func requireInvalidArgumentType(t *testing.T, err error) {
+	t.Helper()
+	var invalid vm.ErrInvalidArgumentType
+	if !errors.As(err, &invalid) {
+		t.Fatalf("err = %v (%T), want vm.ErrInvalidArgumentType", err, err)
+	}
+}
