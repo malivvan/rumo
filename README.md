@@ -1,7 +1,7 @@
 <picture>
  <source media="(prefers-color-scheme: light)" srcset="doc/img/logo.png">
   <source media="(prefers-color-scheme: dark)" srcset="doc/img/logo_dark.png">
- <img alt="rumo logo" src="doc/img/logo.png" width="600" style="margin-bottom:-50px; padding: 10px 0 -50px 5px;">
+ <img alt="rumo logo" src="doc/img/logo.png" width="600" style="display:block; margin:0 0 12px 0;">
 </picture>
 
 [![test](https://github.com/malivvan/rumo/workflows/test/badge.svg)](https://github.com/malivvan/rumo/actions/workflows/test.yml) [![codecov](https://codecov.io/gh/malivvan/rumo/branch/master/graph/badge.svg)](https://codecov.io/gh/malivvan/rumo) [![Release](https://img.shields.io/github/v/release/malivvan/rumo.svg?sort=semver)](https://github.com/malivvan/rumo/releases/latest) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
