@@ -1800,10 +1800,7 @@ func (v *VM) run() {
 				if e != nil {
 					// Cancellation may make a blocking call fail before the
 					// dispatch loop observes the abort and unwinds defers.
-					if !v.inAbortUnwind && errors.Is(e, ErrVMAborted) &&
-						(atomic.LoadInt64(&v.aborting) != 0 || v.ctx.Err() != nil) {
-						v.Abort()
-						v.abortingLocal = true
+					if v.handleAbortError(e) {
 						continue
 					}
 					if e == ErrWrongNumArguments {
@@ -2135,10 +2132,7 @@ func (v *VM) run() {
 				if err := ie.Err(); err != nil {
 					// A cancelled blocked receive must unwind (so defers run)
 					// rather than silently ending the loop.
-					if !v.inAbortUnwind && errors.Is(err, ErrVMAborted) &&
-						(v.ctx.Err() != nil || atomic.LoadInt64(&v.aborting) != 0) {
-						v.Abort()
-						v.abortingLocal = true
+					if v.handleAbortError(err) {
 						continue
 					}
 					v.err = err
@@ -2182,6 +2176,9 @@ func (v *VM) run() {
 				return
 			}
 			if err := ch.core.Send(v.ctx, val); err != nil {
+				if v.handleAbortError(err) {
+					continue
+				}
 				v.err = err
 				return
 			}
@@ -2196,6 +2193,9 @@ func (v *VM) run() {
 			}
 			val, err := ch.core.Recv(v.ctx)
 			if err != nil {
+				if v.handleAbortError(err) {
+					continue
+				}
 				v.err = err
 				return
 			}
@@ -2215,6 +2215,9 @@ func (v *VM) run() {
 			}
 			val, recvOk, err := ch.core.Recv2(v.ctx)
 			if err != nil {
+				if v.handleAbortError(err) {
+					continue
+				}
 				v.err = err
 				return
 			}
@@ -2560,6 +2563,22 @@ func indexAssign(dst, src Object, selectors []Object) error {
 		return err
 	}
 	return nil
+}
+
+// handleAbortError reports whether err is a cancellation that should start the
+// abort-unwind path (running defers) instead of terminating the run loop. It is
+// used by blocking operations whose receive/send may observe ctx.Done() before
+// the dispatch loop's periodic poll does.
+func (v *VM) handleAbortError(err error) bool {
+	if v.inAbortUnwind || !errors.Is(err, ErrVMAborted) {
+		return false
+	}
+	if v.ctx.Err() == nil && atomic.LoadInt64(&v.aborting) == 0 {
+		return false
+	}
+	v.Abort()
+	v.abortingLocal = true
+	return true
 }
 
 // dispatchError reports a bytecode backstop failure: crafted or truncated
