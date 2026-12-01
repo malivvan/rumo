@@ -27,7 +27,11 @@
 | 2.2 MapIterator live-map removal | ✅ landed |
 | 2.3 Array/Map single-pass copy | ⏸ deliberate no-op |
 | 2.4 Routine-handle map reuse | ⏸ deferred |
-| 3.x / 4.x / 5.x | ⏳ pending |
+| 3.1 `builtinLen` locking | ✅ landed |
+| 3.2 `builtinAppend` locking/frozen/aliasing | ✅ landed (see note) |
+| 3.3 3-index slice guards | ✅ landed |
+| 3.4 Builtin lock/Frozen audit | ✅ landed (len/append fixed; delete/splice/array/map already correct) |
+| 4.x / 5.x | ⏳ pending |
 
 Notes / deviations found while implementing:
 
@@ -62,6 +66,19 @@ Notes / deviations found while implementing:
   (map-based) and replacing it with a dedicated type would change its
   observable type while the per-call closures would still allocate. Low value
   versus the risk; left as-is.
+- **3.2 append uses copy-on-write ownership, not an unconditional copy.** A
+  plain "always copy into a fresh slice" made `arr = append(arr, x)` O(n^2)
+  (the 2,000,000-element unlimited-config test hung). `Array` now carries an
+  unexported `shared` flag set when slicing produces a view; `append` copies
+  only when the source is frozen or shared, and otherwise grows in place (Go's
+  amortised growth). The returned array is exclusive, so the common
+  `arr = append(arr, x)` loop stays fast while sliced views are never
+  corrupted by writes into spare capacity.
+- **3.3 error type.** The `low > high` guard reports a normal runtime error
+  (`invalid slice index: %d > %d`), matching the existing 2-index opcode,
+  rather than a `dispatchError` (which would label a valid script's bad indices
+  as invalid bytecode). Crafted bytecode still fails cleanly instead of
+  panicking.
 
 ## Scope and ground rules
 

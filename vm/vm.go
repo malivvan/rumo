@@ -1590,8 +1590,12 @@ func (v *VM) run() {
 				} else if highIdx > numElements {
 					highIdx = numElements
 				}
+				left.mu.Lock()
+				left.shared = true
+				left.mu.Unlock()
 				var val Object = &Array{
-					Value: left.Value[lowIdx:highIdx],
+					Value:  left.Value[lowIdx:highIdx],
+					shared: true,
 				}
 				v.allocs--
 				if v.allocs == 0 {
@@ -1721,13 +1725,23 @@ func (v *VM) run() {
 				} else if highIdx > n {
 					highIdx = n
 				}
+				// 0 <= low <= high <= max is required by the slice
+				// expression; crafted bytecode must not panic the host.
+				if lowIdx > highIdx {
+					v.err = fmt.Errorf("invalid slice index: %d > %d",
+						lowIdx, highIdx)
+					return
+				}
 				if maxVal < highIdx {
 					maxVal = highIdx
 				}
 				if maxVal > n {
 					maxVal = n
 				}
-				v.stack[v.sp] = &Array{Value: src.Value[lowIdx:highIdx:maxVal]}
+				src.mu.Lock()
+				src.shared = true
+				src.mu.Unlock()
+				v.stack[v.sp] = &Array{Value: src.Value[lowIdx:highIdx:maxVal], shared: true}
 			case *Bytes:
 				n := int64(len(src.Value))
 				if highIdx < 0 {
@@ -1742,6 +1756,13 @@ func (v *VM) run() {
 					highIdx = 0
 				} else if highIdx > n {
 					highIdx = n
+				}
+				// See the Array branch: the slice expression requires
+				// low <= high, otherwise it panics.
+				if lowIdx > highIdx {
+					v.err = fmt.Errorf("invalid slice index: %d > %d",
+						lowIdx, highIdx)
+					return
 				}
 				if maxVal < highIdx {
 					maxVal = highIdx

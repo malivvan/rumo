@@ -286,13 +286,19 @@ func builtinLen(ctx context.Context, args ...Object) (Object, error) {
 	}
 	switch arg := args[0].(type) {
 	case *Array:
-		return NewInt(int64(len(arg.Value))), nil
+		arg.mu.RLock()
+		n := len(arg.Value)
+		arg.mu.RUnlock()
+		return NewInt(int64(n)), nil
 	case *String:
 		return NewInt(int64(len(arg.Value))), nil
 	case *Bytes:
 		return NewInt(int64(len(arg.Value))), nil
 	case *Map:
-		return NewInt(int64(len(arg.Value))), nil
+		arg.mu.RLock()
+		n := len(arg.Value)
+		arg.mu.RUnlock()
+		return NewInt(int64(n)), nil
 	case *RangeObject:
 		return &Int{Value: rangeLen(arg.Start, arg.Stop, arg.Step)}, nil
 	default:
@@ -568,7 +574,25 @@ func builtinAppend(ctx context.Context, args ...Object) (Object, error) {
 	}
 	switch arg := args[0].(type) {
 	case *Array:
-		return &Array{Value: append(arg.Value, args[1:]...)}, nil
+		extra := len(args) - 1
+		arg.mu.Lock()
+		if arg.Frozen || arg.shared {
+			// A frozen array must not change, and a shared backing slice may be
+			// visible through another view: copy into fresh storage.
+			values := make([]Object, len(arg.Value), len(arg.Value)+extra)
+			copy(values, arg.Value)
+			arg.mu.Unlock()
+			values = append(values, args[1:]...)
+			return &Array{Value: values}, nil
+		}
+		if cap(arg.Value) >= len(arg.Value)+extra {
+			// The result will reuse this backing slice, so this array becomes
+			// shared even though it keeps its own (shorter) length.
+			arg.shared = true
+		}
+		values := append(arg.Value, args[1:]...)
+		arg.mu.Unlock()
+		return &Array{Value: values}, nil
 	default:
 		return nil, ErrInvalidArgumentType{
 			Name:     "first",

@@ -213,6 +213,11 @@ type Array struct {
 	mu     sync.RWMutex
 	Value  []Object
 	Frozen bool
+
+	// shared records that this array's backing slice may also be referenced by
+	// another *Array (created by slicing). append copies instead of growing in
+	// place in that case, so a write into spare capacity cannot corrupt views.
+	shared bool
 }
 
 // NewFrozenArray returns a Frozen *Array wrapping the given slice. The slice
