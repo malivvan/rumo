@@ -584,7 +584,6 @@ Each module ships with its own reference next to the code:
 - [`math`](std/math/README.md) - constants and mathematical functions
 - [`time`](std/time/README.md) - clocks, durations and formatting
 - [`rand`](std/rand/README.md) - cryptographically secure randomness
-- [`prand`](std/prand/README.md) - fast pseudo-random numbers, not suitable for secrets
 - [`fmt`](std/fmt/README.md) - printing and formatting
 - [`json`](std/json/README.md) - JSON encoding and decoding
 - [`enum`](std/enum/README.md) - iterable helpers (`each`, `map`, `filter`, ...)

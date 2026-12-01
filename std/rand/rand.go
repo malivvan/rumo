@@ -1,7 +1,6 @@
 // Package rand is the cryptographic random module: it is backed by
 // crypto/rand and is safe for session tokens, secrets, IDs and anything else
-// security-sensitive. The `prand` module is a fast pseudo-random generator
-// (math/rand) and must NOT be used for security purposes.
+// security-sensitive.
 package rand
 
 import (
