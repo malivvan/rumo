@@ -91,8 +91,8 @@ for i := 0; i < 10; i++ {
 	benchChannelSrc = `out := 0
 c := chan(0)
 for i := 0; i < 100; i++ {
-	r := go func(n) { c.send(n) }(i)
-	got := c.recv()
+	r := go func(n) { c <- n }(i)
+	got := <-c
 	r.wait()
 	if got != i { out = -1 }
 }
