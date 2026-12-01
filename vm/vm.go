@@ -2109,7 +2109,13 @@ func (v *VM) run() {
 				v.err = fmt.Errorf("not iterable: %s", dst.TypeName())
 				return
 			}
-			iterator = dst.Iterate()
+			if ch, ok := dst.(*Chan); ok {
+				// Inject the VM context so a blocked channel receive is
+				// cancellable by Abort/context cancellation.
+				iterator = &ChanIterator{core: ch.core, ctx: v.ctx, cur: UndefinedValue}
+			} else {
+				iterator = dst.Iterate()
+			}
 			v.allocs--
 			if v.allocs == 0 {
 				v.err = ErrObjectAllocLimit
@@ -2125,6 +2131,20 @@ func (v *VM) run() {
 			}
 			v.sp--
 			hasMore := iterator.Next()
+			if ie, ok := iterator.(iteratorErr); ok {
+				if err := ie.Err(); err != nil {
+					// A cancelled blocked receive must unwind (so defers run)
+					// rather than silently ending the loop.
+					if !v.inAbortUnwind && errors.Is(err, ErrVMAborted) &&
+						(v.ctx.Err() != nil || atomic.LoadInt64(&v.aborting) != 0) {
+						v.Abort()
+						v.abortingLocal = true
+						continue
+					}
+					v.err = err
+					return
+				}
+			}
 			if hasMore {
 				v.stack[v.sp] = TrueValue
 			} else {

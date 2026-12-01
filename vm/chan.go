@@ -82,6 +82,81 @@ func (c *Chan) Equals(other Object) bool {
 	return false
 }
 
+// CanIterate returns true; a channel iterates received values until closed.
+func (c *Chan) CanIterate() bool { return true }
+
+// Iterate returns a channel iterator. The VM injects its context when it
+// creates the iterator (OpIteratorInit) so a blocked receive is cancellable;
+// host callers get an iterator without cancellation.
+func (c *Chan) Iterate() Iterator {
+	return &ChanIterator{core: c.core, cur: UndefinedValue}
+}
+
+// ChanIterator ranges over a channel: each Next receives a value and the loop
+// ends when the channel is closed (or a receive fails). Key and Value both
+// return the received value, so `for v := range ch` and `for v in ch` yield the
+// value while a two-position range yields it in both slots.
+type ChanIterator struct {
+	ObjectImpl
+	core ChanCore
+	ctx  context.Context
+	cur  Object
+	err  error
+}
+
+// TypeName returns the name of the type.
+func (i *ChanIterator) TypeName() string { return "chan-iterator" }
+
+func (i *ChanIterator) String() string { return "<chan-iterator>" }
+
+// IsFalsy returns true if the value of the type is falsy.
+func (i *ChanIterator) IsFalsy() bool { return true }
+
+// Equals returns true if the value of the type is equal to the value of
+// another object.
+func (i *ChanIterator) Equals(Object) bool { return false }
+
+// Copy returns a copy of the type.
+func (i *ChanIterator) Copy() Object {
+	cp := *i
+	return &cp
+}
+
+// Next receives the next value and reports whether one was available. A
+// closed channel ends the iteration; a receive error is recorded for the VM.
+func (i *ChanIterator) Next() bool {
+	if i.err != nil {
+		return false
+	}
+	ctx := i.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	val, ok, err := i.core.Recv2(ctx)
+	if err != nil {
+		i.err = err
+		return false
+	}
+	if !ok {
+		i.cur = UndefinedValue
+		return false
+	}
+	if val == nil {
+		val = UndefinedValue
+	}
+	i.cur = val
+	return true
+}
+
+// Key returns the current value.
+func (i *ChanIterator) Key() Object { return i.cur }
+
+// Value returns the current value.
+func (i *ChanIterator) Value() Object { return i.cur }
+
+// Err returns a receive error recorded by Next, if any.
+func (i *ChanIterator) Err() error { return i.err }
+
 // builtinClose closes a channel. It replaces the former ch.close() method so
 // that channels expose only the operator API (ch <- v, <-ch) plus this
 // builtin. Closing an already-closed channel returns an error.

@@ -616,6 +616,13 @@ func (b *baseIterator) IsFalsy() bool { return true }
 // another object.
 func (b *baseIterator) Equals(Object) bool { return false }
 
+// iteratorErr is implemented by iterators that can fail while advancing (for
+// example a channel receive cancelled by an abort). OpIteratorNext propagates
+// the recorded error instead of silently ending the loop.
+type iteratorErr interface {
+	Err() error
+}
+
 // ArrayIterator is an iterator for an array.
 type ArrayIterator struct {
 	baseIterator

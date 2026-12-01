@@ -19,7 +19,8 @@
 | 0.3 Recursive struct zero values | ✅ landed |
 | 1.1 Typed function declarations/literals | ✅ landed |
 | 2 Map comma-ok lookup | ✅ landed |
-| Parts 3–7 | ⏳ pending |
+| 3 Range over channels | ✅ landed |
+| Parts 4–7 | ⏳ pending |
 | Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
 | Part 10 semantic choices | ⏳ pending |
 
@@ -68,6 +69,21 @@ Notes / deviations found while implementing:
   declared-type coercion) and evaluates the left side and index once. Mixed
   `:=` with an existing name still follows the current redeclaration rule
   until Part 10.3.
+- **Part 3 implementation.** `*Chan` is iterable; `ChanIterator` receives with
+  `Recv2` and both `Key()` and `Value()` return the received value.
+  `OpIteratorInit` special-cases channels to inject the VM context (so a
+  blocked receive is cancellable); `OpIteratorNext` propagates an iterator's
+  recorded error and takes the abort-unwind path for `ErrVMAborted`, so defers
+  run. A sent `undefined` is yielded; closure ends the loop.
+- **Part 3 vs Part 10.4.** The plan's Part 10.4 mentions `for v, ok := range ch`
+  as a comma-ok escape, but Part 3.1 explicitly decides that a two-position
+  channel range yields the value in both slots. Part 3.1 governs here: the
+  loop is not a comma-ok form. Use `v, ok := <-ch` inside the loop when the
+  open/closed flag is needed. This note is the recorded resolution.
+- **Abort unwinding and deferred channel ops.** A deferred function that sends
+  on a channel cannot be used to observe unwinding: the routine's context is
+  already cancelled, so the send fails with `ErrVMAborted`. Defer tests use the
+  host `record` builtin instead.
 
 ## Suggested sequence (implement in this order)
 
