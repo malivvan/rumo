@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -111,5 +113,57 @@ func TestExtractModuleDocs(t *testing.T) {
 	// Unknown module: no files, no docs.
 	if got := extractModuleDocs("does-not-exist"); len(got) != 0 {
 		t.Fatalf("unknown module returned %d docs", len(got))
+	}
+}
+
+// TestHasGoSource covers the directory probe the generator uses to tell a
+// builtin module package (Go source) from a documentation-only directory.
+func TestHasGoSource(t *testing.T) {
+	dir := t.TempDir()
+	if hasGoSource(dir) {
+		t.Error("empty directory reported as having Go source")
+	}
+
+	// A test-only directory is not a module package.
+	if err := os.WriteFile(filepath.Join(dir, "x_test.go"), []byte("package x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if hasGoSource(dir) {
+		t.Error("test-only directory reported as having Go source")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte("package x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !hasGoSource(dir) {
+		t.Error("directory with Go source reported as empty")
+	}
+
+	// A file path is not a module directory.
+	if hasGoSource(filepath.Join(dir, "x.go")) {
+		t.Error("file path reported as a module directory")
+	}
+}
+
+// TestCdRoot verifies the generator walks up to the module root and that a
+// second call from the root is a successful no-op.
+func TestCdRoot(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
+		t.Skipf("not running inside the module root: %v", err)
+	}
+
+	t.Chdir(filepath.Join(root, "std"))
+	if !cdRoot() {
+		t.Fatal("cdRoot() = false, want true from the std directory")
+	}
+	if _, err := os.Stat("go.mod"); err != nil {
+		t.Fatalf("cdRoot did not land on the module root: %v", err)
+	}
+	if !cdRoot() {
+		t.Fatal("cdRoot() = false when already at the root")
 	}
 }

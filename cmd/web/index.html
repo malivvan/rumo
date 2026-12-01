@@ -308,16 +308,23 @@ job := go square(12)
 job.wait()
 fmt.println("result:", job.result())
 `,
-            jsinterop: `js := import("js")
+            jsinterop: `fmt := import("fmt")
+js := import("js")
 
-console := js.global().get("console")
-console.call("log", "hello from rumo")
+// This page runs inside a SharedWorker, so console.log goes to the browser
+// devtools console (pick the worker context there), not to the panel below.
+js.global().get("console").call("log", "hello from rumo (browser console)")
+
+// fmt.println writes to the output panel.
+fmt.println("hello from rumo")
 
 userAgent := js.global().get("navigator").get("userAgent").string()
-console.call("log", "user agent:", userAgent)
+fmt.println("user agent: ", userAgent)
+fmt.println("platform: ", js.global().get("navigator").get("platform").string())
 
 values := js.value_of([1, 2, 3])
-console.call("log", "values length:", values.length())
+fmt.println("values length: ", values.length())
+fmt.println("object value: ", js.value_of({a: 1, b: "two"}).get("b").string())
 `,
         };
 

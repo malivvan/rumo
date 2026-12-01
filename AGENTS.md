@@ -173,7 +173,7 @@ touching anything used by `cmd/`. Concurrency work must pass
   Constants encode the metadata strings, which bumped `BytecodeVersion` to 2;
   typed collections are never bytecode constants (build them with `OpArray`/
   `OpMap` plus `__typed`).
-- **Methods are registered on the runtime `UserType`.**
+- **Docs are generated for std modules** - edit the `Func(...)` signature
   strings in the Go source, not `std/*/README.md` directly.
 - **`js` is wasm-only.** Keep `import("js")` unknown outside `js && wasm`
   builds: `stdlib.go` must not import `std/js`, and registration belongs in
