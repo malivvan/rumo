@@ -63,15 +63,31 @@ func TestIsOfType(t *testing.T) {
 		}
 	}
 
-	// A struct instance matches the name of its declared type.
-	ut := &UserType{Name: "point", Kind: UserTypeStruct}
+	// A declared struct matches its registered UserType by identity. Use a
+	// unique name so the process-global registry is not disturbed by tests
+	// that happen to use the same type name.
+	const pointName = "test_is_of_type_point"
+	ut := &UserType{Name: pointName, Kind: UserTypeStruct}
+	registerUserType(ut)
 	si := &StructInstance{Type: ut, Values: map[string]Object{}}
-	if !isOfType("point", si) {
-		t.Fatal("struct instance did not match its declared type name")
+	if !isOfType(pointName, si) {
+		t.Fatal("struct instance did not match its registered type")
 	}
-	// Unknown names stay permissive at run time.
-	if !isOfType("mystery", &Int{}) {
-		t.Fatal("unknown type name should be permissive")
+	// Another type with the same name is not the same type.
+	stray := &StructInstance{
+		Type:   &UserType{Name: pointName, Kind: UserTypeStruct},
+		Values: map[string]Object{},
+	}
+	if isOfType(pointName, stray) {
+		t.Fatal("struct instance matched a different type with the same name")
+	}
+	// Unknown names are rejected at run time (safe-by-default).
+	if isOfType("mystery", &Int{}) {
+		t.Fatal("unknown type name should be rejected")
+	}
+	// Dotted names remain permissive for host-provided external types.
+	if !isOfType("pkg.External", &Int{}) {
+		t.Fatal("dotted type name should remain permissive")
 	}
 }
 

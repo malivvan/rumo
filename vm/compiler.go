@@ -111,7 +111,8 @@ type Compiler struct {
 	pendingLoopLabel string
 	knownTypes       map[string]bool
 	knownStructs     map[string]bool
-	predeclaredFuncs map[string]*Symbol // symbols defined by the file-level func pre-pass
+	typeObjects      map[string]*UserType // compiled `type` declarations
+	predeclaredFuncs map[string]*Symbol   // symbols defined by the file-level func pre-pass
 	maxStringLen     int
 	maxBytesLen      int
 }
@@ -197,6 +198,7 @@ func NewCompiler(file *parser.SourceFile, symbolTable *SymbolTable, constants []
 		compiledModules:  make(map[string]*CompiledFunction),
 		knownTypes:       make(map[string]bool),
 		knownStructs:     make(map[string]bool),
+		typeObjects:      make(map[string]*UserType),
 		predeclaredFuncs: make(map[string]*Symbol),
 	}
 }
@@ -1100,6 +1102,13 @@ func (c *Compiler) compileRecvTwo(
 		if i == 1 {
 			c.loadTemp(node, okTemp)
 		}
+		// Declared types are validated on the `=` form exactly like ordinary
+		// assignment (`:=` defines untyped symbols).
+		if op == token.Assign && symbol.DeclType != "" {
+			if err := c.coerceTop(node, symbol.DeclType); err != nil {
+				return err
+			}
+		}
 		switch symbol.Scope {
 		case ScopeGlobal:
 			c.emit(node, parser.OpSetGlobal, symbol.Index)
@@ -1240,16 +1249,9 @@ func (c *Compiler) compileAssign(
 
 	// A typed variable re-validates the value on every assignment.
 	if op != token.Define && numSel == 0 && symbol.DeclType != "" {
-		idx, ok := c.coerceBuiltinIndex()
-		if !ok {
-			return c.errorf(node, "internal: __coerce builtin not found")
+		if err := c.coerceTop(node, symbol.DeclType); err != nil {
+			return err
 		}
-		t := c.newTemp()
-		c.storeTemp(node, t)
-		c.emit(node, parser.OpGetBuiltin, idx)
-		c.emit(node, parser.OpConstant, c.addConstant(&String{Value: symbol.DeclType}))
-		c.loadTemp(node, t)
-		c.emit(node, parser.OpCall, 2, 0)
 	}
 
 	// compile/push selector expressions for the write (right to left, matching
@@ -1393,6 +1395,33 @@ func (c *Compiler) compileVarStmt(node *parser.VarStmt) error {
 // compileZeroValue emits the zero value for a declared type (undefined when
 // the type has no canonical zero value).
 func (c *Compiler) compileZeroValue(node parser.Node, typeName string) error {
+	// A declared struct zero value is `Type({})`, which reuses the type's
+	// constructor to zero-fill every field (recursively). Prefer the exact
+	// UserType object this compilation emitted so instance identity matches
+	// the type's own values.
+	if c.knownStructs[typeName] {
+		if ut, ok := c.typeObjects[typeName]; ok {
+			c.emit(node, parser.OpConstant, c.addConstant(ut))
+			c.emit(node, parser.OpMap, 0)
+			c.emit(node, parser.OpCall, 1, 0)
+			return nil
+		}
+		if symbol, _, ok := c.symbolTable.Resolve(typeName, false); ok {
+			switch symbol.Scope {
+			case ScopeGlobal:
+				c.emit(node, parser.OpGetGlobal, symbol.Index)
+			case ScopeLocal:
+				c.emit(node, parser.OpGetLocal, symbol.Index)
+			case ScopeBuiltin:
+				c.emit(node, parser.OpGetBuiltin, symbol.Index)
+			case ScopeFree:
+				c.emit(node, parser.OpGetFree, symbol.Index)
+			}
+			c.emit(node, parser.OpMap, 0)
+			c.emit(node, parser.OpCall, 1, 0)
+			return nil
+		}
+	}
 	switch typeName {
 	case "", "undefined", "any", "object":
 		c.emit(node, parser.OpNull)
@@ -1405,9 +1434,13 @@ func (c *Compiler) compileZeroValue(node parser.Node, typeName string) error {
 		c.emit(node, parser.OpMap, 0)
 	default:
 		zero := zeroForType(typeName)
-		if _, isUndef := zero.(*Undefined); isUndef {
+		switch zero.(type) {
+		case *Undefined, *StructInstance:
+			// Undefined has no constant representation, and a struct zero is
+			// built by its constructor (handled above); never emit either as a
+			// bytecode constant.
 			c.emit(node, parser.OpNull)
-		} else {
+		default:
 			c.emit(node, parser.OpConstant, c.addConstant(zero))
 		}
 	}
@@ -1443,6 +1476,24 @@ func (c *Compiler) coerceBuiltinIndex() (int, bool) {
 		return 0, false
 	}
 	return symbol.Index, true
+}
+
+// coerceTop validates the value currently on top of the stack against
+// typeName and leaves the coerced value in its place. It is used on assignment
+// paths whose value has already been computed (typed assignment, receive,
+// select).
+func (c *Compiler) coerceTop(node parser.Node, typeName string) error {
+	idx, ok := c.coerceBuiltinIndex()
+	if !ok {
+		return c.errorf(node, "internal: __coerce builtin not found")
+	}
+	t := c.newTemp()
+	c.storeTemp(node, t)
+	c.emit(node, parser.OpGetBuiltin, idx)
+	c.emit(node, parser.OpConstant, c.addConstant(&String{Value: typeName}))
+	c.loadTemp(node, t)
+	c.emit(node, parser.OpCall, 2, 0)
+	return nil
 }
 
 // compileCoerced compiles expr and validates/coerces its value against
@@ -2708,6 +2759,13 @@ func (c *Compiler) compileSelectStmt(node *parser.SelectStmt) error {
 					c.emit(node, parser.OpConstant,
 						c.addConstant(&Int{Value: int64(idx + 1)}))
 					c.emit(node, parser.OpIndex)
+					if !inf.define && sym.DeclType != "" {
+						if err := c.coerceTop(node, sym.DeclType); err != nil {
+							c.symbolTable = c.symbolTable.Parent(false)
+							c.leaveLoop()
+							return err
+						}
+					}
 					switch sym.Scope {
 					case ScopeGlobal:
 						c.emit(node, parser.OpSetGlobal, sym.Index)
@@ -3267,6 +3325,8 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 	if ut.Kind == UserTypeStruct {
 		c.knownStructs[name] = true
 	}
+	c.typeObjects[name] = ut
+	registerUserType(ut)
 	c.emit(node, parser.OpConstant, c.addConstant(ut))
 
 	_, depth, exists := c.symbolTable.Resolve(name, false)

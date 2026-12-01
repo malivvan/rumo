@@ -10,6 +10,40 @@
 > typed collections/methods are treated as separate design projects and are only
 > outlined (§6, §7, §8), not fully specified here.
 
+## Implementation status
+
+| Item | Status |
+|------|--------|
+| 0.1 Strict user-type validation | ✅ landed |
+| 0.2 Typed receive/select coercion | ✅ landed |
+| 0.3 Recursive struct zero values | ✅ landed |
+| Parts 1–7 | ⏳ pending |
+| Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
+| Part 10 semantic choices | ⏳ pending |
+
+Notes / deviations found while implementing:
+
+- **0.1 registry.** A process-global `sync.Map` maps type name → `*UserType`.
+  The compiler registers every `type` declaration and the object codec
+  registers decoded types, so programs loaded from bytecode keep strict
+  identity. `isOfType` now checks declared structs by `si.Type == ut`, func
+  types by the wrapper's `userType` marker (set in `UserType.callFunc`), value
+  aliases by delegating to the underlying type, and rejects unknown single
+  names. Dotted names stay permissive.
+- **0.1/0.3 alias zeros stay `undefined`.** `zeroForType` recursively
+  materialises declared *struct* types only; delegating through value aliases
+  would produce a `*StructInstance` during compilation, which cannot be a
+  bytecode constant. `compileZeroValue` also defensively refuses to emit a
+  struct instance as a constant. Self-referential structs are cycle-guarded
+  (the recursive field zero is `undefined`).
+- **0.3 lowering.** `var p Point` emits the exact `*UserType` object this
+  compilation produced (tracked in `Compiler.typeObjects`) plus an empty map
+  and the constructor call — i.e. `Point({})` — preserving instance identity.
+  Forward-declared types fall back to loading the type symbol.
+- **0.2 coverage.** Coercion applies to both receive targets and to select
+  receive bindings on the `=` form. Tests currently use `=`; the mixed `:=`
+  form becomes exercisable after Part 10.3.
+
 ## Suggested sequence (implement in this order)
 
 1. **Part 0** — make type annotations dependable (correctness prerequisites).

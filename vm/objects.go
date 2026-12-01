@@ -463,6 +463,9 @@ type BuiltinFunction struct {
 	ObjectImpl
 	Name  string
 	Value CallableFunc
+	// userType marks the validating wrapper returned by UserType.callFunc so
+	// declared function types can be checked by identity.
+	userType *UserType
 }
 
 // TypeName returns the name of the type.
@@ -476,7 +479,7 @@ func (o *BuiltinFunction) String() string {
 
 // Copy returns a copy of the type.
 func (o *BuiltinFunction) Copy() Object {
-	return &BuiltinFunction{Name: o.Name, Value: o.Value}
+	return &BuiltinFunction{Name: o.Name, Value: o.Value, userType: o.userType}
 }
 
 // Equals returns true if the value of the type is equal to the value of

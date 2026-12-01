@@ -622,6 +622,7 @@ func (ObjectCodec) Unmarshal(bs []byte) (o Object, n int, err error) {
 		ut.NumParams = numParams
 		ut.Result = result
 		ut.Underlying = underlying
+		registerUserType(ut)
 		return ut, n, nil
 	}
 	return nil, n, errors.New("unmarshal: unsupported type: " + o.TypeName())

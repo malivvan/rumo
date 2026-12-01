@@ -56,6 +56,30 @@ type UserType struct {
 	Underlying string
 }
 
+// userTypeRegistry maps a user-declared type name to its runtime UserType.
+// Type names are process-global (like builtin names), so the registry is
+// package-level and survives across Program instances. The compiler registers
+// every `type` declaration and the object codec registers decoded types.
+var userTypeRegistry sync.Map // map[string]*UserType
+
+// registerUserType records the runtime object for a declared type name. The
+// latest registration wins; type names are a global namespace in rumo.
+func registerUserType(ut *UserType) {
+	if ut == nil || ut.Name == "" {
+		return
+	}
+	userTypeRegistry.Store(ut.Name, ut)
+}
+
+// lookupUserType returns the registered UserType for name.
+func lookupUserType(name string) (*UserType, bool) {
+	v, ok := userTypeRegistry.Load(name)
+	if !ok {
+		return nil, false
+	}
+	return v.(*UserType), true
+}
+
 // TypeName returns the name of the type.
 func (t *UserType) TypeName() string {
 	switch t.Kind {
@@ -231,7 +255,8 @@ func (t *UserType) callFunc(args []Object) (Object, error) {
 	// with the VM's existing dispatch machinery.
 	typ := t
 	return &BuiltinFunction{
-		Name: t.Name,
+		Name:     t.Name,
+		userType: t,
 		Value: func(ctx context.Context, callArgs ...Object) (Object, error) {
 			if err := typ.validateCallArgs(callArgs); err != nil {
 				return nil, err
@@ -376,9 +401,13 @@ func coerceTo(subject, typeName string, v Object) (Object, error) {
 }
 
 // isOfType returns true if v's runtime type matches the named declared type.
-// Unknown type names (including user-defined types not yet resolvable) are
-// treated permissively - anything goes.
+// Built-in names use the structural switch; declared user types are resolved
+// through the process-global registry and checked strictly by identity.
 func isOfType(typeName string, v Object) bool {
+	return isOfTypeSeen(typeName, v, nil)
+}
+
+func isOfTypeSeen(typeName string, v Object, seen map[string]bool) bool {
 	switch typeName {
 	case "":
 		return true
@@ -440,23 +469,51 @@ func isOfType(typeName string, v Object) bool {
 		return true
 	}
 	// Typed function variables are declared with a `func(...) R` signature.
+	// A wrapper created for the same signature carries it as its marker; host
+	// callables without one are accepted (they are validated when called).
 	if strings.HasPrefix(typeName, "func(") {
+		if fn, ok := v.(*BuiltinFunction); ok && fn.userType != nil {
+			return fn.userType.Name == typeName
+		}
 		return v.CanCall()
 	}
-	// Unknown type (user-defined or unsupported): if it's a struct
-	// instance carrying that type's name, accept it.
-	if si, ok := v.(*StructInstance); ok {
-		if si.Type != nil && si.Type.Name == typeName {
-			return true
+	// Declared user types: strict identity by kind.
+	if ut, ok := lookupUserType(typeName); ok {
+		switch ut.Kind {
+		case UserTypeStruct:
+			si, ok := v.(*StructInstance)
+			return ok && si.Type == ut
+		case UserTypeFunc:
+			fn, ok := v.(*BuiltinFunction)
+			return ok && fn.userType == ut
+		case UserTypeValue:
+			if seen == nil {
+				seen = make(map[string]bool)
+			}
+			if seen[typeName] {
+				return false
+			}
+			seen[typeName] = true
+			return isOfTypeSeen(ut.Underlying, v, seen)
 		}
+		return false
 	}
-	// Otherwise be permissive - we don't enforce unknown type names at runtime.
-	return true
+	// Dotted names are host-provided external types the compiler treats
+	// permissively. Anything else unknown is rejected.
+	if strings.Contains(typeName, ".") {
+		return true
+	}
+	return false
 }
 
 // zeroForType returns the Go-like zero value for a named declared type.
-// Unknown types default to undefined.
+// Declared struct types recursively zero-fill their fields; unknown types
+// default to undefined.
 func zeroForType(typeName string) Object {
+	return zeroForTypeSeen(typeName, nil)
+}
+
+func zeroForTypeSeen(typeName string, seen map[string]bool) Object {
 	switch typeName {
 	case "int", "int64":
 		return &Int{}
@@ -491,6 +548,31 @@ func zeroForType(typeName string) Object {
 	case "map":
 		return &Map{Value: make(map[string]Object)}
 	}
+	if ut, ok := lookupUserType(typeName); ok {
+		switch ut.Kind {
+		case UserTypeStruct:
+			if seen == nil {
+				seen = make(map[string]bool)
+			}
+			// A self-referential struct cannot be zero-filled infinitely.
+			if seen[typeName] {
+				return UndefinedValue
+			}
+			seen[typeName] = true
+			inst := &StructInstance{
+				Type:   ut,
+				Values: make(map[string]Object, len(ut.Fields)),
+			}
+			for i, f := range ut.Fields {
+				inst.Values[f] = zeroForTypeSeen(ut.FieldTypes[i], seen)
+			}
+			delete(seen, typeName)
+			return inst
+		}
+	}
+	// Value aliases keep their historical undefined zero value: materialising
+	// an alias of a struct would require its underlying constructor at
+	// compile time, where zeroForType is also used for constants.
 	return UndefinedValue
 }
 
