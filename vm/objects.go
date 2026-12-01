@@ -1645,30 +1645,21 @@ func (o *String) Equals(x Object) bool {
 	return o.Value == t.Value
 }
 
-// IndexGet returns a character at a given index.
-// It scans the UTF-8 string one rune at a time so that a single index
-// access does not need to decode (and allocate) the full rune slice.
+// IndexGet returns a character at a given index, using the cached rune slice
+// so repeated indexing (e.g. `for i := range s { s[i] }`) is amortised O(1)
+// after the first decode instead of rescanning the UTF-8 string per access.
 func (o *String) IndexGet(index Object) (res Object, err error) {
 	intIdx, ok := index.(*Int)
 	if !ok {
 		err = ErrInvalidIndexType
 		return
 	}
-	idxVal := int(intIdx.Value)
-	if idxVal < 0 {
-		res = UndefinedValue
-		return
+	rs := o.runeSlice()
+	idx := intIdx.Value
+	if idx < 0 || idx >= int64(len(rs)) {
+		return UndefinedValue, nil
 	}
-	i := 0
-	for _, r := range o.Value {
-		if i == idxVal {
-			res = &Char{Value: r}
-			return
-		}
-		i++
-	}
-	res = UndefinedValue
-	return
+	return &Char{Value: rs[int(idx)]}, nil
 }
 
 // Iterate creates a string iterator.

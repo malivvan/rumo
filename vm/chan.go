@@ -53,7 +53,7 @@ func NewLocalChan(buf int) *Chan {
 		id: id,
 		core: &LocalChanCore{
 			id: id,
-			oc: &objchan{ch: make(chan Object, buf)},
+			oc: &objchan{ch: make(chan Object, buf), doneCh: make(chan struct{})},
 		},
 	}
 }

@@ -723,20 +723,25 @@ type VM struct {
 	// which is only guaranteed for the first word of the struct, so it stays
 	// first: putting another field in front of it panics the runtime with
 	// "unaligned 64-bit atomic operation".
-	aborting      int64
-	ctx           context.Context
-	cancel        context.CancelFunc
-	constants     []Object
-	stack         []Object
-	sp            int
-	globals       []Object
-	fileSet       *parser.SourceFileSet
-	frames        []*frame
-	framesIndex   int
-	curFrame      *frame
-	curInsts      []byte
-	ip            int
-	trusted       bool // bytecode passed verification: skip the dispatch backstop
+	aborting    int64
+	ctx         context.Context
+	cancel      context.CancelFunc
+	constants   []Object
+	stack       []Object
+	sp          int
+	globals     []Object
+	fileSet     *parser.SourceFileSet
+	frames      []*frame
+	framesIndex int
+	curFrame    *frame
+	curInsts    []byte
+	ip          int
+	trusted     bool // bytecode passed verification: skip the dispatch backstop
+	// abortingLocal mirrors aborting for the run loop's own goroutine. It is
+	// written only from that goroutine (cadence poll, builtin stop, builtin
+	// error path) and read every instruction, so the cross-goroutine atomic
+	// only has to be polled on the coarser cadence.
+	abortingLocal bool
 	inAbortUnwind bool // true while running deferred calls due to abort
 	maxAllocs     int64
 	allocs        int64
@@ -745,6 +750,7 @@ type VM struct {
 	config        *Config
 	writeMu       *sync.Mutex
 	moduleCache   *sync.Map
+	selScratch    []Object // reusable selector buffer for selector-set opcodes
 	In            io.Reader
 	Out           io.Writer
 	Args          []string
@@ -887,6 +893,7 @@ func (v *VM) Config() Config {
 // Run starts the execution.
 func (v *VM) Run() (err error) {
 	atomic.StoreInt64(&v.aborting, 0)
+	v.abortingLocal = false
 	_, err = v.RunCompiled(nil)
 	if err == nil && atomic.LoadInt64(&v.aborting) == 1 {
 		err = ErrVMAborted // root VM was aborted
@@ -1188,13 +1195,19 @@ func (v *VM) run() {
 		// (e.g. an HTTP request context) aborts the VM even if nobody calls
 		// Abort() from outside. Checking every 256 opcodes keeps the cost
 		// negligible while bounding the abort latency of a hot loop.
+		// Both cancellation and Abort are polled on the same 256-instruction
+		// cadence: blocking operations observe ctx.Done() themselves, so the
+		// worst case here is ~255 extra instructions before unwinding.
 		ctxCheck++
-		if ctxCheck&0xFF == 0 && v.ctx.Err() != nil {
+		if ctxCheck&0xFF == 0 &&
+			(v.ctx.Err() != nil || atomic.LoadInt64(&v.aborting) != 0) {
 			v.Abort()
+			v.abortingLocal = true
 		}
-		if atomic.LoadInt64(&v.aborting) != 0 && !v.inAbortUnwind { // Abort requested. Start executing deferred calls across all
-			// pending frames before exiting. handleReturn walks up the
-			// frame stack, running each frame's defers in LIFO order.
+		if v.abortingLocal && !v.inAbortUnwind { // Abort requested. Start executing
+			// deferred calls across all pending frames before exiting.
+			// handleReturn walks up the frame stack, running each frame's
+			// defers in LIFO order.
 			v.inAbortUnwind = true
 			retVal := Object(UndefinedValue)
 			if !v.handleReturn(&retVal) {
@@ -1436,10 +1449,7 @@ func (v *VM) run() {
 			numSelectors := int(v.curInsts[v.ip])
 
 			// selectors and RHS value
-			selectors := make([]Object, numSelectors)
-			for i := 0; i < numSelectors; i++ {
-				selectors[i] = v.stack[v.sp-numSelectors+i]
-			}
+			selectors := v.selectorScratch(numSelectors)
 			val := v.stack[v.sp-numSelectors-1]
 			v.sp -= numSelectors + 1
 			e := indexAssign(v.globals[globalIndex], val, selectors)
@@ -1457,10 +1467,8 @@ func (v *VM) run() {
 			v.ip += 2
 			numElements := int(v.curInsts[v.ip]) | int(v.curInsts[v.ip-1])<<8
 
-			var elements []Object
-			for i := v.sp - numElements; i < v.sp; i++ {
-				elements = append(elements, v.stack[i])
-			}
+			elements := make([]Object, numElements)
+			copy(elements, v.stack[v.sp-numElements:v.sp])
 			v.sp -= numElements
 
 			var arr Object = &Array{Value: elements}
@@ -1483,7 +1491,7 @@ func (v *VM) run() {
 				v.err = dispatchError("map stack window out of range")
 				return
 			}
-			kv := make(map[string]Object)
+			kv := make(map[string]Object, numElements/2)
 			for i := start; i < v.sp; i += 2 {
 				key, ok := v.stack[i].(*String)
 				if !ok {
@@ -1879,6 +1887,7 @@ func (v *VM) run() {
 					if !v.inAbortUnwind && errors.Is(e, ErrVMAborted) &&
 						(atomic.LoadInt64(&v.aborting) != 0 || v.ctx.Err() != nil) {
 						v.Abort()
+						v.abortingLocal = true
 						continue
 					}
 					if e == ErrWrongNumArguments {
@@ -1905,12 +1914,18 @@ func (v *VM) run() {
 				// Charge aggregate values built inside a builtin, not just one
 				// object per call. Subtract allocations already reachable from
 				// the arguments so identity/pass-through results stay cheap.
-				n := AggregateCost(ret)
-				for _, a := range callArgs {
-					n -= AggregateCost(a)
-				}
-				if n < 1 {
-					n = 1
+				// A scalar result always costs exactly one object, and no
+				// argument subtraction can lower that, so skip the (locking)
+				// aggregate walks for the common case.
+				n := int64(1)
+				if isAggregateObject(ret) {
+					n = AggregateCost(ret)
+					for _, a := range callArgs {
+						n -= AggregateCost(a)
+					}
+					if n < 1 {
+						n = 1
+					}
 				}
 				if v.allocs > 0 {
 					v.allocs -= n
@@ -1921,6 +1936,11 @@ func (v *VM) run() {
 				}
 				v.stack[v.sp] = ret
 				v.sp++
+				// A builtin may have blocked until an abort was requested from
+				// another goroutine (e.g. routine.stop). Force the cadence poll
+				// on the next iteration so unwinding starts before more script
+				// instructions run.
+				ctxCheck = 0xFF
 			}
 		case parser.OpRoutine:
 			numArgs := int(v.curInsts[v.ip+1])
@@ -2058,10 +2078,7 @@ func (v *VM) run() {
 			v.ip += 2
 
 			// selectors and RHS value
-			selectors := make([]Object, numSelectors)
-			for i := 0; i < numSelectors; i++ {
-				selectors[i] = v.stack[v.sp-numSelectors+i]
-			}
+			selectors := v.selectorScratch(numSelectors)
 			val := v.stack[v.sp-numSelectors-1]
 			v.sp -= numSelectors + 1
 			dst := v.stack[v.curFrame.basePointer+localIndex]
@@ -2159,10 +2176,7 @@ func (v *VM) run() {
 			numSelectors := int(v.curInsts[v.ip])
 
 			// selectors and RHS value
-			selectors := make([]Object, numSelectors)
-			for i := 0; i < numSelectors; i++ {
-				selectors[i] = v.stack[v.sp-numSelectors+i]
-			}
+			selectors := v.selectorScratch(numSelectors)
 			val := v.stack[v.sp-numSelectors-1]
 			v.sp -= numSelectors + 1
 			e := indexAssign(*v.curFrame.freeVars[freeIndex].Value,
@@ -2484,6 +2498,22 @@ func (v *VM) checkGrowStack(added int) bool {
 // IsStackEmpty tests if the stack is empty or not.
 func (v *VM) IsStackEmpty() bool {
 	return v.sp == 0
+}
+
+// selectorScratch returns a per-VM buffer holding the numSelectors values at
+// the top of the stack (the selector operands of a selector-set opcode). The
+// VM is single-threaded, so the buffer can be reused for every execution
+// instead of allocating a slice per assignment.
+func (v *VM) selectorScratch(numSelectors int) []Object {
+	if cap(v.selScratch) < numSelectors {
+		v.selScratch = make([]Object, numSelectors)
+	}
+	selectors := v.selScratch[:numSelectors]
+	base := v.sp - numSelectors
+	for i := 0; i < numSelectors; i++ {
+		selectors[i] = v.stack[base+i]
+	}
+	return selectors
 }
 
 func indexAssign(dst, src Object, selectors []Object) error {

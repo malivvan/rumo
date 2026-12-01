@@ -351,6 +351,16 @@ func CountAllocs(o Object) int64 {
 
 // AggregateCost returns the top-level allocation cost of an aggregate without
 // walking its elements. It is used for cheap per-builtin-call accounting.
+// isAggregateObject reports whether o is a container whose allocation cost can
+// exceed one object. Scalars are always charged exactly one.
+func isAggregateObject(o Object) bool {
+	switch o.(type) {
+	case *Array, *Map, *StructInstance, *Bytes:
+		return true
+	}
+	return false
+}
+
 func AggregateCost(o Object) int64 {
 	if o == nil {
 		return 1

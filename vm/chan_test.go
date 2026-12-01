@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 // TestLocalChanRoundTrip exercises the core Send/Recv/Recv2 surface used by
@@ -87,5 +88,28 @@ func TestLocalChanIdentity(t *testing.T) {
 	}
 	if c.Equals(&Int{Value: 1}) {
 		t.Fatalf("chan must not equal an int")
+	}
+}
+
+// TestChanCloseUnblocksSender verifies that closing a channel unblocks a
+// sender and reports ErrSendOnClosedChannel without panicking.
+func TestChanCloseUnblocksSender(t *testing.T) {
+	ctx := context.Background()
+	c := NewLocalChan(0)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- c.Core().Send(ctx, &Int{Value: 1})
+	}()
+
+	if err := c.Core().Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, ErrSendOnClosedChannel) {
+			t.Fatalf("blocked sender = %v, want ErrSendOnClosedChannel", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked sender did not unblock after close")
 	}
 }

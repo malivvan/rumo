@@ -12,6 +12,37 @@
 > ordered roughly by impact; landing them in separate commits is recommended.
 > Prefer small, behaviour-preserving changes and run the gates in §6 after each.
 
+## Implementation status
+
+| Item | Status |
+|------|--------|
+| 1.1 Selector scratch buffer | ✅ landed |
+| 1.2 `OpArray` pre-allocation | ✅ landed |
+| 1.3 `OpMap` capacity | ✅ landed |
+| 1.4 Abort poll cadence | ✅ landed (see note) |
+| 1.5 Builtin alloc fast path | ✅ landed |
+| 1.6 Channel send without recover | ✅ landed (see note) |
+| 1.7 String indexing via rune cache | ✅ landed |
+| 2.x / 3.x / 4.x / 5.x | ⏳ pending |
+
+Notes / deviations found while implementing:
+
+- **1.4 cadence needs a same-goroutine mirror.** Polling only every 256
+  instructions let script code run after `stop()` and after a blocked builtin
+  returned (the defer-on-stop tests caught this). The run loop now keeps a
+  non-atomic `abortingLocal` flag set by same-goroutine abort sources (cadence
+  poll, `stop()`, the blocked-builtin error path); it is checked every
+  instruction. Cross-goroutine aborts are observed at the cadence, and a
+  completed builtin forces the next poll (`ctxCheck = 0xFF`) so unwinding
+  starts before more script runs.
+- **1.6 a mutex across the send would deadlock close.** Holding a lock for the
+  whole (possibly blocking) send would make `close()` wait for a sender that
+  can only finish if the channel is closed. Instead, senders register in a
+  `WaitGroup` under a short mutex (checked against `done`), and `closeChan`
+  sets `done`/closes `doneCh`, waits for registered senders, then closes the
+  underlying channel. A blocked sender wakes via `doneCh`, so no per-send
+  `recover` is needed and close never blocks indefinitely.
+
 ## Scope and ground rules
 
 - **Do not change the language or its observable semantics** unless an item

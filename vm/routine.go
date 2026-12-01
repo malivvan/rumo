@@ -140,6 +140,9 @@ func builtinStop(ctx context.Context, args ...Object) (Object, error) {
 		return nil, ErrWrongNumArguments
 	}
 	vm.Abort() // aborts self and all descendant VMs
+	// The run loop's cheap per-instruction check uses the local mirror; this
+	// builtin runs in the VM's own goroutine, so it can set it directly.
+	vm.abortingLocal = true
 	return nil, nil
 }
 
@@ -363,6 +366,13 @@ type objchan struct {
 	done   int64 // 1 after close; read with 64-bit atomics, so it stays first
 	ch     chan Object
 	closed sync.Once
+
+	// mu serialises sender registration with closeChan; senders lets close
+	// wait for in-flight sends before closing ch. Together they make a send
+	// unable to race with the close, so no per-send recover is needed.
+	mu      sync.Mutex
+	senders sync.WaitGroup
+	doneCh  chan struct{}
 }
 
 // Makes a channel to send/receive object
@@ -407,24 +417,33 @@ func (oc *objchan) send(ctx context.Context, args ...Object) (ret Object, err er
 	if len(args) != 1 {
 		return nil, ErrWrongNumArguments
 	}
-	if atomic.LoadInt64(&oc.done) == 1 {
-		return nil, ErrSendOnClosedChannel
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, ErrVMAborted
 	}
-	// Even with the atomic check above there is a tiny window where
-	// close() can race between the check and the actual send. Recover
-	// from the resulting panic to avoid crashing the goroutine.
-	defer func() {
-		if r := recover(); r != nil {
-			ret, err = nil, ErrSendOnClosedChannel
-		}
-	}()
+
+	// Register as an in-flight sender. closeChan waits for these before
+	// closing the underlying channel, so the send below can never hit a
+	// closed channel (which would panic a plain Go channel). The lock makes
+	// registration race-free against close without holding it across the
+	// potentially blocking send.
+	oc.mu.Lock()
+	if atomic.LoadInt64(&oc.done) == 1 {
+		oc.mu.Unlock()
+		return nil, ErrSendOnClosedChannel
+	}
+	oc.senders.Add(1)
+	oc.mu.Unlock()
+
 	select {
 	case <-ctx.Done():
+		oc.senders.Done()
 		return nil, ErrVMAborted
+	case <-oc.doneCh:
+		// Close started after we registered: back out cleanly.
+		oc.senders.Done()
+		return nil, ErrSendOnClosedChannel
 	case oc.ch <- args[0]:
+		oc.senders.Done()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, ErrVMAborted
@@ -467,7 +486,14 @@ func (oc *objchan) closeChan(ctx context.Context, args ...Object) (Object, error
 	alreadyClosed := true
 	oc.closed.Do(func() {
 		alreadyClosed = false
+		// Mark closed and wake blocked senders first. They then either
+		// complete their send (and are waited for below) or return
+		// ErrSendOnClosedChannel, so the close of ch is race-free.
+		oc.mu.Lock()
 		atomic.StoreInt64(&oc.done, 1)
+		close(oc.doneCh)
+		oc.mu.Unlock()
+		oc.senders.Wait()
 		close(oc.ch)
 	})
 	if alreadyClosed {

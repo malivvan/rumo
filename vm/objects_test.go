@@ -1156,3 +1156,28 @@ func TestCyclicStructures(t *testing.T) {
 	_ = arrC.Copy()
 	_ = vm.ToInterface(arrC)
 }
+
+// TestString_IndexGetRuneCache exercises the cached-rune-slice indexing path,
+// including out-of-range and huge indexes (which must not truncate on 32-bit).
+func TestString_IndexGetRuneCache(t *testing.T) {
+	s := &vm.String{Value: "héllo"}
+	want := []rune("héllo")
+	for i, r := range want {
+		got, err := s.IndexGet(&vm.Int{Value: int64(i)})
+		require.NoError(t, err)
+		c, ok := got.(*vm.Char)
+		if !ok || c.Value != r {
+			t.Fatalf("index %d = %#v, want rune %q", i, got, r)
+		}
+	}
+
+	for _, idx := range []int64{-1, int64(len(want)), 1 << 40} {
+		got, err := s.IndexGet(&vm.Int{Value: idx})
+		require.NoError(t, err)
+		require.Equal(t, vm.UndefinedValue, got)
+	}
+
+	if _, err := s.IndexGet(&vm.String{Value: "x"}); !errors.Is(err, vm.ErrInvalidIndexType) {
+		t.Fatalf("string index = %v, want ErrInvalidIndexType", err)
+	}
+}
