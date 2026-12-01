@@ -76,7 +76,10 @@ scripts are compiled to portable bytecode once and then executed by the VM.
 - `std/` - standard library modules. `stdlib.go` at the repo root is
   **generated**: run `go run ./std` (or `make stdlib`) after adding a
   module under `std/<name>/`; `Func("name(params) (ret) description")`
-  strings feed the generated `std/<name>/README.md`.
+  strings feed the generated `std/<name>/README.md`. `std/js` is the
+  `js/wasm`-only browser interop module (mirrors `syscall/js`); the generator
+  intentionally excludes it from `stdlib.go` and it is registered from
+  `stdlib_js.go` under the `js && wasm` build tag.
 - `cmd/` - CLI (`main.go`) and the js/wasm runtime (`main_js.go`, build
   tag `js && wasm`, plus `cmd/web/` glue: `index.html`, `rumo.js`,
   `worker.js`, and `sw.js` for cross-origin isolation).
@@ -152,6 +155,9 @@ touching anything used by `cmd/`. Concurrency work must pass
   operator forms.
 - **Docs are generated for std modules** - edit the `Func(...)` signature
   strings in the Go source, not `std/*/README.md` directly.
+- **`js` is wasm-only.** Keep `import("js")` unknown outside `js && wasm`
+  builds: `stdlib.go` must not import `std/js`, and registration belongs in
+  `stdlib_js.go`. The non-wasm `std/js` stub only reports `Available == false`.
 - **Release versions come from Git tags.** Tags must be valid `v`-prefixed
   semantic versions. The release workflow validates its triggering tag and
   passes it to the build, which injects it into `rumo.Version()`; untagged

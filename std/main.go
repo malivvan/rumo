@@ -209,6 +209,7 @@ func main() {
 		filter[arg] = true
 	}
 
+	var allBuiltins []string
 	var builtins []string
 	var sources []string
 	entries, err := os.ReadDir("./std")
@@ -224,7 +225,13 @@ func main() {
 				continue
 			}
 			if len(filter) == 0 || filter[entry.Name()] {
-				builtins = append(builtins, entry.Name())
+				allBuiltins = append(allBuiltins, entry.Name())
+				// js is wasm-only: it is registered from the build-tagged
+				// stdlib_js.go instead of the generated registry, so it must
+				// not be imported by stdlib.go on other targets.
+				if entry.Name() != "js" {
+					builtins = append(builtins, entry.Name())
+				}
 			}
 		} else if strings.HasSuffix(entry.Name(), ".rumo") {
 			name := strings.TrimSuffix(entry.Name(), ".rumo")
@@ -235,6 +242,7 @@ func main() {
 	}
 
 	fmt.Println("builtin modules:", builtins)
+	fmt.Println("documented modules:", allBuiltins)
 
 	fmt.Println("source modules:", sources)
 
@@ -340,9 +348,9 @@ func GetExportMap(names ...string) map[string]map[string]*module.Export {
 	}
 	println("generated " + target + " (" + strconv.Itoa(len(src)) + ")")
 
-	// Generate std/<name>/README.md for each builtin module, next to the
-	// module's own source so the docs are discoverable from the package.
-	for _, name := range builtins {
+	// Generate std/<name>/README.md for every module with Go source (including
+	// wasm-only modules such as js, which are not in the generated registry).
+	for _, name := range allBuiltins {
 		docs := extractModuleDocs(name)
 		docContent := generateModuleDoc(name, docs)
 		docPath := filepath.Join("./std", name, "README.md")

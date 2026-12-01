@@ -404,6 +404,15 @@ func (o *Array) IndexGet2(index Object) (res Object, ok bool, err error) {
 	return res, true, nil
 }
 
+// Snapshot returns a shallow copy of the array's values taken under the lock.
+// It lets host modules (for example std/js) read a consistent view without
+// reaching into unexported locking state.
+func (o *Array) Snapshot() []Object {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return append([]Object(nil), o.Value...)
+}
+
 // IndexSet sets an element at a given index.
 func (o *Array) IndexSet(index, value Object) (err error) {
 	intIdx, ok := ToInt(index)
@@ -1528,6 +1537,19 @@ func (o *Map) IndexGet2(index Object) (res Object, ok bool, err error) {
 		return UndefinedValue, false, nil
 	}
 	return res, true, nil
+}
+
+// Snapshot returns a shallow copy of the map taken under the lock. It lets host
+// modules (for example std/js) read a consistent view without reaching into
+// unexported locking state.
+func (o *Map) Snapshot() map[string]Object {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	out := make(map[string]Object, len(o.Value))
+	for k, v := range o.Value {
+		out[k] = v
+	}
+	return out
 }
 
 // IndexSet sets the value for the given key.

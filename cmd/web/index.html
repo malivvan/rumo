@@ -129,6 +129,7 @@
             <option value="select">channel select</option>
             <option value="text">text processing</option>
             <option value="routine">routine results</option>
+            <option value="jsinterop">js interop</option>
             <option value="custom" disabled>custom source</option>
         </select>
         <button id="run" disabled>▶ run</button>
@@ -306,6 +307,17 @@ square := func(n) { return n * n }
 job := go square(12)
 job.wait()
 fmt.println("result:", job.result())
+`,
+            jsinterop: `js := import("js")
+
+console := js.global().get("console")
+console.call("log", "hello from rumo")
+
+userAgent := js.global().get("navigator").get("userAgent").string()
+console.call("log", "user agent:", userAgent)
+
+values := js.value_of([1, 2, 3])
+console.call("log", "values length:", values.length())
 `,
         };
 

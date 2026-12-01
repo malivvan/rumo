@@ -467,6 +467,37 @@ Grouped imports are not supported because `import ( "x" )` is the expression
 form. `export` at the top level of the main module is ignored, and exported
 values are immutable.
 
+### JavaScript interop (js/wasm only)
+
+On `js/wasm` builds (the browser playground and any host compiled for
+`js/wasm`), `import("js")` exposes the browser's JavaScript environment. It
+mirrors Go's `syscall/js`: JS values are `js-value` objects, and callbacks are
+created with `js.func_of` and released with `.release()`. On every other target
+the module does not exist and the import fails.
+
+```golang
+js := import("js")
+
+console := js.global().get("console")
+console.call("log", "hello from rumo")
+
+button := js.global().get("document").call("getElementById", "go")
+click := js.func_of(func(this, event) {
+	console.call("log", "clicked")
+})
+button.call("addEventListener", "click", click)
+```
+
+A `js-value` resolves reserved names (`get`, `set`, `call`, `invoke`, `new`,
+`index`, `length`, `string`, `float`, `int`, `bytes`, `is_*`, `equals`,
+`release`, ...) to methods; every other name reads or writes a JS property.
+`js.value_of(x)` converts rumo values (`bool`, numbers, `string`, `bytes`,
+arrays, maps, errors and callables) to JS. Callback arguments arrive as
+`js-value` wrappers; rumo callback results are converted back to JS. JS numbers
+are `float64`, so integers above 2^53 lose precision. Callbacks must be
+released when no longer needed. The module has full browser access; hosts can
+omit or restrict it with `Script.SetImports`/`GetModuleMap`.
+
 ### Comments
 
 Line comments start with `//`, block comments are wrapped in `/* ... */`.
@@ -592,6 +623,7 @@ Each module ships with its own reference next to the code:
 - [`hash`](std/hash/README.md) - digests and HMAC
 - [`url`](std/url/README.md), [`path`](std/path/README.md) - escaping and paths
 - [`sys`](std/sys/README.md) - OS and runtime information
+- [`js`](std/js/README.md) - browser JavaScript interop (**js/wasm only**)
 
 The host controls which modules a script can import with `Script.SetImports`.
 Use `rumo.GetModuleMap(...)` to select modules, or `rumo.Modules()` to expose
