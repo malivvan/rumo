@@ -259,21 +259,34 @@ func TestClearEnv(t *testing.T) {
 }
 
 // TestStartProcessAndProcessMap covers start_process plus the process map's
-// kill/release/signal/wait helpers via a real child process.
+// kill/release/signal/wait helpers via a real child process. The child is this
+// test binary started with a no-op test filter: unlike an external command it
+// is guaranteed to exist on every platform, and it inherits the parent's
+// environment because an empty environment is not portable (Windows refuses to
+// start a process without one).
 func TestStartProcessAndProcessMap(t *testing.T) {
-	echo, err := exec.LookPath("echo")
+	self, err := os.Executable()
 	if err != nil {
-		t.Skipf("echo not available: %v", err)
+		t.Skipf("cannot locate the test binary: %v", err)
+	}
+	env := make([]vm.Object, 0, len(os.Environ()))
+	for _, kv := range os.Environ() {
+		env = append(env, str(kv))
 	}
 	ctx := ctxWith(vm.UnrestrictedPermissions())
 
-	obj, ferr := osStartProcess(ctx, str(echo), &vm.Array{Value: []vm.Object{str("hi")}}, str(""), &vm.Array{})
+	obj, ferr := osStartProcess(ctx,
+		str(self),
+		&vm.Array{Value: []vm.Object{str(self), str("-test.run=^$")}},
+		str(""),
+		&vm.Array{Value: env},
+	)
 	if ferr != nil {
 		t.Fatalf("start_process: %v", ferr)
 	}
 	procMap, ok := obj.(*vm.Map)
 	if !ok {
-		t.Fatalf("start_process returned %T, want *vm.Map", obj)
+		t.Fatalf("start_process returned %T (%v), want *vm.Map", obj, obj)
 	}
 
 	if _, err := callMapMethod(t, ctx, procMap, "signal"); err != vm.ErrWrongNumArguments {
