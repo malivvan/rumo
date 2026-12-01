@@ -1012,6 +1012,8 @@ func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, 
 		c.storeTemp(node, t)
 		temps[i] = t
 	}
+
+	newDefs := 0
 	for i, l := range lhs {
 		if id, ok := l.(*parser.Ident); ok && id.Name == "_" {
 			continue
@@ -1021,21 +1023,29 @@ func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, 
 			return c.errorf(node, "operator ':=' not allowed with selector")
 		}
 		symbol, depth, exists := c.symbolTable.Resolve(ident, false)
+		defined := false
 		if op == token.Define {
 			if depth == 0 && exists {
+				// An existing name in this block is assigned when another name
+				// is new (Go's mixed short-declaration rule).
 				if err := c.checkConstAssignment(node, symbol, ident); err != nil {
 					return err
 				}
-				return c.errorf(node, "'%s' redeclared in this block", ident)
+			} else {
+				symbol = c.symbolTable.Define(ident)
+				c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls, len(c.currentInstructions()))
+				defined = true
+				newDefs++
 			}
-			symbol = c.symbolTable.Define(ident)
-			c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls, len(c.currentInstructions()))
 		} else if !exists {
 			return c.errorf(node, "unresolved reference '%s'", ident)
 		} else if err := c.checkConstAssignment(node, symbol, ident); err != nil {
 			return err
 		}
-		if op == token.Assign && len(selectors) == 0 && symbol.DeclType != "" {
+
+		// Existing declared types are re-validated on both `=` and a mixed
+		// `:=`; a name being defined has no declared type yet.
+		if !defined && len(selectors) == 0 && symbol.DeclType != "" {
 			idx, ok := c.coerceBuiltinIndex()
 			if !ok {
 				return c.errorf(node, "internal: __coerce builtin not found")
@@ -1054,7 +1064,7 @@ func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, 
 			case ScopeFree:
 				c.emit(node, parser.OpSetFree, symbol.Index)
 			default:
-				if op == token.Define && !symbol.LocalAssigned {
+				if defined && !symbol.LocalAssigned {
 					c.emit(node, parser.OpDefineLocal, symbol.Index)
 				} else {
 					c.emit(node, parser.OpSetLocal, symbol.Index)
@@ -1080,6 +1090,14 @@ func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, 
 			return c.errorf(node, "invalid assignment variable scope: %s", symbol.Scope)
 		}
 	}
+	if op == token.Define && newDefs == 0 {
+		for _, l := range lhs {
+			if id, ok := l.(*parser.Ident); ok && id.Name != "_" {
+				return c.errorf(node, "'%s' redeclared in this block", id.Name)
+			}
+		}
+		return c.errorf(node, "no new variables on left side of ':='")
+	}
 	return nil
 }
 
@@ -1101,6 +1119,7 @@ func (c *Compiler) validateTwoResultTargets(node parser.Node, lhs []parser.Expr,
 // parked in flagTemp. `_` discards a target; declared types are validated on
 // the `=` form (and on both slots, since `ok` is normally an untyped bool).
 func (c *Compiler) storeTwoResult(node parser.Node, lhs []parser.Expr, op token.Token, flagTemp *Symbol) error {
+	newDefs := 0
 	assign := func(i int, l parser.Expr) error {
 		ident := l.(*parser.Ident)
 		if ident.Name == "_" {
@@ -1110,16 +1129,20 @@ func (c *Compiler) storeTwoResult(node parser.Node, lhs []parser.Expr, op token.
 			return nil
 		}
 		symbol, depth, exists := c.symbolTable.Resolve(ident.Name, false)
+		defined := false
 		if op == token.Define {
 			if depth == 0 && exists {
+				// Existing name: assigned when the other name is new.
 				if err := c.checkConstAssignment(node, symbol, ident.Name); err != nil {
 					return err
 				}
-				return c.errorf(node, "'%s' redeclared in this block", ident.Name)
+			} else {
+				symbol = c.symbolTable.Define(ident.Name)
+				c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls,
+					len(c.currentInstructions()))
+				defined = true
+				newDefs++
 			}
-			symbol = c.symbolTable.Define(ident.Name)
-			c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls,
-				len(c.currentInstructions()))
 		} else {
 			if !exists {
 				return c.errorf(node, "unresolved reference '%s'", ident.Name)
@@ -1131,7 +1154,7 @@ func (c *Compiler) storeTwoResult(node parser.Node, lhs []parser.Expr, op token.
 		if i == 1 {
 			c.loadTemp(node, flagTemp)
 		}
-		if op == token.Assign && symbol.DeclType != "" {
+		if !defined && symbol.DeclType != "" {
 			if err := c.coerceTop(node, symbol.DeclType); err != nil {
 				return err
 			}
@@ -1142,7 +1165,7 @@ func (c *Compiler) storeTwoResult(node parser.Node, lhs []parser.Expr, op token.
 		case ScopeFree:
 			c.emit(node, parser.OpSetFree, symbol.Index)
 		default:
-			if op == token.Define && !symbol.LocalAssigned {
+			if defined && !symbol.LocalAssigned {
 				c.emit(node, parser.OpDefineLocal, symbol.Index)
 			} else {
 				c.emit(node, parser.OpSetLocal, symbol.Index)
@@ -1154,7 +1177,18 @@ func (c *Compiler) storeTwoResult(node parser.Node, lhs []parser.Expr, op token.
 	if err := assign(0, lhs[0]); err != nil {
 		return err
 	}
-	return assign(1, lhs[1])
+	if err := assign(1, lhs[1]); err != nil {
+		return err
+	}
+	if op == token.Define && newDefs == 0 {
+		for _, l := range lhs {
+			if id, ok := l.(*parser.Ident); ok && id.Name != "_" {
+				return c.errorf(node, "'%s' redeclared in this block", id.Name)
+			}
+		}
+		return c.errorf(node, "no new variables on left side of ':='")
+	}
+	return nil
 }
 
 // compileRecvTwo lowers `v, ok := <-ch` / `v, ok = <-ch`. The receive pushes

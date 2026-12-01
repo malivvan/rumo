@@ -24,6 +24,7 @@
 | 5 Positional struct literals | ✅ landed |
 | 6 const declarations | ✅ landed |
 | 7 cap/collection helpers | ✅ landed |
+| 10 Semantic choices | ✅ landed |
 | Parts 8/9 design projects | ⏳ decision requested (not skipped) |
 | Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
 | Part 10 semantic choices | ⏳ pending |
@@ -115,6 +116,19 @@ Notes / deviations found while implementing:
   no spare capacity), strings/bytes (length) and channels (buffer capacity via
   a new `ChanCore.Cap`). `make` stays deferred until typed collections land;
   `copy` keeps its value-copy behaviour. Both are documented in `README.md`.
+- **Part 10 implementation.**
+  - 10.1/10.2 keep capture-by-reference and rune-index/byte-len strings; both
+    are pinned by tests (`TestLoopCaptureByReference`,
+    `TestStringRuneByteSemantics`) and documented in `README.md`.
+  - 10.3 implements Go's mixed `:=`: tuple assignments and two-result
+    bindings (`<-ch`, `x[k]`) assign existing names in the current block and
+    require at least one newly defined name (`_` never counts). Existing
+    declared types are re-validated on the assigned names. Single-name `:=`
+    still rejects redeclaration.
+  - 10.4 documents the comma-ok forms as the only two-value escapes; a parser
+    test pins the single-return rule.
+  - 10.5 records the routine-handle/isolated-state/cancellation model in the
+    README differences.
 
 ## Suggested sequence (implement in this order)
 

@@ -751,3 +751,8 @@ func TestParseConst(t *testing.T) {
 	expectParseError(t, `const x`)
 	expectParseError(t, `const x int = 1`)
 }
+
+// TestParseSingleReturnOnly pins that functions keep at most one return value.
+func TestParseSingleReturnOnly(t *testing.T) {
+	expectParseError(t, `f := func() { return 1, 2 }`)
+}

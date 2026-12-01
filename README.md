@@ -212,7 +212,11 @@ Type predicates: `is_int`, `is_int8`, `is_int16`, `is_int32`, `is_int64`,
 ### Variables and scope
 
 `:=` declares a variable in the current scope; `=` assigns to an existing one.
-Values may change type, unlike Go.
+Values may change type, unlike Go. A multi-name `:=` follows Go's rule: at
+least one name must be new in the current block, and the other names are
+assigned (re-validated if they have a declared type). For example,
+`x := 1; x, y := 2, 3` sets `x` and declares `y`, while `x := 1; x := 2` is an
+error. The `_` placeholder never counts as a new name.
 
 ```golang
 a := "foo"      // global
@@ -545,7 +549,15 @@ Differences worth knowing for the newer syntax:
 - **Routines and return values.** `go` returns a routine handle object with
   `wait`, `result` and `stop`, and ordinary functions return at most one value.
   Both are deliberate features: there is no Go-style multiple-return form and no
-  `go`-statement-without-a-handle variant.
+  `go`-statement-without-a-handle variant. The only sanctioned two-value results
+  are the comma-ok forms `v, ok := m[k]` and `v, ok := <-ch` (a two-position
+  channel range is not a comma-ok form; see `range`).
+- **Strings mix rune and byte views.** Indexing (`s[i]`) and iteration use
+  **rune** positions, while `len(s)` and slicing use **bytes**. For `"éa"`,
+  `s[0]` is `'é'`, `s[1]` is `'a'`, but `len(s)` is `3` and `s[0:2]` is `"é"`.
+- **Concurrency is not Go's shared-memory model.** `go` returns a routine
+  handle; child routines isolate captured/global state; channels and
+  `stop()`/context cancellation are the interoperability surface.
 - **Struct literals support both forms.** Keyed literals zero-fill omitted
   fields; positional literals must supply every field. Keyed and positional
   elements cannot be mixed in one literal.
