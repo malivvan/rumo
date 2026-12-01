@@ -765,6 +765,21 @@ These are compatibility decisions, not features. Settle each one, document it in
   and methods are recorded as designs only:
   `TYPED_COLLECTIONS_DESIGN.md` and `METHODS_DESIGN.md`.
 
+## Final verification (round-2 implementation + addenda)
+
+All gates pass at HEAD:
+
+- `go test ./...`
+- `go test -race ./vm/...`
+- `GOOS=js GOARCH=wasm go vet ./cmd ./std/js`
+- `make lint` (0 issues)
+- `make cross-quick` (test-compiles every listed target, including js/wasm)
+- `make wasm` (build/web is produced and contains the `js` interop example)
+- `gofmt -l .` (clean)
+
+Stress note: the channel-op abort fix is covered by running
+`TestDeferOnStop*` 300 times without failure.
+
 ## Part 11 — Cross-cutting test matrix & final gates
 
 For every part, cover: **parsing** (positive + negative + regression of the old
