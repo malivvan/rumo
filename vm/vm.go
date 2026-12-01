@@ -1551,52 +1551,17 @@ func (v *VM) run() {
 			left := v.stack[v.sp-3]
 			v.sp -= 3
 
-			var lowIdx int64
-			if low != UndefinedValue {
-				if lowInt, ok := low.(*Int); ok {
-					lowIdx = lowInt.Value
-				} else {
-					v.err = fmt.Errorf("invalid slice index type: %s",
-						low.TypeName())
-					return
-				}
-			}
-
 			switch left := left.(type) {
 			case *Array:
-				numElements := int64(len(left.Value))
-				var highIdx int64
-				if high == UndefinedValue {
-					highIdx = numElements
-				} else if highInt, ok := high.(*Int); ok {
-					highIdx = highInt.Value
-				} else {
-					v.err = fmt.Errorf("invalid slice index type: %s",
-						high.TypeName())
+				lo, hi, err := sliceIndices(low, high, int64(len(left.Value)))
+				if err != nil {
+					v.err = err
 					return
-				}
-				if lowIdx > highIdx {
-					v.err = fmt.Errorf("invalid slice index: %d > %d",
-						lowIdx, highIdx)
-					return
-				}
-				if lowIdx < 0 {
-					lowIdx = 0
-				} else if lowIdx > numElements {
-					lowIdx = numElements
-				}
-				if highIdx < 0 {
-					highIdx = 0
-				} else if highIdx > numElements {
-					highIdx = numElements
 				}
 				left.mu.Lock()
 				left.shared = true
 				left.mu.Unlock()
-				var val Object = &Array{
-					Value:  left.Value[lowIdx:highIdx],
-					shared: true,
-				}
+				var val Object = &Array{Value: left.Value[lo:hi], shared: true}
 				v.allocs--
 				if v.allocs == 0 {
 					v.err = ErrObjectAllocLimit
@@ -1605,35 +1570,12 @@ func (v *VM) run() {
 				v.stack[v.sp] = val
 				v.sp++
 			case *String:
-				numElements := int64(len(left.Value))
-				var highIdx int64
-				if high == UndefinedValue {
-					highIdx = numElements
-				} else if highInt, ok := high.(*Int); ok {
-					highIdx = highInt.Value
-				} else {
-					v.err = fmt.Errorf("invalid slice index type: %s",
-						high.TypeName())
+				lo, hi, err := sliceIndices(low, high, int64(len(left.Value)))
+				if err != nil {
+					v.err = err
 					return
 				}
-				if lowIdx > highIdx {
-					v.err = fmt.Errorf("invalid slice index: %d > %d",
-						lowIdx, highIdx)
-					return
-				}
-				if lowIdx < 0 {
-					lowIdx = 0
-				} else if lowIdx > numElements {
-					lowIdx = numElements
-				}
-				if highIdx < 0 {
-					highIdx = 0
-				} else if highIdx > numElements {
-					highIdx = numElements
-				}
-				var val Object = &String{
-					Value: left.Value[lowIdx:highIdx],
-				}
+				var val Object = &String{Value: left.Value[lo:hi]}
 				v.allocs--
 				if v.allocs == 0 {
 					v.err = ErrObjectAllocLimit
@@ -1642,35 +1584,12 @@ func (v *VM) run() {
 				v.stack[v.sp] = val
 				v.sp++
 			case *Bytes:
-				numElements := int64(len(left.Value))
-				var highIdx int64
-				if high == UndefinedValue {
-					highIdx = numElements
-				} else if highInt, ok := high.(*Int); ok {
-					highIdx = highInt.Value
-				} else {
-					v.err = fmt.Errorf("invalid slice index type: %s",
-						high.TypeName())
+				lo, hi, err := sliceIndices(low, high, int64(len(left.Value)))
+				if err != nil {
+					v.err = err
 					return
 				}
-				if lowIdx > highIdx {
-					v.err = fmt.Errorf("invalid slice index: %d > %d",
-						lowIdx, highIdx)
-					return
-				}
-				if lowIdx < 0 {
-					lowIdx = 0
-				} else if lowIdx > numElements {
-					lowIdx = numElements
-				}
-				if highIdx < 0 {
-					highIdx = 0
-				} else if highIdx > numElements {
-					highIdx = numElements
-				}
-				var val Object = &Bytes{
-					Value: left.Value[lowIdx:highIdx],
-				}
+				var val Object = &Bytes{Value: left.Value[lo:hi]}
 				v.allocs--
 				if v.allocs == 0 {
 					v.err = ErrObjectAllocLimit
@@ -1678,6 +1597,9 @@ func (v *VM) run() {
 				}
 				v.stack[v.sp] = val
 				v.sp++
+			default:
+				v.err = fmt.Errorf("slice not supported for %s", left.TypeName())
+				return
 			}
 		case parser.OpSliceIndexMax:
 			maxObj := v.stack[v.sp-1]
@@ -1685,92 +1607,25 @@ func (v *VM) run() {
 			low := v.stack[v.sp-3]
 			left := v.stack[v.sp-4]
 			v.sp -= 4
-			maxIdx, ok := maxObj.(*Int)
-			if !ok {
-				v.err = fmt.Errorf("invalid slice max type: %s", maxObj.TypeName())
-				return
-			}
-			maxVal := maxIdx.Value
-			lowIdx := int64(0)
-			if low != UndefinedValue {
-				l, ok := low.(*Int)
-				if !ok {
-					v.err = fmt.Errorf("invalid slice index type: %s", low.TypeName())
-					return
-				}
-				lowIdx = l.Value
-			}
-			highIdx := int64(-1)
-			if high != UndefinedValue {
-				h, ok := high.(*Int)
-				if !ok {
-					v.err = fmt.Errorf("invalid slice index type: %s", high.TypeName())
-					return
-				}
-				highIdx = h.Value
-			}
+
 			switch src := left.(type) {
 			case *Array:
-				n := int64(len(src.Value))
-				if highIdx < 0 {
-					highIdx = n
-				}
-				if lowIdx < 0 {
-					lowIdx = 0
-				} else if lowIdx > n {
-					lowIdx = n
-				}
-				if highIdx < 0 {
-					highIdx = 0
-				} else if highIdx > n {
-					highIdx = n
-				}
-				// 0 <= low <= high <= max is required by the slice
-				// expression; crafted bytecode must not panic the host.
-				if lowIdx > highIdx {
-					v.err = fmt.Errorf("invalid slice index: %d > %d",
-						lowIdx, highIdx)
+				lo, hi, max, err := sliceIndicesMax(low, high, maxObj, int64(len(src.Value)))
+				if err != nil {
+					v.err = err
 					return
-				}
-				if maxVal < highIdx {
-					maxVal = highIdx
-				}
-				if maxVal > n {
-					maxVal = n
 				}
 				src.mu.Lock()
 				src.shared = true
 				src.mu.Unlock()
-				v.stack[v.sp] = &Array{Value: src.Value[lowIdx:highIdx:maxVal], shared: true}
+				v.stack[v.sp] = &Array{Value: src.Value[lo:hi:max], shared: true}
 			case *Bytes:
-				n := int64(len(src.Value))
-				if highIdx < 0 {
-					highIdx = n
-				}
-				if lowIdx < 0 {
-					lowIdx = 0
-				} else if lowIdx > n {
-					lowIdx = n
-				}
-				if highIdx < 0 {
-					highIdx = 0
-				} else if highIdx > n {
-					highIdx = n
-				}
-				// See the Array branch: the slice expression requires
-				// low <= high, otherwise it panics.
-				if lowIdx > highIdx {
-					v.err = fmt.Errorf("invalid slice index: %d > %d",
-						lowIdx, highIdx)
+				lo, hi, max, err := sliceIndicesMax(low, high, maxObj, int64(len(src.Value)))
+				if err != nil {
+					v.err = err
 					return
 				}
-				if maxVal < highIdx {
-					maxVal = highIdx
-				}
-				if maxVal > n {
-					maxVal = n
-				}
-				v.stack[v.sp] = &Bytes{Value: src.Value[lowIdx:highIdx:maxVal]}
+				v.stack[v.sp] = &Bytes{Value: src.Value[lo:hi:max]}
 			default:
 				v.err = fmt.Errorf("3-index slice not supported for %s", left.TypeName())
 				return
@@ -2519,6 +2374,87 @@ func (v *VM) checkGrowStack(added int) bool {
 // IsStackEmpty tests if the stack is empty or not.
 func (v *VM) IsStackEmpty() bool {
 	return v.sp == 0
+}
+
+// clampSliceIndex clamps a slice index into [0, n].
+func clampSliceIndex(i, n int64) int64 {
+	if i < 0 {
+		return 0
+	}
+	if i > n {
+		return n
+	}
+	return i
+}
+
+// sliceIndices resolves the low/high operands of a 2-index slice against a
+// sequence of length n. Undefined means the default bound (0 and n); bounds are
+// clamped to [0, n], and low > high is an error.
+func sliceIndices(low, high Object, n int64) (lo, hi int64, err error) {
+	if low != UndefinedValue {
+		l, ok := low.(*Int)
+		if !ok {
+			return 0, 0, fmt.Errorf("invalid slice index type: %s", low.TypeName())
+		}
+		lo = l.Value
+	}
+	if high == UndefinedValue {
+		hi = n
+	} else {
+		h, ok := high.(*Int)
+		if !ok {
+			return 0, 0, fmt.Errorf("invalid slice index type: %s", high.TypeName())
+		}
+		hi = h.Value
+	}
+	if lo > hi {
+		return 0, 0, fmt.Errorf("invalid slice index: %d > %d", lo, hi)
+	}
+	return clampSliceIndex(lo, n), clampSliceIndex(hi, n), nil
+}
+
+// sliceIndicesMax resolves the low/high/max operands of a 3-index slice
+// against a sequence of length n. Missing low means 0; a missing or negative
+// high means n; max is raised to at least high and clamped to n. low > high is
+// an error (the Go slice expression would panic otherwise).
+func sliceIndicesMax(low, high, maxObj Object, n int64) (lo, hi, max int64, err error) {
+	m, ok := maxObj.(*Int)
+	if !ok {
+		return 0, 0, 0, fmt.Errorf("invalid slice max type: %s", maxObj.TypeName())
+	}
+	max = m.Value
+
+	if low != UndefinedValue {
+		l, ok := low.(*Int)
+		if !ok {
+			return 0, 0, 0, fmt.Errorf("invalid slice index type: %s", low.TypeName())
+		}
+		lo = l.Value
+	}
+	if high == UndefinedValue {
+		hi = n
+	} else {
+		h, ok := high.(*Int)
+		if !ok {
+			return 0, 0, 0, fmt.Errorf("invalid slice index type: %s", high.TypeName())
+		}
+		hi = h.Value
+		if hi < 0 {
+			hi = n
+		}
+	}
+	lo = clampSliceIndex(lo, n)
+	hi = clampSliceIndex(hi, n)
+	if lo > hi {
+		return 0, 0, 0, fmt.Errorf("invalid slice index: %d > %d", lo, hi)
+	}
+	if max < hi {
+		max = hi
+	}
+	if max > n {
+		max = n
+	}
+	return lo, hi, max, nil
 }
 
 // selectorScratch returns a per-VM buffer holding the numSelectors values at

@@ -708,7 +708,7 @@ func (s *StructInstance) Iterate() Iterator {
 		}
 		vals[i] = v
 	}
-	return &MapIterator{k: keys, s: vals, l: len(keys)}
+	return &MapIterator{k: keys, s: vals, baseIterator: baseIterator{l: len(keys)}}
 }
 
 // CanIterate returns true; struct instances iterate as (name, value) pairs.

@@ -31,7 +31,11 @@
 | 3.2 `builtinAppend` locking/frozen/aliasing | ✅ landed (see note) |
 | 3.3 3-index slice guards | ✅ landed |
 | 3.4 Builtin lock/Frozen audit | ✅ landed (len/append fixed; delete/splice/array/map already correct) |
-| 4.x / 5.x | ⏳ pending |
+| 4.1 Numeric conversion table | ✅ landed |
+| 4.2 `is_*` predicate table | ✅ landed |
+| 4.3 Shared slice-index helper | ✅ landed |
+| 4.4 Iterator boilerplate | ✅ landed |
+| 5.x | ⏳ pending |
 
 Notes / deviations found while implementing:
 
@@ -79,6 +83,16 @@ Notes / deviations found while implementing:
   rather than a `dispatchError` (which would label a valid script's bad indices
   as invalid bytecode). Crafted bytecode still fails cleanly instead of
   panicking.
+- **4.1/4.2 registration order is unchanged.** The numeric constructors stay
+  individually registered in `init()` (now from shared closures/vars), and the
+  `is_*` table is iterated in exactly the previous order, so every builtin's
+  `OpGetBuiltin` index is byte-for-byte stable.
+- **4.4 iterators embed `baseIterator`, which embeds `ObjectImpl`.** Embedding
+  both separately would make `IsFalsy`/`Equals` ambiguous (both are defined at
+  the same depth). `baseIterator` therefore embeds `ObjectImpl` and overrides
+  `IsFalsy`/`Equals`/`Next`; the concrete iterators only add their data plus
+  `TypeName`, `String`, `Key`, `Value` and `Copy`. Each type keeps its own
+  `String()` so the observable `"<array-iterator>"`-style names do not change.
 
 ## Scope and ground rules
 

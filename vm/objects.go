@@ -410,8 +410,8 @@ func (o *Array) Iterate() Iterator {
 	copy(snapshot, o.Value)
 	o.mu.RUnlock()
 	return &ArrayIterator{
-		v: snapshot,
-		l: len(snapshot),
+		v:            snapshot,
+		baseIterator: baseIterator{l: len(snapshot)},
 	}
 }
 
@@ -602,8 +602,8 @@ func (o *Bytes) IndexGet(index Object) (res Object, err error) {
 func (o *Bytes) Iterate() Iterator {
 	cp := append([]byte(nil), o.Value...)
 	return &BytesIterator{
-		v: cp,
-		l: len(cp),
+		v:            cp,
+		baseIterator: baseIterator{l: len(cp)},
 	}
 }
 
@@ -1504,9 +1504,9 @@ func (o *Map) Iterate() Iterator {
 	}
 	o.mu.RUnlock()
 	return &MapIterator{
-		k: keys,
-		s: vals,
-		l: len(keys),
+		k:            keys,
+		s:            vals,
+		baseIterator: baseIterator{l: len(keys)},
 	}
 }
 
@@ -1670,8 +1670,8 @@ func (o *String) IndexGet(index Object) (res Object, err error) {
 func (o *String) Iterate() Iterator {
 	rs := o.runeSlice()
 	return &StringIterator{
-		v: rs,
-		l: len(rs),
+		v:            rs,
+		baseIterator: baseIterator{l: len(rs)},
 	}
 }
 

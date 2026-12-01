@@ -593,137 +593,91 @@ type Iterator interface {
 	Value() Object
 }
 
-// ArrayIterator is an iterator for an array.
-type ArrayIterator struct {
+// baseIterator provides the shared advancing, falsiness and equality behaviour
+// of the index-based iterators. Concrete iterators embed it and implement
+// TypeName, String, Key and Value. It embeds ObjectImpl so the concrete types
+// keep the default Object methods without repeating them.
+type baseIterator struct {
 	ObjectImpl
-	v []Object
 	i int
 	l int
 }
 
-// TypeName returns the name of the type.
-func (i *ArrayIterator) TypeName() string {
-	return "array-iterator"
-}
-
-func (i *ArrayIterator) String() string {
-	return "<array-iterator>"
+// Next returns true if there are more elements to iterate.
+func (b *baseIterator) Next() bool {
+	b.i++
+	return b.i <= b.l
 }
 
 // IsFalsy returns true if the value of the type is falsy.
-func (i *ArrayIterator) IsFalsy() bool {
-	return true
-}
+func (b *baseIterator) IsFalsy() bool { return true }
 
 // Equals returns true if the value of the type is equal to the value of
 // another object.
-func (i *ArrayIterator) Equals(Object) bool {
-	return false
+func (b *baseIterator) Equals(Object) bool { return false }
+
+// ArrayIterator is an iterator for an array.
+type ArrayIterator struct {
+	baseIterator
+	v []Object
 }
+
+// TypeName returns the name of the type.
+func (i *ArrayIterator) TypeName() string { return "array-iterator" }
+
+func (i *ArrayIterator) String() string { return "<array-iterator>" }
 
 // Copy returns a copy of the type.
 func (i *ArrayIterator) Copy() Object {
-	return &ArrayIterator{v: i.v, i: i.i, l: i.l}
-}
-
-// Next returns true if there are more elements to iterate.
-func (i *ArrayIterator) Next() bool {
-	i.i++
-	return i.i <= i.l
+	cp := *i
+	return &cp
 }
 
 // Key returns the key or index value of the current element.
-func (i *ArrayIterator) Key() Object {
-	return NewInt(int64(i.i - 1))
-}
+func (i *ArrayIterator) Key() Object { return NewInt(int64(i.i - 1)) }
 
 // Value returns the value of the current element.
-func (i *ArrayIterator) Value() Object {
-	return i.v[i.i-1]
-}
+func (i *ArrayIterator) Value() Object { return i.v[i.i-1] }
 
 // BytesIterator represents an iterator for a string.
 type BytesIterator struct {
-	ObjectImpl
+	baseIterator
 	v []byte
-	i int
-	l int
 }
 
 // TypeName returns the name of the type.
-func (i *BytesIterator) TypeName() string {
-	return "bytes-iterator"
-}
+func (i *BytesIterator) TypeName() string { return "bytes-iterator" }
 
-func (i *BytesIterator) String() string {
-	return "<bytes-iterator>"
-}
-
-// Equals returns true if the value of the type is equal to the value of
-// another object.
-func (i *BytesIterator) Equals(Object) bool {
-	return false
-}
+func (i *BytesIterator) String() string { return "<bytes-iterator>" }
 
 // Copy returns a copy of the type.
 func (i *BytesIterator) Copy() Object {
-	return &BytesIterator{v: i.v, i: i.i, l: i.l}
-}
-
-// Next returns true if there are more elements to iterate.
-func (i *BytesIterator) Next() bool {
-	i.i++
-	return i.i <= i.l
+	cp := *i
+	return &cp
 }
 
 // Key returns the key or index value of the current element.
-func (i *BytesIterator) Key() Object {
-	return NewInt(int64(i.i - 1))
-}
+func (i *BytesIterator) Key() Object { return NewInt(int64(i.i - 1)) }
 
 // Value returns the value of the current element.
-func (i *BytesIterator) Value() Object {
-	return NewInt(int64(i.v[i.i-1]))
-}
+func (i *BytesIterator) Value() Object { return NewInt(int64(i.v[i.i-1])) }
 
 // MapIterator represents an iterator for the map.
 type MapIterator struct {
-	ObjectImpl
+	baseIterator
 	k []string
 	s []Object // snapshot of values, parallel to k
-	i int
-	l int
 }
 
 // TypeName returns the name of the type.
-func (i *MapIterator) TypeName() string {
-	return "map-iterator"
-}
+func (i *MapIterator) TypeName() string { return "map-iterator" }
 
-func (i *MapIterator) String() string {
-	return "<map-iterator>"
-}
-
-// IsFalsy returns true if the value of the type is falsy.
-func (i *MapIterator) IsFalsy() bool {
-	return true
-}
-
-// Equals returns true if the value of the type is equal to the value of
-// another object.
-func (i *MapIterator) Equals(Object) bool {
-	return false
-}
+func (i *MapIterator) String() string { return "<map-iterator>" }
 
 // Copy returns a copy of the type.
 func (i *MapIterator) Copy() Object {
-	return &MapIterator{k: i.k, s: i.s, i: i.i, l: i.l}
-}
-
-// Next returns true if there are more elements to iterate.
-func (i *MapIterator) Next() bool {
-	i.i++
-	return i.i <= i.l
+	cp := *i
+	return &cp
 }
 
 // Key returns the key or index value of the current element.
@@ -733,55 +687,27 @@ func (i *MapIterator) Key() Object {
 }
 
 // Value returns the value of the current element.
-func (i *MapIterator) Value() Object {
-	return i.s[i.i-1]
-}
+func (i *MapIterator) Value() Object { return i.s[i.i-1] }
 
 // StringIterator represents an iterator for a string.
 type StringIterator struct {
-	ObjectImpl
+	baseIterator
 	v []rune
-	i int
-	l int
 }
 
 // TypeName returns the name of the type.
-func (i *StringIterator) TypeName() string {
-	return "string-iterator"
-}
+func (i *StringIterator) TypeName() string { return "string-iterator" }
 
-func (i *StringIterator) String() string {
-	return "<string-iterator>"
-}
-
-// IsFalsy returns true if the value of the type is falsy.
-func (i *StringIterator) IsFalsy() bool {
-	return true
-}
-
-// Equals returns true if the value of the type is equal to the value of
-// another object.
-func (i *StringIterator) Equals(Object) bool {
-	return false
-}
+func (i *StringIterator) String() string { return "<string-iterator>" }
 
 // Copy returns a copy of the type.
 func (i *StringIterator) Copy() Object {
-	return &StringIterator{v: i.v, i: i.i, l: i.l}
-}
-
-// Next returns true if there are more elements to iterate.
-func (i *StringIterator) Next() bool {
-	i.i++
-	return i.i <= i.l
+	cp := *i
+	return &cp
 }
 
 // Key returns the key or index value of the current element.
-func (i *StringIterator) Key() Object {
-	return NewInt(int64(i.i - 1))
-}
+func (i *StringIterator) Key() Object { return NewInt(int64(i.i - 1)) }
 
 // Value returns the value of the current element.
-func (i *StringIterator) Value() Object {
-	return &Char{Value: i.v[i.i-1]}
-}
+func (i *StringIterator) Value() Object { return &Char{Value: i.v[i.i-1]} }

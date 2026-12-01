@@ -10,6 +10,124 @@ func addBuiltinFunction(name string, fn CallableFunc) {
 	builtinFuncs = append(builtinFuncs, &BuiltinFunction{Name: name, Value: fn})
 }
 
+// isType reports whether o has type T.
+func isType[T any](o Object) bool {
+	_, ok := o.(T)
+	return ok
+}
+
+// numericConvert builds the shared one-or-two-argument conversion body used by
+// the numeric constructors: return the argument unchanged when it already has
+// the target type, otherwise convert and wrap it; on failure use the optional
+// fallback argument, or undefined.
+func numericConvert[T any](
+	already func(Object) bool,
+	convert func(Object) (T, bool),
+	wrap func(T) Object,
+) CallableFunc {
+	return func(_ context.Context, args ...Object) (Object, error) {
+		argsLen := len(args)
+		if argsLen != 1 && argsLen != 2 {
+			return nil, ErrWrongNumArguments
+		}
+		if already(args[0]) {
+			return args[0], nil
+		}
+		v, ok := convert(args[0])
+		if ok {
+			return wrap(v), nil
+		}
+		if argsLen == 2 {
+			return args[1], nil
+		}
+		return UndefinedValue, nil
+	}
+}
+
+// Numeric conversion builtins. Aliases reuse the same callable so the 1/2-arg,
+// already-converted, fallback and undefined behaviour cannot drift.
+var (
+	builtinInt = numericConvert(isType[*Int], ToInt64,
+		func(v int64) Object { return &Int{Value: v} })
+	builtinInt8 = numericConvert(isType[*Int8], ToInt64,
+		func(v int64) Object { return &Int8{Value: int8(v)} })
+	builtinInt16 = numericConvert(isType[*Int16], ToInt64,
+		func(v int64) Object { return &Int16{Value: int16(v)} })
+	builtinInt32 = numericConvert(isType[*Int32], ToInt64,
+		func(v int64) Object { return &Int32{Value: int32(v)} })
+	builtinInt64 = builtinInt
+
+	builtinUint = numericConvert(isType[*Uint], ToUint64,
+		func(v uint64) Object { return &Uint{Value: uint32(v)} })
+	builtinUint8 = numericConvert(isType[*Uint8], ToUint64,
+		func(v uint64) Object { return &Uint8{Value: uint8(v)} })
+	builtinUint16 = numericConvert(isType[*Uint16], ToUint64,
+		func(v uint64) Object { return &Uint16{Value: uint16(v)} })
+	builtinUint64 = numericConvert(isType[*Uint64], ToUint64,
+		func(v uint64) Object { return &Uint64{Value: v} })
+	builtinByte = numericConvert(isType[*Byte], ToInt64,
+		func(v int64) Object { return &Byte{Value: byte(v)} })
+
+	builtinFloat = numericConvert(isType[*Float64], ToFloat64,
+		func(v float64) Object { return &Float64{Value: v} })
+	builtinFloat32 = numericConvert(isType[*Float32], ToFloat64,
+		func(v float64) Object { return &Float32{Value: float32(v)} })
+	builtinFloat64 = builtinFloat
+	builtinDouble  = builtinFloat64
+
+	builtinChar = numericConvert(isType[*Char], ToRune,
+		func(v rune) Object { return &Char{Value: v} })
+	builtinRune = builtinChar
+)
+
+// isPredicates is the ordered type-predicate table. The order must stay stable:
+// each entry's position becomes its OpGetBuiltin index in compiled bytecode.
+var isPredicates = []struct {
+	name string
+	pred func(Object) bool
+}{
+	{"is_int", isType[*Int]},
+	{"is_int8", isType[*Int8]},
+	{"is_int16", isType[*Int16]},
+	{"is_int32", isType[*Int32]},
+	{"is_int64", isType[*Int]},
+	{"is_uint", isType[*Uint]},
+	{"is_uint8", isType[*Uint8]},
+	{"is_uint16", isType[*Uint16]},
+	{"is_uint32", isType[*Uint]},
+	{"is_uint64", isType[*Uint64]},
+	{"is_byte", isType[*Byte]},
+	{"is_float", func(o Object) bool { return isType[*Float32](o) || isType[*Float64](o) }},
+	{"is_float32", isType[*Float32]},
+	{"is_float64", isType[*Float64]},
+	{"is_double", isType[*Float64]},
+	{"is_string", isType[*String]},
+	{"is_bool", isType[*Bool]},
+	{"is_char", isType[*Char]},
+	{"is_rune", isType[*Char]},
+	{"is_bytes", isType[*Bytes]},
+	{"is_array", isType[*Array]},
+	{"is_map", isType[*Map]},
+	{"is_iterable", func(o Object) bool { return o.CanIterate() }},
+	{"is_error", isType[*Error]},
+	{"is_undefined", func(o Object) bool { return o == UndefinedValue }},
+	{"is_function", isType[*CompiledFunction]},
+	{"is_callable", func(o Object) bool { return o.CanCall() }},
+}
+
+// makeIsBuiltin wraps a predicate in the shared is_* builtin body.
+func makeIsBuiltin(pred func(Object) bool) CallableFunc {
+	return func(_ context.Context, args ...Object) (Object, error) {
+		if len(args) != 1 {
+			return nil, ErrWrongNumArguments
+		}
+		if pred(args[0]) {
+			return TrueValue, nil
+		}
+		return FalseValue, nil
+	}
+}
+
 // init registers ALL built-in functions in one place with a fixed, explicit
 // order.  Every call to addBuiltinFunction appends to builtinFuncs; the
 // position of each function in that slice becomes its OpGetBuiltin index baked
@@ -56,33 +174,11 @@ func init() {
 	addBuiltinFunction("map", builtinMap)
 
 	// --- type predicates ---
-	addBuiltinFunction("is_int", builtinIsInt)
-	addBuiltinFunction("is_int8", builtinIsInt8)
-	addBuiltinFunction("is_int16", builtinIsInt16)
-	addBuiltinFunction("is_int32", builtinIsInt32)
-	addBuiltinFunction("is_int64", builtinIsInt)
-	addBuiltinFunction("is_uint", builtinIsUint)
-	addBuiltinFunction("is_uint8", builtinIsUint8)
-	addBuiltinFunction("is_uint16", builtinIsUint16)
-	addBuiltinFunction("is_uint32", builtinIsUint32)
-	addBuiltinFunction("is_uint64", builtinIsUint64)
-	addBuiltinFunction("is_byte", builtinIsByte)
-	addBuiltinFunction("is_float", builtinIsFloat)
-	addBuiltinFunction("is_float32", builtinIsFloat32)
-	addBuiltinFunction("is_float64", builtinIsFloat64)
-	addBuiltinFunction("is_double", builtinIsFloat64)
-	addBuiltinFunction("is_string", builtinIsString)
-	addBuiltinFunction("is_bool", builtinIsBool)
-	addBuiltinFunction("is_char", builtinIsChar)
-	addBuiltinFunction("is_rune", builtinIsChar)
-	addBuiltinFunction("is_bytes", builtinIsBytes)
-	addBuiltinFunction("is_array", builtinIsArray)
-	addBuiltinFunction("is_map", builtinIsMap)
-	addBuiltinFunction("is_iterable", builtinIsIterable)
-	addBuiltinFunction("is_error", builtinIsError)
-	addBuiltinFunction("is_undefined", builtinIsUndefined)
-	addBuiltinFunction("is_function", builtinIsFunction)
-	addBuiltinFunction("is_callable", builtinIsCallable)
+	// Registered from a single ordered table (order is part of the bytecode
+	// ABI: each entry's position is its OpGetBuiltin index).
+	for _, p := range isPredicates {
+		addBuiltinFunction(p.name, makeIsBuiltin(p.pred))
+	}
 
 	// --- misc ---
 	addBuiltinFunction("type_name", builtinTypeName)
@@ -125,158 +221,6 @@ func builtinTypeName(ctx context.Context, args ...Object) (Object, error) {
 		return nil, ErrWrongNumArguments
 	}
 	return &String{Value: args[0].TypeName()}, nil
-}
-
-func builtinIsString(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*String); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsInt(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Int); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsFloat(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	switch args[0].(type) {
-	case *Float32, *Float64:
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsFloat32(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Float32); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsFloat64(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Float64); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsBool(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Bool); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsChar(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Char); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsBytes(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Bytes); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsArray(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Array); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsMap(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Map); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsError(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Error); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsUndefined(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if args[0] == UndefinedValue {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsFunction(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	switch args[0].(type) {
-	case *CompiledFunction:
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsCallable(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if args[0].CanCall() {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsIterable(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if args[0].CanIterate() {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
 }
 
 // len(obj object) => int
@@ -434,78 +378,6 @@ func builtinString(ctx context.Context, args ...Object) (Object, error) {
 	return UndefinedValue, nil
 }
 
-func builtinInt(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Int); ok {
-		return args[0], nil
-	}
-	v, ok := ToInt64(args[0])
-	if ok {
-		return &Int{Value: v}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-func builtinFloat(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Float64); ok {
-		return args[0], nil
-	}
-	v, ok := ToFloat64(args[0])
-	if ok {
-		return &Float64{Value: v}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-func builtinFloat32(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Float32); ok {
-		return args[0], nil
-	}
-	v, ok := ToFloat64(args[0])
-	if ok {
-		return &Float32{Value: float32(v)}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-func builtinFloat64(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Float64); ok {
-		return args[0], nil
-	}
-	v, ok := ToFloat64(args[0])
-	if ok {
-		return &Float64{Value: v}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
 func builtinBool(ctx context.Context, args ...Object) (Object, error) {
 	if len(args) != 1 {
 		return nil, ErrWrongNumArguments
@@ -520,24 +392,6 @@ func builtinBool(ctx context.Context, args ...Object) (Object, error) {
 		return TrueValue, nil
 	}
 	return FalseValue, nil
-}
-
-func builtinChar(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Char); ok {
-		return args[0], nil
-	}
-	v, ok := ToRune(args[0])
-	if ok {
-		return &Char{Value: v}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
 }
 
 func builtinBytes(ctx context.Context, args ...Object) (Object, error) {
@@ -733,173 +587,6 @@ func builtinSplice(ctx context.Context, args ...Object) (Object, error) {
 // Conversions and predicates for the wider numeric/container type set.
 // ---------------------------------------------------------------------------
 
-// builtinInt8 converts x to Int8.
-func builtinInt8(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Int8); ok {
-		return args[0], nil
-	}
-	v, ok := ToInt64(args[0])
-	if ok {
-		return &Int8{Value: int8(v)}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-// builtinInt16 converts x to Int16.
-func builtinInt16(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Int16); ok {
-		return args[0], nil
-	}
-	v, ok := ToInt64(args[0])
-	if ok {
-		return &Int16{Value: int16(v)}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-// builtinInt32 converts x to Int32.
-func builtinInt32(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Int32); ok {
-		return args[0], nil
-	}
-	v, ok := ToInt64(args[0])
-	if ok {
-		return &Int32{Value: int32(v)}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-// builtinInt64 converts x to Int64 (same as Int).
-func builtinInt64(ctx context.Context, args ...Object) (Object, error) {
-	return builtinInt(ctx, args...)
-}
-
-// builtinUint converts x to Uint (unsigned 32-bit).
-func builtinUint(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint); ok {
-		return args[0], nil
-	}
-	v, ok := ToUint64(args[0])
-	if ok {
-		return &Uint{Value: uint32(v)}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-// builtinUint8 converts x to Uint8.
-func builtinUint8(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint8); ok {
-		return args[0], nil
-	}
-	v, ok := ToUint64(args[0])
-	if ok {
-		return &Uint8{Value: uint8(v)}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-// builtinUint16 converts x to Uint16.
-func builtinUint16(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint16); ok {
-		return args[0], nil
-	}
-	v, ok := ToUint64(args[0])
-	if ok {
-		return &Uint16{Value: uint16(v)}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-// builtinUint64 converts x to Uint64.
-func builtinUint64(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint64); ok {
-		return args[0], nil
-	}
-	v, ok := ToUint64(args[0])
-	if ok {
-		return &Uint64{Value: v}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-// builtinByte converts x to Byte.
-func builtinByte(ctx context.Context, args ...Object) (Object, error) {
-	argsLen := len(args)
-	if argsLen != 1 && argsLen != 2 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Byte); ok {
-		return args[0], nil
-	}
-	v, ok := ToInt64(args[0])
-	if ok {
-		return &Byte{Value: byte(v)}, nil
-	}
-	if argsLen == 2 {
-		return args[1], nil
-	}
-	return UndefinedValue, nil
-}
-
-// builtinDouble converts x to Double (Float64).
-func builtinDouble(ctx context.Context, args ...Object) (Object, error) {
-	return builtinFloat64(ctx, args...)
-}
-
-// builtinRune converts x to Rune (same as Char).
-func builtinRune(ctx context.Context, args ...Object) (Object, error) {
-	return builtinChar(ctx, args...)
-}
-
 // builtinError wraps x in an Error.
 func builtinError(ctx context.Context, args ...Object) (Object, error) {
 	if len(args) != 1 {
@@ -992,99 +679,9 @@ func builtinIsFrozen(_ context.Context, args ...Object) (Object, error) {
 // Type checking functions for the new types.
 // ---------------------------------------------------------------------------
 
-func builtinIsInt8(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Int8); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsInt16(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Int16); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsInt32(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Int32); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsUint(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-// builtinIsUint32 checks for *Uint (the rumo uint type, which stores uint32).
 // It is a distinct function from builtinIsUint even though they return
 // identical results, because is_uint32 and is_uint are separate builtins and
 // must not share a function pointer.
-func builtinIsUint32(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsUint8(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint8); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsUint16(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint16); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsUint64(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Uint64); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
-
-func builtinIsByte(_ context.Context, args ...Object) (Object, error) {
-	if len(args) != 1 {
-		return nil, ErrWrongNumArguments
-	}
-	if _, ok := args[0].(*Byte); ok {
-		return TrueValue, nil
-	}
-	return FalseValue, nil
-}
 
 // builtinCoerce validates/coerces a value against a declared type name. It is
 // emitted by the compiler for `var x Type = ...` initialisers and for
