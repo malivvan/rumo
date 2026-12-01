@@ -21,7 +21,8 @@
 | 2 Map comma-ok lookup | ✅ landed |
 | 3 Range over channels | ✅ landed |
 | 4 Grouped var declarations | ✅ landed |
-| Parts 5–7 | ⏳ pending |
+| 5 Positional struct literals | ✅ landed |
+| Parts 6–7 | ⏳ pending |
 | Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
 | Part 10 semantic choices | ⏳ pending |
 
@@ -90,6 +91,13 @@ Notes / deviations found while implementing:
   semicolons/newlines and the compiler expands them in order. Grouped imports
   remain deferred (indistinguishable from `import("x")`), as documented in
   `README.md`.
+- **Part 5 implementation.** `StructLit` gained `Positional`. Keyed elements
+  are detected by `name:`/`"name":` or a parenthesised computed key (so the
+  compiler still rejects computed keys precisely); mixing forms is a parse
+  error. The compiler records declared field counts (`collectTypeNames` and
+  `compileType`) and rejects positional literals whose arity differs, lowering
+  valid ones to the constructor call (`Point(1, 2)`); keyed literals keep the
+  map+zero-fill path. `README.md` now documents both forms.
 
 ## Suggested sequence (implement in this order)
 

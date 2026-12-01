@@ -112,6 +112,7 @@ type Compiler struct {
 	knownTypes       map[string]bool
 	knownStructs     map[string]bool
 	typeObjects      map[string]*UserType // compiled `type` declarations
+	structFieldCount map[string]int       // declared field count per struct type
 	predeclaredFuncs map[string]*Symbol   // symbols defined by the file-level func pre-pass
 	maxStringLen     int
 	maxBytesLen      int
@@ -199,6 +200,7 @@ func NewCompiler(file *parser.SourceFile, symbolTable *SymbolTable, constants []
 		knownTypes:       make(map[string]bool),
 		knownStructs:     make(map[string]bool),
 		typeObjects:      make(map[string]*UserType),
+		structFieldCount: make(map[string]int),
 		predeclaredFuncs: make(map[string]*Symbol),
 	}
 }
@@ -1870,8 +1872,9 @@ func (c *Compiler) collectTypeNames(file *parser.File) {
 	for _, stmt := range file.Stmts {
 		if ts, ok := stmt.(*parser.TypeStmt); ok && ts.Name != nil {
 			c.knownTypes[ts.Name.Name] = true
-			if _, isStruct := ts.Type.(*parser.StructType); isStruct {
+			if st, isStruct := ts.Type.(*parser.StructType); isStruct {
 				c.knownStructs[ts.Name.Name] = true
+				c.structFieldCount[ts.Name.Name] = structFieldCount(st)
 			}
 		}
 	}
@@ -1925,6 +1928,23 @@ func (c *Compiler) compileStructLit(node *parser.StructLit) error {
 		c.emit(node, parser.OpGetFree, symbol.Index)
 	default:
 		return c.errorf(node, "invalid symbol scope: %s", symbol.Scope)
+	}
+
+	if node.Positional {
+		// Positional literals must supply every field (a skipped field would
+		// otherwise be silently zero-filled); the constructor call keeps its
+		// zero-filling behaviour.
+		if want, known := c.structFieldCount[name]; known && len(node.Elements) != want {
+			return c.errorf(node, "struct literal for %s wants %d values, got %d",
+				name, want, len(node.Elements))
+		}
+		for _, elt := range node.Elements {
+			if err := c.Compile(elt.Value); err != nil {
+				return err
+			}
+		}
+		c.emit(node, parser.OpCall, len(node.Elements), 0)
+		return nil
 	}
 
 	for _, elt := range node.Elements {
@@ -3378,6 +3398,7 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 	c.knownTypes[name] = true
 	if ut.Kind == UserTypeStruct {
 		c.knownStructs[name] = true
+		c.structFieldCount[name] = len(ut.Fields)
 	}
 	c.typeObjects[name] = ut
 	registerUserType(ut)
@@ -3398,6 +3419,17 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 		return c.errorf(node, "type: unexpected symbol scope: %s", symbol.Scope)
 	}
 	return nil
+}
+
+// structFieldCount returns the number of declared names in a struct type.
+func structFieldCount(st *parser.StructType) int {
+	n := 0
+	for _, group := range st.Fields {
+		if group != nil {
+			n += len(group.Names)
+		}
+	}
+	return n
 }
 
 // typeExprName returns the canonical string form of a type expression used

@@ -471,6 +471,8 @@ type StructLit struct {
 	LBrace   Pos
 	Elements []*MapElementLit
 	RBrace   Pos
+	// Positional is true for `Point{1, 2}`; elements then carry only Value.
+	Positional bool
 }
 
 func (e *StructLit) exprNode() {}
@@ -488,7 +490,11 @@ func (e *StructLit) End() Pos {
 func (e *StructLit) String() string {
 	var elements []string
 	for _, m := range e.Elements {
-		elements = append(elements, m.String())
+		if e.Positional {
+			elements = append(elements, m.Value.String())
+		} else {
+			elements = append(elements, m.String())
+		}
 	}
 	return e.TypeName.Name + "{" + strings.Join(elements, ", ") + "}"
 }

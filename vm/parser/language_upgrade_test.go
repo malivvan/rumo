@@ -667,3 +667,45 @@ func TestParseFuncDisambiguation(t *testing.T) {
 		}
 	}
 }
+
+// TestParseStructLitPositional covers positional struct literals and the
+// keyed/positional distinction.
+func TestParseStructLitPositional(t *testing.T) {
+	file := parseFile(t, `Point{1, 2}`)
+	sl := file.Stmts[0].(*ExprStmt).Expr.(*StructLit)
+	if !sl.Positional {
+		t.Fatal("positional literal not marked Positional")
+	}
+	if len(sl.Elements) != 2 {
+		t.Fatalf("got %d elements, want 2", len(sl.Elements))
+	}
+	if got, want := sl.String(), "Point{1, 2}"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+
+	// Keyed literals remain keyed.
+	file = parseFile(t, `Point{x: 1}`)
+	sl = file.Stmts[0].(*ExprStmt).Expr.(*StructLit)
+	if sl.Positional {
+		t.Fatal("keyed literal marked Positional")
+	}
+
+	// A parenthesised ternary is a positional value, not a computed key.
+	file = parseFile(t, `Point{(c ? 1 : 2)}`)
+	sl = file.Stmts[0].(*ExprStmt).Expr.(*StructLit)
+	if sl.Positional != true {
+		t.Fatal("parenthesised ternary should be positional")
+	}
+
+	// Computed parenthesised keys are still parsed as keyed so the compiler
+	// can reject them precisely.
+	file = parseFile(t, `Point{(k): 1}`)
+	sl = file.Stmts[0].(*ExprStmt).Expr.(*StructLit)
+	if sl.Positional {
+		t.Fatal("computed key should be parsed as keyed")
+	}
+
+	// Mixing forms is a parse error.
+	expectParseError(t, `Point{x: 1, 2}`)
+	expectParseError(t, `Point{1, x: 2}`)
+}

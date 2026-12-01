@@ -271,10 +271,12 @@ p.x                    // 1
 p == q                 // false (y differs)
 ```
 
-Struct literals use **named fields only** (`Point{1, 2}` is not supported) and
-omitted fields are zero-filled. Unknown fields and field type mismatches are
-errors. Struct instances are mutable (`p.x = 3`), compare by value, and iterate
-as `(field, value)` pairs.
+Struct literals may be **keyed** (`Point{x: 1}`; omitted fields are
+zero-filled) or **positional** (`Point{1, 2}`; every field must be supplied,
+as in Go). Mixing the two forms is a parse error. The constructor call
+`Point(1)` keeps its positional zero-filling. Unknown fields and field type
+mismatches are errors. Struct instances are mutable (`p.x = 3`), compare by
+value, and iterate as `(field, value)` pairs.
 
 ### Operators
 
@@ -526,8 +528,9 @@ Differences worth knowing for the newer syntax:
   `wait`, `result` and `stop`, and ordinary functions return at most one value.
   Both are deliberate features: there is no Go-style multiple-return form and no
   `go`-statement-without-a-handle variant.
-- **Struct literals take named fields only** and zero-fill omitted fields;
-  positional literals are not supported.
+- **Struct literals support both forms.** Keyed literals zero-fill omitted
+  fields; positional literals must supply every field. Keyed and positional
+  elements cannot be mixed in one literal.
 - **`import "x"` binds through the module map** (or the script filesystem),
   using the last path component as the name. It does not implement Go package
   paths, and grouped imports are not supported.

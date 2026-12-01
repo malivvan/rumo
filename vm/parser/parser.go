@@ -1569,8 +1569,24 @@ func (p *Parser) parseStructLit(typeName *Ident) Expr {
 	p.exprLevel++
 
 	var elements []*MapElementLit
+	positional := false
 	for p.token != token.RBrace && p.token != token.EOF {
-		elements = append(elements, p.parseMapElementLit())
+		keyed := p.structElementKeyed()
+		if len(elements) == 0 {
+			positional = !keyed
+		} else if keyed == positional {
+			p.error(p.pos, "cannot mix keyed and positional struct literal elements")
+		}
+
+		if positional {
+			value := p.parseExpr()
+			elements = append(elements, &MapElementLit{
+				KeyPos: value.Pos(),
+				Value:  value,
+			})
+		} else {
+			elements = append(elements, p.parseMapElementLit())
+		}
 
 		if !p.expectComma(token.RBrace, "struct field") {
 			break
@@ -1580,11 +1596,40 @@ func (p *Parser) parseStructLit(typeName *Ident) Expr {
 	p.exprLevel--
 	rbrace := p.expect(token.RBrace)
 	return &StructLit{
-		TypeName: typeName,
-		LBrace:   lbrace,
-		RBrace:   rbrace,
-		Elements: elements,
+		TypeName:   typeName,
+		LBrace:     lbrace,
+		RBrace:     rbrace,
+		Elements:   elements,
+		Positional: positional,
 	}
+}
+
+// structElementKeyed reports whether the current struct-literal element is
+// keyed (`name: value` or a computed `(expr): value` key) rather than a
+// positional value. Computed keys are recognised only in the parenthesised
+// form so the compiler can report them precisely; a ternary value is not
+// mistaken for a key.
+func (p *Parser) structElementKeyed() bool {
+	switch p.token {
+	case token.Ident, token.String:
+		return p.peekAt(0).tok == token.Colon
+	case token.LParen:
+		depth := 1
+		for i := 0; ; i++ {
+			switch p.peekAt(i).tok {
+			case token.LParen:
+				depth++
+			case token.RParen:
+				depth--
+				if depth == 0 {
+					return p.peekAt(i+1).tok == token.Colon
+				}
+			case token.Comma, token.RBrace, token.EOF:
+				return false
+			}
+		}
+	}
+	return false
 }
 
 // assignmentHeaderAhead reports whether the tokens starting at the current
