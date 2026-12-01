@@ -517,3 +517,111 @@ func TestParseImportExprRegression(t *testing.T) {
 		t.Errorf("expression is %T, want *ImportExpr", es.Expr)
 	}
 }
+
+// TestParseTypedFuncDecl covers typed named-function declarations.
+func TestParseTypedFuncDecl(t *testing.T) {
+	file := parseFile(t, `func add(a, b int) int { return a + b }`)
+	fd, ok := file.Stmts[0].(*FuncDeclStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *FuncDeclStmt", file.Stmts[0])
+	}
+	if fd.Typed == nil {
+		t.Fatal("typed declaration has nil Typed signature")
+	}
+	if len(fd.Typed.Params) != 2 {
+		t.Fatalf("got %d typed params, want 2", len(fd.Typed.Params))
+	}
+	for i, want := range []string{"a", "b"} {
+		p := fd.Typed.Params[i]
+		if p.Name == nil || p.Name.Name != want {
+			t.Errorf("param %d name = %v, want %q", i, p.Name, want)
+		}
+		if p.Type == nil || p.Type.String() != "int" {
+			t.Errorf("param %d type = %v, want int", i, p.Type)
+		}
+	}
+	if fd.Typed.Result == nil || fd.Typed.Result.String() != "int" {
+		t.Errorf("result = %v, want int", fd.Typed.Result)
+	}
+	if fd.Type == nil || len(fd.Type.Params.List) != 2 {
+		t.Errorf("derived untyped params = %v", fd.Type)
+	}
+	if got, want := fd.String(), `func add(a int, b int) int {return (a + b)}`; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+}
+
+// TestParseTypedFuncLit covers typed function literals.
+func TestParseTypedFuncLit(t *testing.T) {
+	file := parseFile(t, `f := func(a int) int { return a * 2 }`)
+	as := file.Stmts[0].(*AssignStmt)
+	fl, ok := as.RHS[0].(*FuncLit)
+	if !ok {
+		t.Fatalf("RHS is %T, want *FuncLit", as.RHS[0])
+	}
+	if fl.Typed == nil {
+		t.Fatal("typed literal has nil Typed signature")
+	}
+	if len(fl.Typed.Params) != 1 || fl.Typed.Params[0].Type.String() != "int" {
+		t.Errorf("params = %v", fl.Typed.Params)
+	}
+}
+
+// TestParseTypedFuncGrouped covers grouped names in every typed position.
+func TestParseTypedFuncGrouped(t *testing.T) {
+	// Type statement position.
+	file := parseFile(t, `type Handler func(a, b int) int`)
+	ts := file.Stmts[0].(*TypeStmt)
+	ft := ts.Type.(*TypedFuncType)
+	if len(ft.Params) != 2 {
+		t.Fatalf("grouped names: got %d params, want 2", len(ft.Params))
+	}
+	if ft.Params[0].Name.Name != "a" || ft.Params[1].Name.Name != "b" {
+		t.Errorf("grouped names = %v, %v", ft.Params[0].Name, ft.Params[1].Name)
+	}
+
+	// Bare positional types must still parse as unnamed params.
+	file = parseFile(t, `type F func(int, string) bool`)
+	ft = file.Stmts[0].(*TypeStmt).Type.(*TypedFuncType)
+	if len(ft.Params) != 2 {
+		t.Fatalf("bare types: got %d params, want 2", len(ft.Params))
+	}
+	for i, want := range []string{"int", "string"} {
+		if ft.Params[i].Name != nil {
+			t.Errorf("bare type %d has name %v", i, ft.Params[i].Name)
+		}
+		if ft.Params[i].Type.String() != want {
+			t.Errorf("bare type %d = %q, want %q", i, ft.Params[i].Type, want)
+		}
+	}
+}
+
+// TestParseFuncDisambiguation regressions: these must stay untyped.
+func TestParseFuncDisambiguation(t *testing.T) {
+	// Literal positions.
+	for _, src := range []string{
+		`func(a, b) { }`,
+		`func(int) { }`,
+		`func(...xs) { }`,
+	} {
+		file := parseFile(t, "x := "+src)
+		as := file.Stmts[0].(*AssignStmt)
+		fl, ok := as.RHS[0].(*FuncLit)
+		if !ok {
+			t.Fatalf("%q: RHS is %T, want *FuncLit", src, as.RHS[0])
+		}
+		if fl.Typed != nil {
+			t.Errorf("%q parsed as a typed literal", src)
+		}
+	}
+	// Declaration positions.
+	for _, src := range []string{
+		`func f(a, b) { }`,
+		`func f(...xs) { }`,
+	} {
+		file := parseFile(t, src)
+		if fd := file.Stmts[0].(*FuncDeclStmt); fd.Typed != nil {
+			t.Errorf("%q parsed as a typed declaration", src)
+		}
+	}
+}

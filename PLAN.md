@@ -17,7 +17,8 @@
 | 0.1 Strict user-type validation | ✅ landed |
 | 0.2 Typed receive/select coercion | ✅ landed |
 | 0.3 Recursive struct zero values | ✅ landed |
-| Parts 1–7 | ⏳ pending |
+| 1.1 Typed function declarations/literals | ✅ landed |
+| Parts 2–7 | ⏳ pending |
 | Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
 | Part 10 semantic choices | ⏳ pending |
 
@@ -43,6 +44,20 @@ Notes / deviations found while implementing:
 - **0.2 coverage.** Coercion applies to both receive targets and to select
   receive bindings on the `=` form. Tests currently use `=`; the mixed `:=`
   form becomes exercisable after Part 10.3.
+- **Part 1 representation.** `FuncLit` and `FuncDeclStmt` gained an optional
+  `Typed *TypedFuncType`; the existing `Type *FuncType` always holds the
+  derived untyped parameter names so body compilation is unchanged. Unnamed
+  typed parameters get hidden local names (`:argN`).
+- **Part 1 disambiguation.** A parameter list is typed only if it contains an
+  explicit `name Type`/`name ...Type` annotation or is followed by a result
+  type. Bare identifier lists and a lone `...name` stay untyped, so
+  `func(int) { ... }` (param named `int`) and `func(...xs) { ... }` keep their
+  round-1 meaning. Grouped `a, b Type` is supported; a comma-separated list
+  with no shared type remains a list of unnamed parameter types.
+- **Part 1 validation model.** Typed declarations/literals compile their body
+  and then call the signature's `UserType` wrapper (`UserType.callFunc`), so
+  argument arity/types and the result are checked at call time. Recursive
+  calls go through that wrapper, which re-validates each call.
 
 ## Suggested sequence (implement in this order)
 

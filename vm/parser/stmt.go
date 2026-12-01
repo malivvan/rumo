@@ -291,7 +291,8 @@ func (s *ExprStmt) String() string {
 type FuncDeclStmt struct {
 	FuncPos Pos
 	Name    *Ident
-	Type    *FuncType // shares FuncType with FuncLit (params + varargs)
+	Type    *FuncType      // shares FuncType with FuncLit (params + varargs)
+	Typed   *TypedFuncType // non-nil when declared with type annotations
 	Body    *BlockStmt
 }
 
@@ -308,6 +309,10 @@ func (s *FuncDeclStmt) End() Pos {
 }
 
 func (s *FuncDeclStmt) String() string {
+	if s.Typed != nil {
+		return "func " + s.Name.Name + strings.TrimPrefix(s.Typed.String(), "func") +
+			" " + s.Body.String()
+	}
 	return "func " + s.Name.Name + s.Type.Params.String() + " " + s.Body.String()
 }
 

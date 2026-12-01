@@ -483,3 +483,71 @@ func TestImportStatementFileImport(t *testing.T) {
 		t.Fatalf("out = %v, want 42", got)
 	}
 }
+
+// TestTypedFunctions covers typed named functions and typed literals.
+func TestTypedFunctions(t *testing.T) {
+	// Typed declaration, including grouped parameters.
+	expectRun(t, `
+func add(a, b int) int { return a + b }
+out = add(2, 3)`, nil, 5)
+
+	// Untyped declaration is a regression check.
+	expectRun(t, `
+func add(a, b) { return a + b }
+out = add(2, 3)`, nil, 5)
+
+	// Variadic typed declaration.
+	expectRun(t, `
+func sum(xs ...int) int {
+	s := 0
+	for x in xs { s += x }
+	return s
+}
+out = sum(1, 2, 3)`, nil, 6)
+
+	// Recursion through the validating wrapper.
+	expectRun(t, `
+func fib(n int) int {
+	if n < 2 { return n }
+	return fib(n-1) + fib(n-2)
+}
+out = fib(10)`, nil, 55)
+
+	// A typed function is a value; named function types keep working.
+	expectRun(t, `
+func add(a int, b int) int { return a + b }
+var h func(int, int) int = add
+out = h(4, 5)`, nil, 9)
+
+	// Typed literals, including grouped names.
+	expectRun(t, `
+f := func(a int) int { return a * 2 }
+out = f(21)`, nil, 42)
+	expectRun(t, `
+f := func(a, b int) int { return a + b }
+out = f(2, 3)`, nil, 5)
+
+	// Unnamed parameters are positional-only but still validated.
+	expectRun(t, `
+func seven(int) int { return 7 }
+out = seven(1)`, nil, 7)
+}
+
+// TestTypedFunctionErrors covers runtime argument/result validation.
+func TestTypedFunctionErrors(t *testing.T) {
+	expectError(t, `
+func add(a, b int) int { return a + b }
+add(2, "x")`, nil, "type mismatch")
+
+	expectError(t, `
+func f() int { return "x" }
+f()`, nil, "return value type mismatch")
+
+	expectError(t, `
+f := func(a int) int { return a * 2 }
+f("x")`, nil, "type mismatch")
+
+	expectError(t, `
+func f(a int) int { return a }
+f("x", 2)`, nil, "want 1 argument")
+}

@@ -472,9 +472,6 @@ func isOfTypeSeen(typeName string, v Object, seen map[string]bool) bool {
 	// A wrapper created for the same signature carries it as its marker; host
 	// callables without one are accepted (they are validated when called).
 	if strings.HasPrefix(typeName, "func(") {
-		if fn, ok := v.(*BuiltinFunction); ok && fn.userType != nil {
-			return fn.userType.Name == typeName
-		}
 		return v.CanCall()
 	}
 	// Declared user types: strict identity by kind.

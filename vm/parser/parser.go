@@ -601,13 +601,24 @@ func (p *Parser) parseFuncLit() Expr {
 		defer untracep(tracep(p, "FuncLit"))
 	}
 
-	typ := p.parseFuncType()
+	funcPos := p.expect(token.Func)
+
+	var typ *FuncType
+	var typed *TypedFuncType
+	if p.typedFuncAhead() {
+		typed = p.parseTypedFuncSignature(funcPos)
+		typ = funcTypeFromTyped(typed)
+	} else {
+		typ = &FuncType{FuncPos: funcPos, Params: p.parseIdentList()}
+	}
+
 	p.exprLevel++
 	body := p.parseBody()
 	p.exprLevel--
 	return &FuncLit{
-		Type: typ,
-		Body: body,
+		Type:  typ,
+		Typed: typed,
+		Body:  body,
 	}
 }
 
@@ -649,19 +660,6 @@ func (p *Parser) parseErrorExpr() Expr {
 		Expr:     value,
 		LParen:   lparen,
 		RParen:   rparen,
-	}
-}
-
-func (p *Parser) parseFuncType() *FuncType {
-	if p.trace {
-		defer untracep(tracep(p, "FuncType"))
-	}
-
-	pos := p.expect(token.Func)
-	params := p.parseIdentList()
-	return &FuncType{
-		FuncPos: pos,
-		Params:  params,
 	}
 }
 
@@ -831,7 +829,15 @@ func (p *Parser) parseFuncDecl() Stmt {
 
 	pos := p.expect(token.Func)
 	name := p.parseIdent()
-	params := p.parseIdentList()
+
+	var typ *FuncType
+	var typed *TypedFuncType
+	if p.typedFuncAhead() {
+		typed = p.parseTypedFuncSignature(pos)
+		typ = funcTypeFromTyped(typed)
+	} else {
+		typ = &FuncType{FuncPos: pos, Params: p.parseIdentList()}
+	}
 
 	prevLevel := p.exprLevel
 	p.exprLevel = 0
@@ -842,11 +848,9 @@ func (p *Parser) parseFuncDecl() Stmt {
 	return &FuncDeclStmt{
 		FuncPos: pos,
 		Name:    name,
-		Type: &FuncType{
-			FuncPos: pos,
-			Params:  params,
-		},
-		Body: body,
+		Type:    typ,
+		Typed:   typed,
+		Body:    body,
 	}
 }
 
@@ -1947,8 +1951,14 @@ func (p *Parser) parseTypedFuncType() *TypedFuncType {
 	if p.trace {
 		defer untracep(tracep(p, "TypedFuncType"))
 	}
-
 	pos := p.expect(token.Func)
+	return p.parseTypedFuncSignature(pos)
+}
+
+// parseTypedFuncSignature parses `(params) [result]` after the `func` keyword
+// has been consumed. It is shared by type statements, typed declarations and
+// typed function literals.
+func (p *Parser) parseTypedFuncSignature(funcPos Pos) *TypedFuncType {
 	lparen := p.expect(token.LParen)
 
 	var params []*FuncParam
@@ -1959,16 +1969,15 @@ func (p *Parser) parseTypedFuncType() *TypedFuncType {
 
 	rparen := p.expect(token.RParen)
 
-	// Optional single return type. Any token that could start a type expression
-	// (identifier, selector) is treated as a result. If the next token is a
-	// statement boundary or block opener, there is no return type.
+	// Optional single return type. Only an identifier can start a result type
+	// today. A statement boundary or block opener means there is none.
 	var result Expr
 	if p.token == token.Ident {
 		result = p.parseTypeExpr()
 	}
 
 	return &TypedFuncType{
-		FuncPos: pos,
+		FuncPos: funcPos,
 		LParen:  lparen,
 		Params:  params,
 		VarArgs: varArgs,
@@ -1977,18 +1986,82 @@ func (p *Parser) parseTypedFuncType() *TypedFuncType {
 	}
 }
 
+// typedFuncAhead reports whether the parameter list starting at the current
+// '(' is a typed signature: it contains an explicit annotation (name Type or
+// name ...Type) or is followed by a result type. Bare identifier lists -
+// including a lone `...name` vararg - stay untyped so existing syntax keeps
+// its meaning.
+func (p *Parser) typedFuncAhead() bool {
+	if p.token != token.LParen {
+		return false
+	}
+	depth := 1
+	identInParam := false
+	namedEllipsis := false
+	typed := false
+
+	for i := 0; ; i++ {
+		info := p.peekAt(i)
+		switch info.tok {
+		case token.LParen:
+			depth++
+		case token.RParen:
+			depth--
+			if depth == 0 {
+				return typed || p.peekAt(i+1).tok == token.Ident
+			}
+		case token.Comma:
+			if depth == 1 {
+				identInParam = false
+				namedEllipsis = false
+			}
+		case token.Ellipsis:
+			if depth == 1 && identInParam {
+				namedEllipsis = true
+				typed = true
+			}
+		case token.Ident, token.Func:
+			if depth == 1 && identInParam && !namedEllipsis {
+				typed = true
+			}
+			if depth == 1 && info.tok == token.Ident {
+				identInParam = true
+			}
+		}
+	}
+}
+
+// funcTypeFromTyped derives the untyped parameter list used to compile the
+// body of a typed function. Unnamed parameters get hidden names (`:argN`)
+// that cannot collide with script identifiers.
+func funcTypeFromTyped(sig *TypedFuncType) *FuncType {
+	params := &IdentList{
+		LParen:  sig.LParen,
+		RParen:  sig.RParen,
+		VarArgs: sig.VarArgs,
+	}
+	for i, param := range sig.Params {
+		name := fmt.Sprintf(":arg%d", i)
+		if param.Name != nil {
+			name = param.Name.Name
+		}
+		params.List = append(params.List, &Ident{Name: name, NamePos: param.Pos()})
+	}
+	return &FuncType{FuncPos: sig.FuncPos, Params: params}
+}
+
 // parseTypedParamList parses a comma-separated list of typed function params.
 // Grammar accepted (per entry):
 //
 //	name Type           - named parameter
+//	a, b Type           - grouped names sharing a type
 //	Type                - unnamed (positional-only) parameter
 //	name ...Type        - named varargs (must be last)
 //	...Type             - unnamed varargs (must be last)
 //
-// Go allows `a, b int` (grouped names share a type); because this is
-// ambiguous without two-token lookahead in a dynamically-typed surface, we
-// require one name per type: `a int, b int`. This keeps parsing unambiguous
-// and still feels Go-like.
+// A comma-separated identifier list with no shared type is interpreted as
+// unnamed positional types (`func(int, string)`), preserving the original
+// grammar. A group only becomes names when a type follows it.
 func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 	var params []*FuncParam
 	varArgs := false
@@ -2003,29 +2076,39 @@ func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 			break
 		}
 
-		// First token must be an identifier, which is either the parameter
-		// name (followed by a type) or a type name (unnamed parameter).
 		if p.token != token.Ident {
 			p.errorExpected(p.pos, "parameter name or type")
 			return params, varArgs
 		}
 		first := p.parseIdent()
+		names := []*Ident{first}
 
-		// Is there a type following the first identifier?
-		//   name ... Type
-		//   name Type
+		// Collect grouped names: `a, b Type`. Only consume a comma when
+		// another identifier follows it, so `a, ...int` keeps its old meaning.
+		for p.token == token.Comma && p.peekAt(0).tok == token.Ident {
+			p.next() // comma
+			names = append(names, p.parseIdent())
+		}
+
 		switch p.token {
+		case token.Ident, token.Func:
+			typ := p.parseTypeExpr()
+			for _, name := range names {
+				params = append(params, &FuncParam{Name: name, Type: typ})
+			}
 		case token.Ellipsis:
 			p.next()
 			typ := p.parseTypeExpr()
-			params = append(params, &FuncParam{Name: first, Type: typ})
+			for _, name := range names {
+				params = append(params, &FuncParam{Name: name, Type: typ})
+			}
 			varArgs = true
-		case token.Ident, token.Func:
-			typ := p.parseTypeExpr()
-			params = append(params, &FuncParam{Name: first, Type: typ})
 		default:
-			// No type follows - `first` itself was the (unnamed) type.
-			params = append(params, &FuncParam{Type: first})
+			// No shared type follows: the identifiers are unnamed positional
+			// types (`func(int, string)`).
+			for _, name := range names {
+				params = append(params, &FuncParam{Type: name})
+			}
 		}
 
 		if varArgs || p.token != token.Comma {

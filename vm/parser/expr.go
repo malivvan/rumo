@@ -239,8 +239,9 @@ func (e *FloatLit) String() string {
 
 // FuncLit represents a function literal.
 type FuncLit struct {
-	Type *FuncType
-	Body *BlockStmt
+	Type  *FuncType
+	Typed *TypedFuncType // non-nil for a typed literal: func(a int) int { ... }
+	Body  *BlockStmt
 }
 
 func (e *FuncLit) exprNode() {}
@@ -256,6 +257,9 @@ func (e *FuncLit) End() Pos {
 }
 
 func (e *FuncLit) String() string {
+	if e.Typed != nil {
+		return e.Typed.String() + " " + e.Body.String()
+	}
 	return "func" + e.Type.Params.String() + " " + e.Body.String()
 }
 

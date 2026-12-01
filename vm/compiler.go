@@ -610,6 +610,16 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			c.emit(node, parser.OpSliceIndex)
 		}
 	case *parser.FuncLit:
+		// A typed literal is wrapped by its signature's UserType, so arguments
+		// and the result are validated at call time (same wrapper used by
+		// `var f func(...) R = ...`).
+		if node.Typed != nil {
+			ut, err := c.userTypeFromTypedFunc(node.Typed.String(), node.Typed)
+			if err != nil {
+				return c.errorf(node, "func: %v", err)
+			}
+			c.emit(node, parser.OpConstant, c.addConstant(ut))
+		}
 		c.enterScope()
 		c.functionDepth++
 		c.scopes[c.scopeIndex].fnName = c.pendingFnName
@@ -719,6 +729,9 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 				c.addConstant(compiledFunction), len(freeSymbols))
 		} else {
 			c.emit(node, parser.OpConstant, c.addConstant(compiledFunction))
+		}
+		if node.Typed != nil {
+			c.emit(node, parser.OpCall, 1, 0)
 		}
 	case *parser.ReturnStmt:
 		if c.functionDepth == 0 {
@@ -1940,7 +1953,7 @@ func (c *Compiler) compileFuncDecl(node *parser.FuncDeclStmt) error {
 	// Drive self-recursion detection and the defer/TCO warning exactly as the
 	// `name := func` assignment path does.
 	c.pendingFnName = name
-	err := c.Compile(&parser.FuncLit{Type: node.Type, Body: node.Body})
+	err := c.Compile(&parser.FuncLit{Type: node.Type, Typed: node.Typed, Body: node.Body})
 	c.pendingFnName = ""
 	if err != nil {
 		return err
