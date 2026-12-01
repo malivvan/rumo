@@ -568,6 +568,32 @@ func (s *VarStmt) String() string {
 	return out
 }
 
+// VarGroupStmt represents a grouped var declaration: var ( ... ).
+// It is sugar for a sequence of VarStmt declarations; Stmts holds the entries
+// (BadStmt on parse errors).
+type VarGroupStmt struct {
+	VarPos Pos
+	LParen Pos
+	RParen Pos
+	Stmts  []Stmt
+}
+
+func (s *VarGroupStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *VarGroupStmt) Pos() Pos { return s.VarPos }
+
+// End returns the position of first character immediately after the node.
+func (s *VarGroupStmt) End() Pos { return s.RParen + 1 }
+
+func (s *VarGroupStmt) String() string {
+	var parts []string
+	for _, st := range s.Stmts {
+		parts = append(parts, strings.TrimPrefix(st.String(), "var "))
+	}
+	return "var (" + strings.Join(parts, "; ") + ")"
+}
+
 // ReturnStmt represents a return statement.
 type ReturnStmt struct {
 	ReturnPos Pos

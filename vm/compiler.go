@@ -520,6 +520,12 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		return c.compileType(node)
 	case *parser.VarStmt:
 		return c.compileVarStmt(node)
+	case *parser.VarGroupStmt:
+		for _, stmt := range node.Stmts {
+			if err := c.Compile(stmt); err != nil {
+				return err
+			}
+		}
 	case *parser.Ident:
 		symbol, _, ok := c.symbolTable.Resolve(node.Name, false)
 		if !ok {

@@ -1785,8 +1785,7 @@ func untracep(p *Parser) {
 //	var name = expr
 //	var name Type = expr
 //	var a, b Type = expr1, expr2
-//
-// Grouped (`var ( ... )`) declarations are not supported yet.
+//	var ( ... )   // grouped declarations
 func (p *Parser) parseVarStmt() Stmt {
 	if p.trace {
 		defer untracep(tracep(p, "VarStmt"))
@@ -1794,12 +1793,36 @@ func (p *Parser) parseVarStmt() Stmt {
 
 	pos := p.expect(token.Var)
 
+	// Grouped declarations: var ( ... ).
 	if p.token == token.LParen {
-		p.error(p.pos, "grouped var declarations are not supported; declare each variable separately")
-		p.advance(stmtStart)
-		return &BadStmt{From: pos, To: p.pos}
+		lparen := p.pos
+		p.next()
+		var stmts []Stmt
+		for p.token != token.RParen && p.token != token.EOF {
+			if p.token == token.Semicolon {
+				p.next()
+				continue
+			}
+			stmts = append(stmts, p.parseVarSpec(pos))
+			p.expectSemi()
+		}
+		rparen := p.expect(token.RParen)
+		p.expectSemi()
+		return &VarGroupStmt{
+			VarPos: pos,
+			LParen: lparen,
+			RParen: rparen,
+			Stmts:  stmts,
+		}
 	}
 
+	spec := p.parseVarSpec(pos)
+	p.expectSemi()
+	return spec
+}
+
+// parseVarSpec parses one declaration entry (without its terminator).
+func (p *Parser) parseVarSpec(pos Pos) Stmt {
 	if p.token != token.Ident {
 		p.errorExpected(p.pos, "variable name")
 		p.advance(stmtStart)
@@ -1823,7 +1846,6 @@ func (p *Parser) parseVarStmt() Stmt {
 		values = p.parseExprList()
 	}
 
-	p.expectSemi()
 	return &VarStmt{
 		VarPos: pos,
 		Names:  names,

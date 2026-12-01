@@ -20,7 +20,8 @@
 | 1.1 Typed function declarations/literals | ✅ landed |
 | 2 Map comma-ok lookup | ✅ landed |
 | 3 Range over channels | ✅ landed |
-| Parts 4–7 | ⏳ pending |
+| 4 Grouped var declarations | ✅ landed |
+| Parts 5–7 | ⏳ pending |
 | Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
 | Part 10 semantic choices | ⏳ pending |
 
@@ -84,6 +85,11 @@ Notes / deviations found while implementing:
   on a channel cannot be used to observe unwinding: the routine's context is
   already cancelled, so the send fails with `ErrVMAborted`. Defer tests use the
   host `record` builtin instead.
+- **Part 4 implementation.** `VarGroupStmt` holds the entries as statements
+  (tolerating `BadStmt` on parse errors); the parser reads specs separated by
+  semicolons/newlines and the compiler expands them in order. Grouped imports
+  remain deferred (indistinguishable from `import("x")`), as documented in
+  `README.md`.
 
 ## Suggested sequence (implement in this order)
 

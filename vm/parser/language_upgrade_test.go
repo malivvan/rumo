@@ -347,10 +347,52 @@ func TestParseVarTypedFunc(t *testing.T) {
 	}
 }
 
-// TestParseVarGroupedRejected checks that grouped declarations produce a
-// parse error instead of being silently misparsed.
-func TestParseVarGroupedRejected(t *testing.T) {
-	expectParseError(t, `var ( x int )`)
+// TestParseVarGroup covers grouped var declarations.
+func TestParseVarGroup(t *testing.T) {
+	file := parseFile(t, "var (\n\tx int\n\ty = 2\n\tz\n)")
+	vg, ok := file.Stmts[0].(*VarGroupStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *VarGroupStmt", file.Stmts[0])
+	}
+	if len(vg.Stmts) != 3 {
+		t.Fatalf("got %d entries, want 3", len(vg.Stmts))
+	}
+	x := vg.Stmts[0].(*VarStmt)
+	if x.Names[0].Name != "x" || x.Type == nil || x.Type.String() != "int" || x.Values != nil {
+		t.Errorf("first entry = %v", x)
+	}
+	y := vg.Stmts[1].(*VarStmt)
+	if y.Names[0].Name != "y" || y.Type != nil || len(y.Values) != 1 {
+		t.Errorf("second entry = %v", y)
+	}
+	z := vg.Stmts[2].(*VarStmt)
+	if z.Names[0].Name != "z" || z.Type != nil || z.Values != nil {
+		t.Errorf("third entry = %v", z)
+	}
+	if vg.String() == "" {
+		t.Error("empty String()")
+	}
+
+	// Grouped names inside a group.
+	file = parseFile(t, `var ( a, b int )`)
+	vg = file.Stmts[0].(*VarGroupStmt)
+	if len(vg.Stmts) != 1 {
+		t.Fatalf("got %d entries, want 1", len(vg.Stmts))
+	}
+	ab := vg.Stmts[0].(*VarStmt)
+	if len(ab.Names) != 2 || ab.Names[0].Name != "a" || ab.Names[1].Name != "b" {
+		t.Errorf("grouped names = %v", ab.Names)
+	}
+
+	// A group inside a function body.
+	file = parseFile(t, `func f() { var ( x int ) }`)
+	fd := file.Stmts[0].(*FuncDeclStmt)
+	if _, ok := fd.Body.Stmts[0].(*VarGroupStmt); !ok {
+		t.Errorf("body statement is %T, want *VarGroupStmt", fd.Body.Stmts[0])
+	}
+
+	// Malformed entries are still parse errors.
+	expectParseError(t, `var ( x int; = 2 )`)
 }
 
 // TestParseDefineStillWorks is a regression test for :=.

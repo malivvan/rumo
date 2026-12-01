@@ -243,8 +243,18 @@ n = "no"              // runtime type error: want int
 ```
 
 Function variables are checked on every call: argument types, arity and the
-declared result type are all enforced. Grouped `var ( ... )` declarations are
-not supported yet.
+declared result type are all enforced. Grouped declarations are supported:
+
+```golang
+var (
+	x int
+	y = 2
+	z
+)
+```
+
+Grouped `import ( ... )` remains unavailable: `import ( "x" )` is the
+expression form; use one `import "x"` per module.
 
 ### Structs and type declarations
 
