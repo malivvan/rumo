@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/malivvan/rumo/vm/parser"
 )
@@ -135,26 +136,40 @@ func verifyFunction(b *Bytecode, fn *CompiledFunction, opts VerifyOptions, requi
 		return nil
 	}
 
-	decoded := make(map[int]decodedInstr)
-	starts := make(map[int]bool)
+	// Instructions are decoded once, in program order. A slice keeps the
+	// verification deterministic (no map iteration) and needs no second
+	// starts map: membership is a binary search on pos.
+	instrs := make([]decodedInstr, 0, len(fn.Instructions)/2)
 	for ip := 0; ip < len(fn.Instructions); {
 		op := parser.Opcode(fn.Instructions[ip])
 		operands, read, err := parser.ReadOperandsChecked(op, fn.Instructions[ip+1:])
 		if err != nil {
 			return fmt.Errorf("%w: %s at %d: %v", ErrInvalidBytecode, label, ip, err)
 		}
-		decoded[ip] = decodedInstr{pos: ip, op: op, operands: operands, length: 1 + read}
-		starts[ip] = true
+		instrs = append(instrs, decodedInstr{
+			pos: ip, op: op, operands: operands, length: 1 + read,
+		})
 		ip += 1 + read
 	}
 
-	for _, in := range decoded {
+	for _, in := range instrs {
 		if err := verifyOperands(b, fn, in, opts, requiredFree, label); err != nil {
 			return err
 		}
 	}
 
-	return verifyStack(fn, decoded, starts, opts, label)
+	return verifyStack(fn, instrs, opts, label)
+}
+
+// findInstr returns the decoded instruction starting at pos. Instructions are
+// stored in program order, so a binary search distinguishes an instruction
+// boundary from a position in the middle of an instruction.
+func findInstr(instrs []decodedInstr, pos int) (decodedInstr, bool) {
+	i := sort.Search(len(instrs), func(i int) bool { return instrs[i].pos >= pos })
+	if i < len(instrs) && instrs[i].pos == pos {
+		return instrs[i], true
+	}
+	return decodedInstr{}, false
 }
 
 func verifyOperands(b *Bytecode, fn *CompiledFunction, in decodedInstr, opts VerifyOptions, requiredFree map[*CompiledFunction]int, label string) error {
@@ -262,19 +277,23 @@ func verifyOperands(b *Bytecode, fn *CompiledFunction, in decodedInstr, opts Ver
 	return nil
 }
 
-func verifyStack(fn *CompiledFunction, decoded map[int]decodedInstr, starts map[int]bool, opts VerifyOptions, label string) error {
+func verifyStack(fn *CompiledFunction, instrs []decodedInstr, opts VerifyOptions, label string) error {
 	type verifyItem struct {
 		pos int
 		st  verifyState
 	}
 	states := make(map[int]verifyState)
-	queue := make([]verifyItem, 0, len(decoded))
+	queue := make([]verifyItem, 0, len(instrs))
 
 	enqueue := func(pos int, st verifyState) error {
 		if pos == len(fn.Instructions) {
 			return nil
 		}
-		if pos < 0 || pos >= len(fn.Instructions) || !starts[pos] {
+		if pos < 0 || pos >= len(fn.Instructions) {
+			return fmt.Errorf("%w: %s: branch target %d is not an instruction boundary",
+				ErrInvalidBytecode, label, pos)
+		}
+		if _, ok := findInstr(instrs, pos); !ok {
 			return fmt.Errorf("%w: %s: branch target %d is not an instruction boundary",
 				ErrInvalidBytecode, label, pos)
 		}
@@ -306,7 +325,7 @@ func verifyStack(fn *CompiledFunction, decoded map[int]decodedInstr, starts map[
 	for qi := 0; qi < len(queue); qi++ {
 		pos := queue[qi].pos
 		st := queue[qi].st
-		in, ok := decoded[pos]
+		in, ok := findInstr(instrs, pos)
 		if !ok {
 			return fmt.Errorf("%w: %s: missing instruction at %d", ErrInvalidBytecode, label, pos)
 		}

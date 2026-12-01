@@ -35,7 +35,8 @@
 | 4.2 `is_*` predicate table | ✅ landed |
 | 4.3 Shared slice-index helper | ✅ landed |
 | 4.4 Iterator boilerplate | ✅ landed |
-| 5.x | ⏳ pending |
+| 5.1 Verifier decode slice | ✅ landed |
+| 5.2 Verifier operand scratch | ⏸ deferred |
 
 Notes / deviations found while implementing:
 
@@ -93,6 +94,16 @@ Notes / deviations found while implementing:
   `IsFalsy`/`Equals`/`Next`; the concrete iterators only add their data plus
   `TypeName`, `String`, `Key`, `Value` and `Copy`. Each type keeps its own
   `String()` so the observable `"<array-iterator>"`-style names do not change.
+- **5.1 single ordered slice + binary search.** `verifyFunction` now decodes
+  instructions once into a `[]decodedInstr` in program order and `verifyStack`
+  locates boundaries with `findInstr` (binary search) instead of two maps.
+  This removes both per-function maps and makes operand verification iterate
+  deterministically.
+- **5.2 deferred.** `collectFreeRequirements` still uses
+  `ReadOperandsChecked` (one small slice per instruction), but verification is
+  decode-time only and is not on the run loop; inlining operand reads there
+  would add duplicated decoding logic for no runtime benefit. Revisit only if
+  profiling shows verifier allocations matter.
 
 ## Scope and ground rules
 
