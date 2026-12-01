@@ -471,7 +471,7 @@ Line comments start with `//`, block comments are wrapped in `/* ... */`.
 
 | Group | Builtins |
 |:--|:--|
-| Collections | `len`, `copy`, `append`, `delete`, `splice` |
+| Collections | `len`, `cap`, `copy`, `append`, `delete`, `splice` |
 | Conversions | `string`, `int`, `int8`, `int16`, `int32`, `int64`, `uint`, `uint8`, `uint16`, `uint64`, `byte`, `bool`, `float`, `float32`, `float64`, `double`, `char`, `rune`, `bytes`, `error`, `array`, `map` |
 | Predicates | the `is_*` functions listed under [values and types](#values-and-types) |
 | Formatting | `format`, `type_name` |
@@ -480,7 +480,10 @@ Line comments start with `//`, block comments are wrapped in `/* ... */`.
 
 `append` and `splice` return or mutate arrays, `delete` removes map keys, `range`
 builds an iterable range object, `args` exposes the script arguments, and
-`freeze`/`melt` toggle immutability of arrays and maps.
+`freeze`/`melt` toggle immutability of arrays and maps. `cap` reports an
+array/string/bytes length or a channel's buffer capacity (arrays expose no
+spare capacity). `copy(x)` copies the value; `make` is not provided - create
+channels with `chan(n)`.
 
 ### Format verbs
 
@@ -549,6 +552,9 @@ Differences worth knowing for the newer syntax:
 - **`import "x"` binds through the module map** (or the script filesystem),
   using the last path component as the name. It does not implement Go package
   paths, and grouped imports are not supported.
+- **Collection helpers differ.** `cap` reports an array/string/bytes length
+  (or a channel's buffer capacity); `copy(x)` deep-copies a value rather than
+  copying between slices like Go's `copy(dst, src)`; there is no `make`.
 - **`const` is a restricted compile-time binding.** There is no `iota` and no
   typed constants; initializers are folded from literals, other constants and
   unary/binary operators only (integer arithmetic is Go's normal 64-bit

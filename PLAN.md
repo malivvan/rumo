@@ -23,7 +23,8 @@
 | 4 Grouped var declarations | ✅ landed |
 | 5 Positional struct literals | ✅ landed |
 | 6 const declarations | ✅ landed |
-| 7 cap/collection helpers | ⏳ pending |
+| 7 cap/collection helpers | ✅ landed |
+| Parts 8/9 design projects | ⏳ decision requested (not skipped) |
 | Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
 | Part 10 semantic choices | ⏳ pending |
 
@@ -110,6 +111,10 @@ Notes / deviations found while implementing:
   enforced on single, tuple, two-result, select and iterator-reassignment
   paths. `:=` on a const in the same block reports "cannot assign to constant";
   shadowing in an inner block defines a new variable (documented, Go-like).
+- **Part 7 implementation.** `cap(x)` supports arrays (length: rumo arrays expose
+  no spare capacity), strings/bytes (length) and channels (buffer capacity via
+  a new `ChanCore.Cap`). `make` stays deferred until typed collections land;
+  `copy` keeps its value-copy behaviour. Both are documented in `README.md`.
 
 ## Suggested sequence (implement in this order)
 

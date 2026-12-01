@@ -34,6 +34,8 @@ type ChanCore interface {
 	Recv2(ctx context.Context) (Object, bool, error)
 	Close() error
 	ID() int64
+	// Cap reports the channel's buffer capacity.
+	Cap() int
 }
 
 // nextChanID hands out unique chan ids within the running process.
@@ -63,6 +65,9 @@ func (c *Chan) ID() int64 { return c.id }
 
 // Core returns the underlying core. Mostly useful for tests.
 func (c *Chan) Core() ChanCore { return c.core }
+
+// Cap returns the channel's buffer capacity (0 for an unbuffered channel).
+func (c *Chan) Cap() int { return c.core.Cap() }
 
 // TypeName returns "chan".
 func (c *Chan) TypeName() string { return "chan" }
@@ -187,6 +192,8 @@ type LocalChanCore struct {
 }
 
 func (l *LocalChanCore) ID() int64 { return l.id }
+
+func (l *LocalChanCore) Cap() int { return cap(l.oc.ch) }
 
 func (l *LocalChanCore) Send(ctx context.Context, val Object) error {
 	_, err := l.oc.send(ctx, val)

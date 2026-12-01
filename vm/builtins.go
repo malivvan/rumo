@@ -209,6 +209,9 @@ func init() {
 	// close(ch) is the script-visible way to close a channel; channels no
 	// longer expose send/recv/close methods.
 	addBuiltinFunction("close", builtinClose)
+
+	// cap(x) reports array/string/bytes length or a channel's buffer capacity.
+	addBuiltinFunction("cap", builtinCap)
 }
 
 // GetAllBuiltinFunctions returns all builtin function objects.
@@ -249,6 +252,34 @@ func builtinLen(ctx context.Context, args ...Object) (Object, error) {
 		return nil, ErrInvalidArgumentType{
 			Name:     "first",
 			Expected: "array/string/bytes/map",
+			Found:    arg.TypeName(),
+		}
+	}
+}
+
+// cap(x) reports an array/string/bytes length or a channel's buffer capacity.
+// Arrays are dynamic slices with no exposed spare capacity, so their cap is
+// their length.
+func builtinCap(ctx context.Context, args ...Object) (Object, error) {
+	if len(args) != 1 {
+		return nil, ErrWrongNumArguments
+	}
+	switch arg := args[0].(type) {
+	case *Array:
+		arg.mu.RLock()
+		n := len(arg.Value)
+		arg.mu.RUnlock()
+		return NewInt(int64(n)), nil
+	case *Chan:
+		return NewInt(int64(arg.Cap())), nil
+	case *String:
+		return NewInt(int64(len(arg.Value))), nil
+	case *Bytes:
+		return NewInt(int64(len(arg.Value))), nil
+	default:
+		return nil, ErrInvalidArgumentType{
+			Name:     "first",
+			Expected: "array/chan/string/bytes",
 			Found:    arg.TypeName(),
 		}
 	}
