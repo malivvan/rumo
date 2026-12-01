@@ -196,3 +196,82 @@ func TestForRangeStringForm(t *testing.T) {
 		}
 	}
 }
+
+// TestParseStructLit covers TypeName{...} struct literals.
+func TestParseStructLit(t *testing.T) {
+	file := parseFile(t, `Point{x: 1, y: 2}`)
+	es, ok := file.Stmts[0].(*ExprStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *ExprStmt", file.Stmts[0])
+	}
+	sl, ok := es.Expr.(*StructLit)
+	if !ok {
+		t.Fatalf("expression is %T, want *StructLit", es.Expr)
+	}
+	if sl.TypeName.Name != "Point" {
+		t.Errorf("type = %q, want Point", sl.TypeName.Name)
+	}
+	if len(sl.Elements) != 2 {
+		t.Fatalf("got %d elements, want 2", len(sl.Elements))
+	}
+	if sl.Elements[0].Key != "x" || sl.Elements[1].Key != "y" {
+		t.Errorf("keys = %q, %q; want x, y", sl.Elements[0].Key, sl.Elements[1].Key)
+	}
+	if got, want := sl.String(), "Point{x: 1, y: 2}"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+
+	// Empty literal.
+	file = parseFile(t, `Point{}`)
+	sl = file.Stmts[0].(*ExprStmt).Expr.(*StructLit)
+	if len(sl.Elements) != 0 {
+		t.Errorf("empty literal has %d elements", len(sl.Elements))
+	}
+
+	// Nested literal as a field value.
+	file = parseFile(t, `Rect{tl: Point{x: 1}, br: Point{y: 2}}`)
+	sl = file.Stmts[0].(*ExprStmt).Expr.(*StructLit)
+	if _, ok := sl.Elements[0].Value.(*StructLit); !ok {
+		t.Errorf("nested field value is %T, want *StructLit", sl.Elements[0].Value)
+	}
+}
+
+// TestParseStructLitHeaders checks struct literals in init statements while
+// `{` in conditions still opens the block.
+func TestParseStructLitHeaders(t *testing.T) {
+	file := parseFile(t, `if p := Point{x: 1}; p.x > 0 { }`)
+	ifs, ok := file.Stmts[0].(*IfStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *IfStmt", file.Stmts[0])
+	}
+	as, ok := ifs.Init.(*AssignStmt)
+	if !ok {
+		t.Fatalf("init is %T, want *AssignStmt", ifs.Init)
+	}
+	if _, ok := as.RHS[0].(*StructLit); !ok {
+		t.Errorf("init RHS is %T, want *StructLit", as.RHS[0])
+	}
+
+	file = parseFile(t, `for p := Point{x: 1}; p.x > 0; p = p { }`)
+	fs, ok := file.Stmts[0].(*ForStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *ForStmt", file.Stmts[0])
+	}
+	if _, ok := fs.Init.(*AssignStmt).RHS[0].(*StructLit); !ok {
+		t.Errorf("for init RHS is %T, want *StructLit", fs.Init.(*AssignStmt).RHS[0])
+	}
+
+	// Regression: a bare identifier in a condition is not a struct literal.
+	file = parseFile(t, `if x { }`)
+	if ifs := file.Stmts[0].(*IfStmt); ifs.Cond == nil {
+		t.Error("missing condition")
+	}
+	file = parseFile(t, `for x { }`)
+	if fs := file.Stmts[0].(*ForStmt); fs.Cond == nil || fs.Body == nil {
+		t.Error("for x { } did not parse as condition + block")
+	}
+	file = parseFile(t, `switch x { case 1: }`)
+	if _, ok := file.Stmts[0].(*SwitchStmt); !ok {
+		t.Errorf("statement is %T, want *SwitchStmt", file.Stmts[0])
+	}
+}

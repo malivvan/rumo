@@ -402,7 +402,13 @@ func (p *Parser) parseOperand() Expr {
 
 	switch p.token {
 	case token.Ident:
-		return p.parseIdent()
+		ident := p.parseIdent()
+		// `TypeName{...}` is a struct literal, but only inside an expression:
+		// in a control-clause header a '{' opens the block instead.
+		if p.token == token.LBrace && p.exprLevel >= 0 {
+			return p.parseStructLit(ident)
+		}
+		return ident
 	case token.Int:
 		v, err := strconv.ParseInt(p.tokenLit, 0, 64)
 		if err != nil {
@@ -822,7 +828,7 @@ func (p *Parser) tryParseForRange(pos Pos) *ForRangeStmt {
 			return nil // range(...) call
 		}
 		p.next() // consume 'range'
-		iterable := p.parseExpr()
+		iterable := p.parseHeaderExpr()
 		return &ForRangeStmt{ForPos: pos, Tok: token.Define, Iterable: iterable}
 	}
 
@@ -834,7 +840,7 @@ func (p *Parser) tryParseForRange(pos Pos) *ForRangeStmt {
 			tok := p.token
 			p.next() // ':=' or '='
 			p.next() // 'range'
-			iterable := p.parseExpr()
+			iterable := p.parseHeaderExpr()
 			return &ForRangeStmt{
 				ForPos:   pos,
 				Key:      key,
@@ -866,7 +872,7 @@ func (p *Parser) tryParseForRange(pos Pos) *ForRangeStmt {
 		tok := p.token
 		p.next() // ':=' or '='
 		p.next() // 'range'
-		iterable := p.parseExpr()
+		iterable := p.parseHeaderExpr()
 		return &ForRangeStmt{
 			ForPos:   pos,
 			Key:      key,
@@ -877,6 +883,16 @@ func (p *Parser) tryParseForRange(pos Pos) *ForRangeStmt {
 	}
 
 	return nil
+}
+
+// parseHeaderExpr parses an expression in a control-clause position where a
+// following '{' opens a block rather than a struct literal.
+func (p *Parser) parseHeaderExpr() Expr {
+	prev := p.exprLevel
+	p.exprLevel = -1
+	x := p.parseExpr()
+	p.exprLevel = prev
+	return x
 }
 
 func (p *Parser) parseForStmt() Stmt {
@@ -905,12 +921,19 @@ func (p *Parser) parseForStmt() Stmt {
 	}
 
 	prevLevel := p.exprLevel
-	p.exprLevel = -1
+	if p.assignmentHeaderAhead() {
+		p.exprLevel = 0
+	} else {
+		p.exprLevel = -1
+	}
 
 	var s1 Stmt
 	if p.token != token.Semicolon { // skipping init
 		s1 = p.parseSimpleStmt(true)
 	}
+
+	// Condition / post statements: a '{' opens the loop body.
+	p.exprLevel = -1
 
 	// for _ in seq {}            or
 	// for value in seq {}        or
@@ -1022,12 +1045,17 @@ func (p *Parser) parseSwitchStmt() Stmt {
 
 	if p.token != token.LBrace {
 		prevLevel := p.exprLevel
-		p.exprLevel = -1
+		if p.assignmentHeaderAhead() {
+			p.exprLevel = 0
+		} else {
+			p.exprLevel = -1
+		}
 
 		var s1 Stmt
 		if p.token != token.Semicolon {
 			s1 = p.parseSimpleStmt(false)
 		}
+		p.exprLevel = -1
 		if p.token == token.Semicolon {
 			// init; tag
 			p.next()
@@ -1182,12 +1210,21 @@ func (p *Parser) parseIfHeader() (init Stmt, cond Expr) {
 	}
 
 	outer := p.exprLevel
-	p.exprLevel = -1
+	if p.assignmentHeaderAhead() {
+		// The header starts with an init statement; allow struct literals in
+		// its right-hand side (`if p := Point{x: 1}; p.x > 0 { ... }`).
+		p.exprLevel = 0
+	} else {
+		p.exprLevel = -1
+	}
 	if p.token == token.Semicolon {
 		p.error(p.pos, "missing init in if statement")
 		return
 	}
 	init = p.parseSimpleStmt(false)
+
+	// The condition itself must not consume a '{' as a struct literal.
+	p.exprLevel = -1
 
 	var condStmt Stmt
 	switch p.token {
@@ -1461,6 +1498,63 @@ func (p *Parser) parseMapLit() *MapLit {
 		LBrace:   lbrace,
 		RBrace:   rbrace,
 		Elements: elements,
+	}
+}
+
+// parseStructLit parses the `{ key: value, ... }` tail of a struct literal.
+// The type-name identifier has already been consumed. Elements reuse
+// MapElementLit; the compiler rejects computed keys.
+func (p *Parser) parseStructLit(typeName *Ident) Expr {
+	if p.trace {
+		defer untracep(tracep(p, "StructLit"))
+	}
+
+	lbrace := p.expect(token.LBrace)
+	p.exprLevel++
+
+	var elements []*MapElementLit
+	for p.token != token.RBrace && p.token != token.EOF {
+		elements = append(elements, p.parseMapElementLit())
+
+		if !p.expectComma(token.RBrace, "struct field") {
+			break
+		}
+	}
+
+	p.exprLevel--
+	rbrace := p.expect(token.RBrace)
+	return &StructLit{
+		TypeName: typeName,
+		LBrace:   lbrace,
+		RBrace:   rbrace,
+		Elements: elements,
+	}
+}
+
+// assignmentHeaderAhead reports whether the tokens starting at the current
+// identifier form an assignment/short-declaration list (`a := ...`,
+// `a, b = ...`) rather than an expression. In a control-clause header that
+// pattern can only be an init statement, so the parser may allow composite
+// and struct literals in its right-hand side while still treating a bare `{`
+// in the condition as the block opener.
+func (p *Parser) assignmentHeaderAhead() bool {
+	if p.token != token.Ident {
+		return false
+	}
+	off := 0 // peek offset of the token after the current identifier
+	for {
+		switch p.peekAt(off).tok {
+		case token.Define, token.Assign:
+			return true
+		case token.Comma:
+			off++
+			if p.peekAt(off).tok != token.Ident {
+				return false
+			}
+			off++
+		default:
+			return false
+		}
 	}
 }
 

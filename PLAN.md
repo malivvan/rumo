@@ -17,7 +17,7 @@
 |---------|--------|
 | 1. Named functions | ✅ landed |
 | 2. Go-style `range` | ✅ landed |
-| 3. Struct literals | ⏳ pending |
+| 3. Struct literals | ✅ landed |
 | 4. `var` / typed signatures | ⏳ pending |
 | 5. Channel operators | ⏳ pending |
 | 6. Go-style imports | ⏳ pending |
@@ -42,6 +42,16 @@ Notes / deviations found while implementing:
   as init) parsing exactly as before. The coexistence test therefore uses
   `for i, v := range range(2, 5)`, and its values are `(0,2),(1,3),(2,4)` -
   `RangeObject` iterates its 0-based index as the key, not the range value.
+- **Struct literals in control-clause headers.** The plan asks for
+  `if p := Point{x: 1}; p.x > 0 { }` and the equivalent `for` header to parse,
+  while also gating `Ident {` on `exprLevel >= 0`. These two demands conflict
+  for the condition (where `{` opens the block). Resolution: the header is
+  parsed with `exprLevel = 0` **only when it begins with an assignment**
+  (`a := ...` / `a, b = ...`), which can only be an init statement; the
+  condition/tag is then parsed with the usual `-1` gate. Go itself rejects
+  `if p := Point{1}; ...` without parentheses, so this is a deliberate
+  additive extension. A struct literal as a bare condition (`if Point{x:1} {`)
+  and as a range/for-in iterable still requires parentheses.
 
 
 ---

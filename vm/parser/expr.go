@@ -457,6 +457,38 @@ func (e *MapLit) String() string {
 	return "{" + strings.Join(elements, ", ") + "}"
 }
 
+// StructLit represents a struct literal: TypeName{key: value, ...}.
+//
+// Only named fields are supported; omitted fields take their zero value when
+// the literal is constructed (Point{x: 1} leaves y as 0). The literal lowers
+// to the existing `TypeName({key: value, ...})` constructor call.
+type StructLit struct {
+	TypeName *Ident
+	LBrace   Pos
+	Elements []*MapElementLit
+	RBrace   Pos
+}
+
+func (e *StructLit) exprNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (e *StructLit) Pos() Pos {
+	return e.TypeName.Pos()
+}
+
+// End returns the position of first character immediately after the node.
+func (e *StructLit) End() Pos {
+	return e.RBrace + 1
+}
+
+func (e *StructLit) String() string {
+	var elements []string
+	for _, m := range e.Elements {
+		elements = append(elements, m.String())
+	}
+	return e.TypeName.Name + "{" + strings.Join(elements, ", ") + "}"
+}
+
 // ParenExpr represents a parenthesis wrapped expression.
 type ParenExpr struct {
 	Expr   Expr

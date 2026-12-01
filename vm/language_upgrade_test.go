@@ -164,3 +164,71 @@ for i := range [1, 2] {
 func TestForRangeErrors(t *testing.T) {
 	expectError(t, `for k, v = range [1] { }`, nil, "unresolved reference")
 }
+
+// TestStructLiterals covers TypeName{...} construction.
+func TestStructLiterals(t *testing.T) {
+	expectRun(t, `
+type Point struct { x, y int }
+p := Point{x: 1, y: 2}
+out = [p.x, p.y]`, nil, ARR{1, 2})
+
+	// Missing fields take their zero value.
+	expectRun(t, `
+type Point struct { x, y int }
+p := Point{x: 1}
+out = [p.x, p.y]`, nil, ARR{1, 0})
+
+	// Nested structs.
+	expectRun(t, `
+type Point struct { x, y int }
+type Rect struct { tl, br Point }
+r := Rect{tl: Point{x: 1, y: 2}, br: Point{x: 3}}
+out = [r.tl.x, r.tl.y, r.br.x, r.br.y]`, nil, ARR{1, 2, 3, 0})
+
+	// Instance equality.
+	expectRun(t, `
+type Point struct { x, y int }
+p := Point{x: 1, y: 2}
+q := Point{x: 1, y: 2}
+out = p == q`, nil, true)
+
+	// Struct literals work in init statements and as call arguments.
+	expectRun(t, `
+type Point struct { x, y int }
+func norm(p) { return p.x + p.y }
+out = 0
+if p := Point{x: 4, y: 5}; p.x > 0 { out = norm(p) }`, nil, 9)
+
+	// Empty literal yields an all-zero instance.
+	expectRun(t, `
+type Point struct { x, y int }
+p := Point{}
+out = [p.x, p.y]`, nil, ARR{0, 0})
+}
+
+// TestStructLiteralErrors covers invalid literals.
+func TestStructLiteralErrors(t *testing.T) {
+	expectError(t, `
+type Point struct { x, y int }
+Point{x: 1, z: 3}`, nil, "unknown field")
+
+	expectError(t, `
+type Point struct { x, y int }
+Point{x: "s"}`, nil, "type mismatch")
+
+	expectError(t, `
+type MyInt int
+MyInt{}`, nil, "is not a struct type")
+
+	expectError(t, `Bogus{x: 1}`, nil, "unresolved type")
+
+	expectError(t, `
+type Point struct { x, y int }
+k := "x"
+Point{k: 1}`, nil, "unknown field")
+
+	expectError(t, `
+type Point struct { x, y int }
+k := "x"
+Point{(k): 1}`, nil, "field name must be an identifier")
+}

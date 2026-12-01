@@ -556,6 +556,8 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			}
 		}
 		c.emit(node, parser.OpMap, len(node.Elements)*2)
+	case *parser.StructLit:
+		return c.compileStructLit(node)
 
 	case *parser.SelectorExpr: // selector on RHS side
 		if err := c.Compile(node.Expr); err != nil {
@@ -1435,6 +1437,53 @@ func (c *Compiler) collectFuncNames(file *parser.File) {
 		}
 		c.predeclaredFuncs[name] = c.symbolTable.Define(name)
 	}
+}
+
+// compileStructLit lowers `Point{x: 1, y: 2}` to the existing constructor call
+// `Point({x: 1, y: 2})`, reusing UserType.callStruct for field validation,
+// unknown-field rejection and zero-filling. Only declared struct types are
+// accepted; anything else is a compile error.
+func (c *Compiler) compileStructLit(node *parser.StructLit) error {
+	name := node.TypeName.Name
+	if !c.knownTypes[name] {
+		return c.errorf(node, "unresolved type '%s'", name)
+	}
+	if !c.knownStructs[name] {
+		return c.errorf(node, "type '%s' is not a struct type", name)
+	}
+	symbol, _, ok := c.symbolTable.Resolve(name, false)
+	if !ok {
+		return c.errorf(node, "unresolved reference '%s'", name)
+	}
+
+	switch symbol.Scope {
+	case ScopeGlobal:
+		c.emit(node, parser.OpGetGlobal, symbol.Index)
+	case ScopeLocal:
+		c.emit(node, parser.OpGetLocal, symbol.Index)
+	case ScopeBuiltin:
+		c.emit(node, parser.OpGetBuiltin, symbol.Index)
+	case ScopeFree:
+		c.emit(node, parser.OpGetFree, symbol.Index)
+	default:
+		return c.errorf(node, "invalid symbol scope: %s", symbol.Scope)
+	}
+
+	for _, elt := range node.Elements {
+		if elt.KeyExpr != nil {
+			return c.errorf(elt, "struct literal field name must be an identifier or string, got %q", elt.KeyExpr.String())
+		}
+		if len(elt.Key) > c.stringLimit() {
+			return c.error(node, ErrStringLimit)
+		}
+		c.emit(elt, parser.OpConstant, c.addConstant(&String{Value: elt.Key}))
+		if err := c.Compile(elt.Value); err != nil {
+			return err
+		}
+	}
+	c.emit(node, parser.OpMap, len(node.Elements)*2)
+	c.emit(node, parser.OpCall, 1, 0)
+	return nil
 }
 
 func (c *Compiler) compileLogical(node *parser.BinaryExpr) error {
@@ -2881,6 +2930,9 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 	}
 
 	c.knownTypes[name] = true
+	if ut.Kind == UserTypeStruct {
+		c.knownStructs[name] = true
+	}
 	c.emit(node, parser.OpConstant, c.addConstant(ut))
 
 	_, depth, exists := c.symbolTable.Resolve(name, false)
