@@ -19,11 +19,8 @@ import (
 // backed by a Go channel and never travel across process/worker boundaries.
 type Chan struct {
 	ObjectImpl
-	id      int64
-	core    ChanCore
-	sendFn  *BuiltinFunction
-	recvFn  *BuiltinFunction
-	closeFn *BuiltinFunction
+	id   int64
+	core ChanCore
 }
 
 // ChanCore is the abstract backing for a Chan. LocalChanCore is the only
@@ -52,17 +49,13 @@ func NewLocalChan(buf int) *Chan {
 		buf = 0
 	}
 	id := newChanID()
-	c := &Chan{
+	return &Chan{
 		id: id,
 		core: &LocalChanCore{
 			id: id,
 			oc: &objchan{ch: make(chan Object, buf)},
 		},
 	}
-	c.sendFn = &BuiltinFunction{Name: "chan.send", Value: c.scriptSend}
-	c.recvFn = &BuiltinFunction{Name: "chan.recv", Value: c.scriptRecv}
-	c.closeFn = &BuiltinFunction{Name: "chan.close", Value: c.scriptClose}
-	return c
 }
 
 // ID returns the chan's unique id.
@@ -89,54 +82,25 @@ func (c *Chan) Equals(other Object) bool {
 	return false
 }
 
-// IndexGet exposes the script-visible methods. Returns BuiltinFunction values
-// that close over the Chan's core, so `c.send(v)` and `c.recv()` work as
-// before.
-func (c *Chan) IndexGet(index Object) (Object, error) {
-	name, ok := index.(*String)
-	if !ok {
-		return nil, ErrNotIndexable
-	}
-	switch name.Value {
-	case "send":
-		return c.sendFn, nil
-	case "recv":
-		return c.recvFn, nil
-	case "close":
-		return c.closeFn, nil
-	}
-	return UndefinedValue, nil
-}
-
-func (c *Chan) scriptSend(ctx context.Context, args ...Object) (Object, error) {
+// builtinClose closes a channel. It replaces the former ch.close() method so
+// that channels expose only the operator API (ch <- v, <-ch) plus this
+// builtin. Closing an already-closed channel returns an error.
+func builtinClose(ctx context.Context, args ...Object) (Object, error) {
 	if len(args) != 1 {
 		return nil, ErrWrongNumArguments
 	}
-	if err := c.core.Send(ctx, args[0]); err != nil {
+	ch, ok := args[0].(*Chan)
+	if !ok {
+		return nil, ErrInvalidArgumentType{
+			Name:     "first",
+			Expected: "chan",
+			Found:    args[0].TypeName(),
+		}
+	}
+	if err := ch.core.Close(); err != nil {
 		return nil, err
 	}
-	return nil, nil
-}
-
-func (c *Chan) scriptRecv(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 0 {
-		return nil, ErrWrongNumArguments
-	}
-	val, err := c.core.Recv(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if val == nil {
-		return UndefinedValue, nil
-	}
-	return val, nil
-}
-
-func (c *Chan) scriptClose(ctx context.Context, args ...Object) (Object, error) {
-	if len(args) != 0 {
-		return nil, ErrWrongNumArguments
-	}
-	return nil, c.core.Close()
+	return UndefinedValue, nil
 }
 
 // LocalChanCore is the in-process backing for a Chan. It re-uses the

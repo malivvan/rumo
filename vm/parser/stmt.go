@@ -188,8 +188,8 @@ func (s *EmptyStmt) String() string {
 
 // SendStmt represents a channel send statement: `ch <- v`.
 //
-// Send is a statement, not an expression: it produces no value. The
-// expression form `ch.send(v)` remains available and yields an error value.
+// Send is a statement, not an expression: it produces no value. Sending on a
+// closed channel is a runtime error.
 type SendStmt struct {
 	Chan  Expr
 	Arrow Pos
@@ -694,9 +694,10 @@ func (s *SelectStmt) String() string {
 // statement.  When Comm is nil, the clause is the `default` clause; otherwise
 // Comm is one of:
 //
-//   - *ExprStmt    wrapping `ch.recv()` or `ch.send(v)`
-//   - *AssignStmt  whose RHS is `ch.recv()` and whose LHS is one or two
-//     identifiers (`v := ch.recv()` or `v, ok := ch.recv()`)
+//   - *ExprStmt    wrapping `<-ch` (receive and discard)
+//   - *SendStmt    `ch <- v`
+//   - *AssignStmt  whose RHS is `<-ch` and whose LHS is one or two identifiers
+//     (`v := <-ch` or `v, ok := <-ch`)
 type CommClause struct {
 	CasePos Pos
 	Comm    Stmt // nil ⇒ default

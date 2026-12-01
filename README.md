@@ -14,9 +14,11 @@ machine, with routines and channels for concurrent scripts.
 - **Sandboxed** Every privileged `os`/`sys` operation is denied unless the
   host grants it, and allocation/recursion budgets are enforced by the VM rather
   than trusted to the script.
-- **Go-like** Closures, first-class functions, arrays/maps/structs, routines
-  (`go`), channels and `select`, `defer`, `switch`, `goto`, tuple assignment
-  and compile-time type checking.
+- **Go-like** Closures, named functions, arrays/maps/structs, routines (`go`),
+  channels and `select`, `defer`, `switch`, `goto`, tuple assignment, `range`
+  loops, channel operators and imports. Type declarations get compile-time
+  *structural* checks (names and signatures must be well formed) plus
+  *runtime* checks (typed `var`s and function wrappers validate values).
 - **Pure Go** No cgo and no JIT, so the same VM runs on `js/wasm` and 32-bit
   targets.
 - **TinyGo** The VM and standard library compile with TinyGo for small binaries
@@ -158,9 +160,16 @@ the host must explicitly configure them after loading.
 ```golang
 fmt := import("fmt")
 
-double := func(x) { return x * 2 }
-fmt.println(double(21)) // 42
+func double(x) { return x * 2 } // named function declaration
+fmt.println(double(21))        // 42
+
+square := func(x) { return x * x } // closures still work
+fmt.println(square(6))             // 36
 ```
+
+A named function is a value like any other: it can be assigned, passed around
+and called recursively, and it may be declared inside another function body.
+A body may call a function declared later in the same file (mutual recursion).
 
 ### Values and types
 
@@ -215,6 +224,48 @@ func() {
 a = 123         // now an int
 ```
 
+`var` declares a variable, optionally with a type annotation. A declared type
+is enforced at run time: the initial value and every later assignment must
+match it.
+
+```golang
+var x                 // undefined
+var n int             // 0
+var s string          // ""
+var count int = 10    // validated against int
+var total = 10        // untyped (same as :=)
+var a, b int = 1, 2   // names share the declared type
+var f func(int) int = func(v) { return v * 2 } // typed function variable
+f(21)                 // 42
+f("x")                // runtime type error
+
+n = "no"              // runtime type error: want int
+```
+
+Function variables are checked on every call: argument types, arity and the
+declared result type are all enforced. Grouped `var ( ... )` declarations are
+not supported yet.
+
+### Structs and type declarations
+
+`type` declares a struct, a typed function signature, or a named value type:
+
+```golang
+type Point struct { x, y int }
+type Handler func(int) int
+type MyInt int
+
+p := Point(1, 2)       // constructor: positional, zero-fills
+q := Point{x: 1}       // literal form; y takes its zero value
+p.x                    // 1
+p == q                 // false (y differs)
+```
+
+Struct literals use **named fields only** (`Point{1, 2}` is not supported) and
+omitted fields are zero-filled. Unknown fields and field type mismatches are
+errors. Struct instances are mutable (`p.x = 3`), compare by value, and iterate
+as `(field, value)` pairs.
+
 ### Operators
 
 | Category | Operators |
@@ -258,7 +309,18 @@ for { break }
 for v in [1, 2, 3] { /* value */ }
 for i, v in [1, 2, 3] { /* index, value */ }
 for k, v in {a: 1} { /* key, value */ }
+
+for i, v := range [1, 2, 3] { /* index, value */ }
+for i := range [1, 2, 3] { /* index only */ }
+for range [1, 2, 3] { /* discard both */ }
+for k, v = range m { /* reassign existing variables */ }
 ```
+
+`range` iterates arrays, strings, maps, structs, ranges built with `range(...)`
+and any other iterable value. The difference from `in` matters: a single
+`for v in xs` variable receives the **value**, while a single
+`for i := range xs` variable receives the **key**. Use `for i, v := range xs`
+for both. Loop variables are captured by reference, as in `for ... in`.
 
 `switch` auto-breaks each case, accepts an optional init statement and tag, and
 supports `fallthrough` as the last statement of a non-final case:
@@ -276,10 +338,11 @@ non-blocking `default`:
 
 ```golang
 select {
-case v := ch.recv():     // value (undefined when the channel is closed)
-case v, ok := ch.recv(): // value plus a "still open" flag
-case ch.send(value):     // send
-default:                 // runs when nothing else is ready
+case v := <-ch:      // value (undefined when the channel is closed)
+case v, ok := <-ch:  // value plus a "still open" flag
+case ch <- value:    // send
+case <-ch:           // receive and discard
+default:             // runs when nothing else is ready
 }
 ```
 
@@ -315,18 +378,30 @@ A routine works on its own copy of globals and captured variables, so writes
 inside it never race with the parent; use channels to communicate. `stop()` may
 also be called inside the routine, and aborting a parent aborts its children.
 
+The routine handle object is a deliberate language feature: `go` always returns
+this object (with `wait`, `result` and `stop`) rather than a channel or a bare
+call. It is kept independently of the channel API.
+
+Functions return at most one value. Like the routine handle, single-return
+functions are an intentional language feature - rumo has no Go-style multiple
+return values; use an array, map or struct to return several values.
+
 ### Channels
 
 ```golang
 ch := chan(8)      // buffered; chan() is unbuffered
-ch.send("hello")   // blocks while the buffer is full
-v := ch.recv()     // blocks while the buffer is empty
-ch.close()
+ch <- "hello"      // send; blocks while the buffer is full
+v := <-ch          // receive; blocks while the buffer is empty
+v, ok := <-ch      // receive plus an "open" flag (false once closed)
+close(ch)          // close the channel
 ```
 
-Sending on a closed channel returns an error value, receiving from a closed
-channel returns `undefined`, and closing twice is an error. Channels are
-single-process objects: they never cross a process or worker boundary.
+Channels expose only this operator API; there are no `send`/`recv`/`close`
+methods. Sending on a closed channel is a runtime error, receiving from a
+closed channel returns `undefined`, and closing twice is an error. Because a
+closed channel also yields `undefined`, use the two-result receive to tell a
+genuine `undefined` from a closed channel. Channels are single-process objects:
+they never cross a process or worker boundary.
 
 ### Modules
 
@@ -345,10 +420,21 @@ sum := import("./sum")
 fmt.println(sum(10)) // 15
 ```
 
+Go-style import declarations bind the module value to a variable named after
+the module (or an explicit alias):
+
+```golang
+import "fmt"
+import "path/to/sum"   // binds `sum`
+import s "path/to/sum" // binds `s`
+fmt.println(s(10))     // 15
+```
+
 `import("fmt")` loads a standard-library module instead. Relative imports resolve
 against the importing file, and paths escaping the script root are rejected.
-`export` at the top level of the main module is ignored, and exported values are
-immutable.
+Grouped imports are not supported because `import ( "x" )` is the expression
+form. `export` at the top level of the main module is ignored, and exported
+values are immutable.
 
 ### Comments
 
@@ -409,10 +495,35 @@ a multi-file match for a single-file placeholder are compile-time errors.
 ### Differences from Go
 
 rumo deliberately borrows Go's syntax without copying its semantics. It supports
-structs, routines (`go`), channels and `select`, `switch`, `goto`, `defer`,
-tuple assignment and variadics - to the extent described above - but is not a
-Go compiler and does not support Go pointers, imaginary values, `panic`, or
-type assertions.
+structs, named functions, `var`, routines (`go`), channels and `select`,
+`switch`, `goto`, `defer`, tuple assignment and variadics - to the extent
+described above - but is not a Go compiler and does not support Go pointers,
+imaginary values, `panic`, or type assertions.
+
+Differences worth knowing for the newer syntax:
+
+- **Type checking is not static.** `type` and `var` annotations are checked
+  structurally at compile time and enforced against values at run time. There
+  is no Go-style static analysis of value flow.
+- **`for i := range xs` binds the key**, while `for v in xs` binds the value.
+  Loop variables are captured by reference (no Go 1.22 per-iteration copies).
+- **Channel operators.** Channels use `ch <- v`, `<-ch`, `v, ok := <-ch` and
+  the `close(ch)` builtin; there are no send/recv/close methods. `ch <- v` is a
+  statement and discards no result; `<-ch` yields `undefined` on a closed
+  channel; use `v, ok := <-ch` for the open/closed flag. Sending on a closed
+  channel is a runtime error.
+- **Routines and return values.** `go` returns a routine handle object with
+  `wait`, `result` and `stop`, and ordinary functions return at most one value.
+  Both are deliberate features: there is no Go-style multiple-return form and no
+  `go`-statement-without-a-handle variant.
+- **Struct literals take named fields only** and zero-fill omitted fields;
+  positional literals are not supported.
+- **`import "x"` binds through the module map** (or the script filesystem),
+  using the last path component as the name. It does not implement Go package
+  paths, and grouped imports are not supported.
+- **Struct literals in control-clause conditions** need parentheses
+  (`if x == (Point{x: 1}) { ... }`); they work directly in init statements
+  (`if p := Point{x: 1}; p.x > 0 { ... }`).
 
 ## Standard library
 

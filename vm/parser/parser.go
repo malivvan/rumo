@@ -1204,9 +1204,9 @@ func (p *Parser) parseCommClause() *CommClause {
 	var comm Stmt
 	if p.token == token.Case {
 		p.next()
-		// Parse the comm: either an expression (ch.recv() / ch.send(v)) or
-		// an assignment whose RHS is ch.recv().  parseSimpleStmt handles all
-		// these forms; semicolons aren't expected before ':'.
+		// Parse the comm: `<-ch`, `ch <- v`, or an assignment whose RHS is
+		// `<-ch`. parseSimpleStmt handles all these forms; semicolons aren't
+		// expected before ':'.
 		prevLevel := p.exprLevel
 		p.exprLevel = -1
 		comm = p.parseSimpleStmt(false)
@@ -1915,7 +1915,7 @@ func (p *Parser) parseStructType() *StructType {
 			}
 		}
 		fieldType := p.parseTypeExpr()
-		if fieldType == nil {
+		if _, bad := fieldType.(*BadExpr); bad {
 			break
 		}
 		fields = append(fields, &StructField{Names: names, Type: fieldType})

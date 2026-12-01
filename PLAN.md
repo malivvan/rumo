@@ -21,7 +21,7 @@
 | 4. `var` / typed signatures | ✅ landed |
 | 5. Channel operators | ✅ landed |
 | 6. Go-style imports | ✅ landed |
-| 7. Documentation | ⏳ pending |
+| 7. Documentation | ✅ landed |
 
 Notes / deviations found while implementing:
 
@@ -74,7 +74,18 @@ Notes / deviations found while implementing:
   after `OpSliceIndexMax`, with dispatch and verifier stack effects.
   `ChanCore.Recv2` reports the open/closed flag and is used by `OpRecvChan2`
   and by `select`'s existing `recvOk` path (`objchan.recv` now delegates to
-  `recv2`). `select` accepts both the method spellings and the operator ones.
+  `recv2`).
+- **Channel methods were removed (supersedes §5's compatibility note).**
+  Follow-up decision: the old `ch.send(v)` / `ch.recv()` / `ch.close()` method
+  surface is gone. Channels expose only the operator API, `select` accepts only
+  `case <-ch`, `case v := <-ch`, `case v, ok := <-ch` and `case ch <- v`, and a
+  new `close(ch)` builtin (appended to the builtin table) replaces
+  `ch.close()`. `Chan.IndexGet` now falls through to `ErrNotIndexable`.
+- **Recorded language decisions (kept deliberately, not removed).** The `go`
+  statement keeps returning a routine-API object (`wait`, `result`, `stop`)
+  rather than a channel or a bare call, and functions keep returning at most
+  one value (no Go-style multiple returns; use an array/map/struct instead).
+  Both are documented as language features in `README.md`.
 - **Import declaration notes.** `import "x"` binds the module's last path
   component (a `.rumo` suffix is stripped); `import alias "path"` overrides it.
   Grouped imports are not supported because `import ( "x" )` is exactly the

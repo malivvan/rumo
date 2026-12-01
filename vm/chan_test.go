@@ -2,31 +2,75 @@ package vm
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
-// TestLocalChanRoundTrip exercises the script-visible IndexGet → BuiltinFunction
-// surface of *Chan against a local Go-channel backing.
+// TestLocalChanRoundTrip exercises the core Send/Recv/Recv2 surface used by
+// the operator API (ch <- v / <-ch).
 func TestLocalChanRoundTrip(t *testing.T) {
 	c := NewLocalChan(2)
-	send, err := c.IndexGet(&String{Value: "send"})
-	if err != nil {
-		t.Fatalf("IndexGet send: %v", err)
-	}
-	recv, err := c.IndexGet(&String{Value: "recv"})
-	if err != nil {
-		t.Fatalf("IndexGet recv: %v", err)
-	}
 	ctx := context.Background()
-	if _, err := send.(*BuiltinFunction).Value(ctx, &Int{Value: 7}); err != nil {
+
+	if err := c.Core().Send(ctx, &Int{Value: 7}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	got, err := recv.(*BuiltinFunction).Value(ctx)
+	got, err := c.Core().Recv(ctx)
 	if err != nil {
 		t.Fatalf("recv: %v", err)
 	}
 	if i, ok := got.(*Int); !ok || i.Value != 7 {
 		t.Fatalf("expected Int(7), got %#v", got)
+	}
+
+	if err := c.Core().Send(ctx, &Int{Value: 9}); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	got, ok, err := c.Core().Recv2(ctx)
+	if err != nil {
+		t.Fatalf("recv2: %v", err)
+	}
+	if !ok {
+		t.Fatalf("recv2 reported a closed channel for an open one")
+	}
+	if i, ok := got.(*Int); !ok || i.Value != 9 {
+		t.Fatalf("expected Int(9), got %#v", got)
+	}
+}
+
+// TestChanCloseBuiltin checks the close(ch) builtin that replaced the old
+// ch.close() method.
+func TestChanCloseBuiltin(t *testing.T) {
+	ctx := context.Background()
+	c := NewLocalChan(0)
+
+	if _, err := builtinClose(ctx, c); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if _, _, err := c.Core().Recv2(ctx); err != nil {
+		t.Fatalf("recv2 after close: %v", err)
+	}
+
+	if _, err := builtinClose(ctx, c); !errors.Is(err, ErrChannelAlreadyClosed) {
+		t.Fatalf("second close = %v, want ErrChannelAlreadyClosed", err)
+	}
+
+	if _, err := builtinClose(ctx, &Int{Value: 1}); err == nil {
+		t.Fatal("close(int) must fail")
+	}
+	if _, err := builtinClose(ctx); err == nil {
+		t.Fatal("close() with no args must fail")
+	}
+}
+
+// TestChanMethodsRemoved verifies that the old send/recv/close methods no
+// longer resolve on a channel.
+func TestChanMethodsRemoved(t *testing.T) {
+	c := NewLocalChan(1)
+	for _, name := range []string{"send", "recv", "close"} {
+		if _, err := c.IndexGet(&String{Value: name}); !errors.Is(err, ErrNotIndexable) {
+			t.Fatalf("IndexGet(%q) = %v, want ErrNotIndexable", name, err)
+		}
 	}
 }
 

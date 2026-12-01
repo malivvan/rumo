@@ -338,7 +338,7 @@ g.wait()`, nil, 7)
 	expectRun(t, `
 c := chan(1)
 c <- 1
-c.close()
+close(c)
 a := <-c
 b := <-c
 out = [a, b]`, nil, ARR{1, vm.UndefinedValue})
@@ -347,7 +347,7 @@ out = [a, b]`, nil, ARR{1, vm.UndefinedValue})
 	expectRun(t, `
 c := chan(1)
 c <- 7
-c.close()
+close(c)
 v, ok := <-c
 v2, ok2 := <-c
 out = [v, ok, v2, ok2]`, nil, ARR{7, true, vm.UndefinedValue, false})
@@ -365,7 +365,7 @@ v, _ := <-c
 out = v`, nil, 9)
 
 	// Send on a closed channel is a runtime error.
-	expectError(t, `c := chan(0); c.close(); c <- 1`, nil, "send on closed channel")
+	expectError(t, `c := chan(0); close(c); c <- 1`, nil, "send on closed channel")
 }
 
 // TestSelectChanOperators checks that `select` accepts the Go-style forms.
@@ -409,7 +409,7 @@ default:
 
 	expectRun(t, `
 c := chan(0)
-c.close()
+close(c)
 out = "open"
 select {
 case v, ok := <-c:

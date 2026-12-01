@@ -2102,9 +2102,9 @@ out = i`, nil, 1)
 	// Select assignment with = updates an existing variable.
 	expectRun(t, `
 c := chan(1)
-c.send(5)
+c <- 5
 x := 0
-select { case x = c.recv(): }
+select { case x = <-c: }
 out = x`, nil, 5)
 
 	// Labeled branches and continue through switch.
@@ -2140,7 +2140,7 @@ func TestChanNegativeSize(t *testing.T) {
 }
 
 func TestSelectSendOnClosedDoesNotPanic(t *testing.T) {
-	expectError(t, `c := chan(1); c.close(); select { case c.send(1): }`, nil, "send on closed")
+	expectError(t, `c := chan(1); close(c); select { case c <- 1: }`, nil, "send on closed")
 }
 
 func TestIncDec(t *testing.T) {
@@ -4128,10 +4128,10 @@ func TestSelectBasic(t *testing.T) {
 	// Single recv case fires after the channel receives a value.
 	expectRun(t, `
 	c := chan(1)
-	c.send(42)
+	c <- 42
 	out = 0
 	select {
-	case v := c.recv():
+	case v := <-c:
 		out = v
 	}
 	`, nil, 42)
@@ -4141,10 +4141,10 @@ func TestSelectBasic(t *testing.T) {
 	c := chan(1)
 	out = 0
 	select {
-	case c.send(7):
+	case c <- 7:
 		out = 1
 	}
-	if c.recv() == 7 {
+	if <- c == 7 {
 		out = out + 10
 	}
 	`, nil, 11)
@@ -4152,10 +4152,10 @@ func TestSelectBasic(t *testing.T) {
 	// Recv with discard (no LHS).
 	expectRun(t, `
 	c := chan(1)
-	c.send(99)
+	c <- 99
 	out = 0
 	select {
-	case c.recv():
+	case <-c:
 		out = 1
 	}
 	`, nil, 1)
@@ -4167,7 +4167,7 @@ func TestSelectDefault(t *testing.T) {
 	c := chan(0)
 	out = "none"
 	select {
-	case v := c.recv():
+	case v := <-c:
 		out = string(v)
 	default:
 		out = "default"
@@ -4177,10 +4177,10 @@ func TestSelectDefault(t *testing.T) {
 	// Default with send: full buffered chan triggers default.
 	expectRun(t, `
 	c := chan(1)
-	c.send(1)
+	c <- 1
 	out = "none"
 	select {
-	case c.send(2):
+	case c <- 2:
 		out = "sent"
 	default:
 		out = "default"
@@ -4193,12 +4193,12 @@ func TestSelectMultiCase(t *testing.T) {
 	expectRun(t, `
 	a := chan(1)
 	b := chan(1)
-	b.send(2)
+	b <- 2
 	out = 0
 	select {
-	case v := a.recv():
+	case v := <-a:
 		out = v
-	case v := b.recv():
+	case v := <-b:
 		out = v + 100
 	}
 	`, nil, 102)
@@ -4209,9 +4209,9 @@ func TestSelectMultiCase(t *testing.T) {
 	b := chan(1)
 	out = 0
 	select {
-	case v := a.recv():
+	case v := <-a:
 		out = v
-	case b.send(5):
+	case b <- 5:
 		out = 9
 	}
 	`, nil, 9)
@@ -4221,10 +4221,10 @@ func TestSelectRecvOk(t *testing.T) {
 	// v, ok form with closed channel: recv returns undefined and ok==false.
 	expectRun(t, `
 	c := chan(0)
-	c.close()
+	close(c)
 	out = ""
 	select {
-	case v, ok := c.recv():
+	case v, ok := <-c:
 		if ok {
 			out = "open"
 		} else {
@@ -4237,10 +4237,10 @@ func TestSelectRecvOk(t *testing.T) {
 	// v, ok form with a sent value: ok==true.
 	expectRun(t, `
 	c := chan(1)
-	c.send(11)
+	c <- 11
 	out = 0
 	select {
-	case v, ok := c.recv():
+	case v, ok := <-c:
 		if ok {
 			out = v
 		}
@@ -4254,11 +4254,11 @@ func TestSelectBlockingViaRoutine(t *testing.T) {
 	expectRun(t, `
 	c := chan(0)
 	g := go func() {
-		c.send(123)
+		c <- 123
 	}()
 	out = 0
 	select {
-	case v := c.recv():
+	case v := <-c:
 		out = v
 	}
 	g.wait()
@@ -4271,9 +4271,9 @@ func TestSelectBreak(t *testing.T) {
 	out = 0
 	for i := 0; i < 3; i++ {
 		c := chan(1)
-		c.send(i)
+		c <- i
 		select {
-		case v := c.recv():
+		case v := <-c:
 			out = out + v
 			break
 		}

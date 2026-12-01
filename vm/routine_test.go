@@ -109,11 +109,11 @@ func TestIssue1_GlobalsReadOnlyAccess(t *testing.T) {
 msg := "hello"
 ch := chan()
 f := func() {
-	ch.send(msg)
+	ch <- msg
 }
 r := go f()
 msg = "changed"
-out = ch.recv()
+out = <-ch
 r.wait()
 `, Opts().Skip2ndPass(), "hello")
 }
@@ -282,10 +282,10 @@ func TestIssue3_CancelFromChildDoesNotCancelParent(t *testing.T) {
 	expectRun(t, `
 ch := chan()
 r := go func() {
-	ch.send("started")
+	ch <- "started"
 	stop()
 }()
-ch.recv()
+<-ch
 r.wait()
 out = 42
 `, Opts().Skip2ndPass(), 42)
@@ -390,11 +390,11 @@ func TestIssue4_CancelRacesWithCompletionParallel(t *testing.T) {
 		expectRun(t, `
 ch := chan()
 f := func() {
-	ch.recv()
+	<-ch
 	return 1
 }
 r := go f()
-ch.send(1)
+ch <- 1
 r.stop()
 r.wait()
 out = "ok"
@@ -483,7 +483,7 @@ func TestIssue5_ConcurrentWaitDeadlock(t *testing.T) {
 		expectRun(t, `
 ch := chan()
 r := go func() {
-	ch.recv()
+	<-ch
 	return 42
 }()
 w1 := go func() {
@@ -492,7 +492,7 @@ w1 := go func() {
 w2 := go func() {
 	return r.wait(10)
 }()
-ch.send(true)
+ch <- true
 out = [w1.result(), w2.result()]
 `, Opts().Skip2ndPass(), ARR{true, true})
 	}()
@@ -516,20 +516,20 @@ func TestIssue5_ConcurrentResultDeadlock(t *testing.T) {
 ch := chan()
 sync := chan()
 r := go func() {
-	ch.recv()
+	<-ch
 	return 42
 }()
 r1 := go func() {
-	sync.send(true)
+	sync <- true
 	return r.result()
 }()
 r2 := go func() {
-	sync.send(true)
+	sync <- true
 	return r.result()
 }()
-sync.recv()
-sync.recv()
-ch.send(true)
+<-sync
+<-sync
+ch <- true
 out = [r1.result(), r2.result()]
 `, Opts().Skip2ndPass(), ARR{42, 42})
 	}()
@@ -628,8 +628,8 @@ out = [w1.result(), w2.result(), w3.result()]
 func TestIssue6_DoubleCloseChannel(t *testing.T) {
 	expectError(t, `
 ch := chan()
-ch.close()
-ch.close()
+close(ch)
+close(ch)
 `, nil, "channel already closed")
 }
 
@@ -638,8 +638,8 @@ ch.close()
 func TestIssue6_SendOnClosedChannel(t *testing.T) {
 	expectError(t, `
 ch := chan()
-ch.close()
-ch.send(42)
+close(ch)
+ch <- 42
 `, nil, "send on closed channel")
 }
 
@@ -650,8 +650,8 @@ func TestIssue6_DoubleCloseInRoutine(t *testing.T) {
 	expectError(t, `
 ch := chan()
 r := go func() {
-	ch.close()
-	ch.close()
+	close(ch)
+	close(ch)
 }()
 r.wait()
 `, nil, "channel already closed")
@@ -663,9 +663,9 @@ r.wait()
 func TestIssue6_SendOnClosedInRoutine(t *testing.T) {
 	expectError(t, `
 ch := chan()
-ch.close()
+close(ch)
 r := go func() {
-	ch.send(42)
+	ch <- 42
 }()
 r.wait()
 `, nil, "send on closed channel")
@@ -680,8 +680,8 @@ func TestIssue6_DoubleCloseResultIsError(t *testing.T) {
 	expectError(t, `
 ch := chan()
 r := go func() {
-	ch.close()
-	ch.close()
+	close(ch)
+	close(ch)
 	return "ok"
 }()
 v := r.result()
@@ -693,9 +693,9 @@ v := r.result()
 func TestIssue6_SendOnClosedResultIsError(t *testing.T) {
 	expectError(t, `
 ch := chan()
-ch.close()
+close(ch)
 r := go func() {
-	ch.send(1)
+	ch <- 1
 	return "ok"
 }()
 v := r.result()
@@ -708,8 +708,8 @@ v := r.result()
 func TestIssue6_CloseAndRecvReturnsNil(t *testing.T) {
 	expectRun(t, `
 ch := chan()
-ch.close()
-v := ch.recv()
+close(ch)
+v := <-ch
 out = is_undefined(v)
 `, nil, true)
 }
@@ -719,8 +719,8 @@ out = is_undefined(v)
 func TestIssue6_BufferedDoubleClose(t *testing.T) {
 	expectError(t, `
 ch := chan(5)
-ch.close()
-ch.close()
+close(ch)
+close(ch)
 `, nil, "channel already closed")
 }
 
@@ -729,8 +729,8 @@ ch.close()
 func TestIssue6_BufferedSendOnClosed(t *testing.T) {
 	expectError(t, `
 ch := chan(5)
-ch.close()
-ch.send(1)
+close(ch)
+ch <- 1
 `, nil, "send on closed channel")
 }
 
@@ -743,10 +743,10 @@ func TestIssue6_ConcurrentCloseStress(t *testing.T) {
 		expectError(t, `
 ch := chan()
 r1 := go func() {
-	ch.close()
+	close(ch)
 }()
 r2 := go func() {
-	ch.close()
+	close(ch)
 }()
 r1.wait()
 r2.wait()
@@ -1315,12 +1315,12 @@ func TestDefer_WithRoutine(t *testing.T) {
 	expectRun(t, `
 ch := chan(1)
 f := func() {
-	defer func() { ch.send("deferred") }()
+	defer func() { ch <- "deferred" }()
 	return 42
 }
 r := go f()
 v := r.result()
-msg := ch.recv()
+msg := <-ch
 out = [v, msg]
 `, Opts().Skip2ndPass(), ARR{42, "deferred"})
 }
@@ -1396,7 +1396,7 @@ startCh := chan()
 r := go func() {
 ` + body + `
 }()
-startCh.recv()
+<-startCh
 r.stop()
 r.wait()
 out = "ok"
@@ -1422,7 +1422,7 @@ out = "ok"
 func TestDeferOnStopSimple(t *testing.T) {
 	events := runDeferStopScript(t, `
 	defer record("deferred")
-	startCh.send(true)
+	startCh <- true
 	block()
 	record("after-block")
 `)
@@ -1447,7 +1447,7 @@ func TestDeferOnStopLIFO(t *testing.T) {
 	defer record("d1")
 	defer record("d2")
 	defer record("d3")
-	startCh.send(true)
+	startCh <- true
 	block()
 `)
 	want := []string{"d3", "d2", "d1"}
@@ -1485,7 +1485,7 @@ r := go func() {
 	}
 	inner()
 }()
-startCh.recv()
+<-startCh
 r.stop()
 r.wait()
 out = "ok"
@@ -1501,7 +1501,7 @@ func TestDeferOnStopNestedFrames(t *testing.T) {
 	events := runDeferStopScript(t, `
 	inner := func(sig) {
 		defer record("inner-defer")
-		sig.send(true)
+		sig <- true
 		block()
 	}
 	defer record("outer-defer")
@@ -1528,7 +1528,7 @@ func TestDeferOnStopCompiledDefer(t *testing.T) {
 		msg := "compiled-defer"
 		record(msg)
 	}()
-	startCh.send(true)
+	startCh <- true
 	block()
 `)
 	if len(events) != 1 || events[0] != "compiled-defer" {
@@ -1544,7 +1544,7 @@ func TestDeferOnStopDeferWithDeferredDefer(t *testing.T) {
 		defer record("nested-defer")
 		record("outer-defer-body")
 	}()
-	startCh.send(true)
+	startCh <- true
 	block()
 `)
 	want := []string{"outer-defer-body", "nested-defer"}

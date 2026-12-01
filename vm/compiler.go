@@ -2526,24 +2526,6 @@ type selectCommInfo struct {
 // parseSelectComm decodes the Comm statement of a CommClause into structured
 // information.  Returns an error if the case is malformed.
 func (c *Compiler) parseSelectComm(cc *parser.CommClause) (*selectCommInfo, error) {
-	extractCall := func(e parser.Expr) (*parser.CallExpr, *parser.SelectorExpr, bool) {
-		ce, ok := e.(*parser.CallExpr)
-		if !ok {
-			return nil, nil, false
-		}
-		sel, ok := ce.Func.(*parser.SelectorExpr)
-		if !ok {
-			return nil, nil, false
-		}
-		return ce, sel, true
-	}
-	selName := func(s *parser.SelectorExpr) string {
-		if sl, ok := s.Sel.(*parser.StringLit); ok {
-			return sl.Value
-		}
-		return ""
-	}
-
 	switch s := cc.Comm.(type) {
 	case *parser.SendStmt:
 		// case ch <- v:
@@ -2553,48 +2535,17 @@ func (c *Compiler) parseSelectComm(cc *parser.CommClause) (*selectCommInfo, erro
 		if u, ok := s.Expr.(*parser.UnaryExpr); ok && u.Token == token.Arrow {
 			return &selectCommInfo{cc: cc, op: 0, chanExpr: u.Expr}, nil
 		}
-		ce, sel, ok := extractCall(s.Expr)
-		if !ok {
-			return nil, c.errorf(cc, "select case must be a channel send/recv expression")
-		}
-		switch selName(sel) {
-		case "recv":
-			if len(ce.Args) != 0 {
-				return nil, c.errorf(cc, "select case: recv takes no arguments")
-			}
-			return &selectCommInfo{cc: cc, op: 0, chanExpr: sel.Expr}, nil
-		case "send":
-			if len(ce.Args) != 1 {
-				return nil, c.errorf(cc, "select case: send takes exactly one argument")
-			}
-			return &selectCommInfo{cc: cc, op: 1, chanExpr: sel.Expr, valExpr: ce.Args[0]}, nil
-		}
-		return nil, c.errorf(cc, "select case: expected channel send/recv method call")
+		return nil, c.errorf(cc, "select case must be a channel operation (use <-ch or ch <- v)")
 	case *parser.AssignStmt:
 		if s.Token != token.Define && s.Token != token.Assign {
 			return nil, c.errorf(cc, "select case: only '=' or ':=' allowed")
 		}
 		if len(s.RHS) != 1 {
-			return nil, c.errorf(cc, "select case: assignment RHS must be a single recv expression")
+			return nil, c.errorf(cc, "select case: assignment RHS must be a single receive")
 		}
-		// case v := <-ch: / case v, ok := <-ch:
-		if u, ok := s.RHS[0].(*parser.UnaryExpr); ok && u.Token == token.Arrow {
-			if len(s.LHS) < 1 || len(s.LHS) > 2 {
-				return nil, c.errorf(cc, "select case: assignment must have 1 or 2 LHS identifiers")
-			}
-			for _, l := range s.LHS {
-				if _, ok := l.(*parser.Ident); !ok {
-					return nil, c.errorf(cc, "select case: assignment LHS must be identifiers")
-				}
-			}
-			return &selectCommInfo{cc: cc, op: 0, chanExpr: u.Expr, lhs: s.LHS, define: s.Token == token.Define}, nil
-		}
-		ce, sel, ok := extractCall(s.RHS[0])
-		if !ok || selName(sel) != "recv" {
-			return nil, c.errorf(cc, "select case: assignment RHS must be a channel recv expression")
-		}
-		if len(ce.Args) != 0 {
-			return nil, c.errorf(cc, "select case: recv takes no arguments")
+		u, ok := s.RHS[0].(*parser.UnaryExpr)
+		if !ok || u.Token != token.Arrow {
+			return nil, c.errorf(cc, "select case: assignment RHS must be a channel receive (<-ch)")
 		}
 		if len(s.LHS) < 1 || len(s.LHS) > 2 {
 			return nil, c.errorf(cc, "select case: assignment must have 1 or 2 LHS identifiers")
@@ -2604,7 +2555,7 @@ func (c *Compiler) parseSelectComm(cc *parser.CommClause) (*selectCommInfo, erro
 				return nil, c.errorf(cc, "select case: assignment LHS must be identifiers")
 			}
 		}
-		return &selectCommInfo{cc: cc, op: 0, chanExpr: sel.Expr, lhs: s.LHS, define: s.Token == token.Define}, nil
+		return &selectCommInfo{cc: cc, op: 0, chanExpr: u.Expr, lhs: s.LHS, define: s.Token == token.Define}, nil
 	}
 	return nil, c.errorf(cc, "select case: invalid comm statement")
 }

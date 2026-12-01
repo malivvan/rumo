@@ -5,22 +5,22 @@ reqChan := chan(8)
 repChan := chan(8)
 
 client := func(interval) {
-	reqChan.send("hello")
+	reqChan <- "hello"
 	for i := 0; true; i++ {
-		fmt.println(repChan.recv())
+		fmt.println(<-repChan)
 		time.sleep(interval*time.second)
-		reqChan.send(i)
+		reqChan <- i
 	}
 }
 
 server := func() {
 	for {
-		req := reqChan.recv()
+		req := <-reqChan
 		if req == "hello" {
 			fmt.println(req)
-			repChan.send("world")
+			repChan <- "world"
 		} else {
-			repChan.send(req+100)
+			repChan <- req+100
 		}
 	}
 }

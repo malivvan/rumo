@@ -46,7 +46,7 @@ func TestStatementStringForms(t *testing.T) {
 		"switch x { case 1: }",
 		"switch { default: }",
 		"switch x { case 1: fallthrough; default: }",
-		"select { case c.recv(): }",
+		"select { case <- c: }",
 		"select { default: }",
 		"defer f()",
 		"export 1",

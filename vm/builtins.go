@@ -109,6 +109,10 @@ func init() {
 	// initialisers and reassignments to typed variables. Appended at the end
 	// so existing builtin indices do not shift.
 	addBuiltinFunction("__coerce", builtinCoerce)
+
+	// close(ch) is the script-visible way to close a channel; channels no
+	// longer expose send/recv/close methods.
+	addBuiltinFunction("close", builtinClose)
 }
 
 // GetAllBuiltinFunctions returns all builtin function objects.

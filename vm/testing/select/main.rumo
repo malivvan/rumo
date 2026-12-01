@@ -3,17 +3,17 @@ c1 := chan(1)
 c2 := chan(1)
 c3 := chan(1)
 
-c1.send(42)
+c1 <- 42
 
 for i := 0; i < 4; i++ {
     select {
-        case v1 := c1.recv():
+        case v1 := <-c1:
              fmt.println("Received from c1:", v1)
-             c2.send(v1 * 2)
-             c3.send(v1 * 3)
-        case v2 := c2.recv():
+             c2 <- v1 * 2
+             c3 <- v1 * 3
+        case v2 := <-c2:
              fmt.println("Received from c2:", v2)
-        case v3 := c3.recv():
+        case v3 := <-c3:
              fmt.println("Received from c3:", v3)
         default:
              fmt.println("No channels ready")
@@ -21,11 +21,11 @@ for i := 0; i < 4; i++ {
 }
 for i := 0; i < 4; i++ {
     select {
-        case c1.send(100):
+        case c1 <- 100:
              fmt.println("Sent 100 to c1")
-        case c2.send(200):
+        case c2 <- 200:
              fmt.println("Sent 200 to c2")
-        case c3.send(300):
+        case c3 <- 300:
              fmt.println("Sent 300 to c3")
         default:
              fmt.println("No channels ready to send")
@@ -36,18 +36,18 @@ time := import("time")
 c4 := chan(1)
 go func() {
     time.sleep(1 * time.second)
-    c4.send(500)
+    c4 <- 500
 }()
 
 for i := 0; i < 4; i++ {
     select {
-        case v1 := c1.recv():
+        case v1 := <-c1:
              fmt.println("Received from c1:", v1)
-        case v2 := c2.recv():
+        case v2 := <-c2:
              fmt.println("Received from c2:", v2)
-        case v3 := c3.recv():
+        case v3 := <-c3:
              fmt.println("Received from c3:", v3)
-        case v4 := c4.recv():
+        case v4 := <-c4:
              fmt.println("Received from c4:", v4)
     }
 }

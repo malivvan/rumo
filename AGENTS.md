@@ -145,9 +145,11 @@ touching anything used by `cmd/`. Concurrency work must pass
   known at run time (map keys, iterator operands) are checked where they are
   used, so truncated or crafted bytecode still fails cleanly instead of
   panicking the host.
-- **Channels are typed `*Chan`** wrapping a local Go channel; script
-  syntax `c.send(v)` / `c.recv()` / `c.close()` is the compatibility
-  surface.
+- **Channels are typed `*Chan`** wrapping a local Go channel. The script
+  surface is the operator API: `ch <- v` (send statement), `<-ch` (receive
+  expression), `v, ok := <-ch` (two-result receive) and the `close(ch)`
+  builtin. There are no send/recv/close methods. `select` accepts only these
+  operator forms.
 - **Docs are generated for std modules** - edit the `Func(...)` signature
   strings in the Go source, not `std/*/README.md` directly.
 - **Release versions come from Git tags.** Tags must be valid `v`-prefixed

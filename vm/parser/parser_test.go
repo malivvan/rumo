@@ -2082,7 +2082,7 @@ func TestParseStatementForms(t *testing.T) {
 			},
 		},
 		{
-			src: "select { case v := c.recv(): }",
+			src: "select { case v := <-c: }",
 			check: func(t *testing.T, file *File) {
 				if _, ok := file.Stmts[0].(*SelectStmt); !ok {
 					t.Fatalf("got %T, want *SelectStmt", file.Stmts[0])
