@@ -22,7 +22,8 @@
 | 3 Range over channels | ✅ landed |
 | 4 Grouped var declarations | ✅ landed |
 | 5 Positional struct literals | ✅ landed |
-| Parts 6–7 | ⏳ pending |
+| 6 const declarations | ✅ landed |
+| 7 cap/collection helpers | ⏳ pending |
 | Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
 | Part 10 semantic choices | ⏳ pending |
 
@@ -98,6 +99,17 @@ Notes / deviations found while implementing:
   `compileType`) and rejects positional literals whose arity differs, lowering
   valid ones to the constructor call (`Point(1, 2)`); keyed literals keep the
   map+zero-fill path. `README.md` now documents both forms.
+- **Part 6 implementation.** The `const` keyword sits at the end of the keyword
+  range. `ConstStmt`/`ConstGroupStmt` carry parallel name/value lists (a single
+  `Value` field could not express `const a, b = 1, 2`). `Symbol.IsConst` and
+  `ConstValue` hold the binding; free symbols copy both. Initializers are
+  folded from literals, other consts, parentheses, unary `+ - ! ^` and binary
+  operators (logical operators keep the VM's last-operand value semantics;
+  equality uses `Equals`; others reuse `Object.BinaryOp`, surfacing division by
+  zero/invalid operations/string limits as compile errors). Immutability is
+  enforced on single, tuple, two-result, select and iterator-reassignment
+  paths. `:=` on a const in the same block reports "cannot assign to constant";
+  shadowing in an inner block defines a new variable (documented, Go-like).
 
 ## Suggested sequence (implement in this order)
 

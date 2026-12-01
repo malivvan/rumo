@@ -594,6 +594,69 @@ func (s *VarGroupStmt) String() string {
 	return "var (" + strings.Join(parts, "; ") + ")"
 }
 
+// ConstStmt represents a const declaration.
+//
+//	const name = expr
+//	const a, b = 1, 2
+//
+// An initializer is mandatory; the value must be compile-time constant.
+type ConstStmt struct {
+	ConstPos Pos
+	Names    []*Ident
+	Values   []Expr
+}
+
+func (s *ConstStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *ConstStmt) Pos() Pos { return s.ConstPos }
+
+// End returns the position of first character immediately after the node.
+func (s *ConstStmt) End() Pos {
+	if n := len(s.Values); n > 0 {
+		return s.Values[n-1].End()
+	}
+	if n := len(s.Names); n > 0 {
+		return s.Names[n-1].End()
+	}
+	return s.ConstPos + 5
+}
+
+func (s *ConstStmt) String() string {
+	var names, values []string
+	for _, n := range s.Names {
+		names = append(names, n.Name)
+	}
+	for _, v := range s.Values {
+		values = append(values, v.String())
+	}
+	return "const " + strings.Join(names, ", ") + " = " + strings.Join(values, ", ")
+}
+
+// ConstGroupStmt represents a grouped const declaration: const ( ... ).
+type ConstGroupStmt struct {
+	ConstPos Pos
+	LParen   Pos
+	RParen   Pos
+	Stmts    []Stmt
+}
+
+func (s *ConstGroupStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *ConstGroupStmt) Pos() Pos { return s.ConstPos }
+
+// End returns the position of first character immediately after the node.
+func (s *ConstGroupStmt) End() Pos { return s.RParen + 1 }
+
+func (s *ConstGroupStmt) String() string {
+	var parts []string
+	for _, st := range s.Stmts {
+		parts = append(parts, strings.TrimPrefix(st.String(), "const "))
+	}
+	return "const (" + strings.Join(parts, "; ") + ")"
+}
+
 // ReturnStmt represents a return statement.
 type ReturnStmt struct {
 	ReturnPos Pos

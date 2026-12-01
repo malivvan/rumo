@@ -709,3 +709,45 @@ func TestParseStructLitPositional(t *testing.T) {
 	expectParseError(t, `Point{x: 1, 2}`)
 	expectParseError(t, `Point{1, x: 2}`)
 }
+
+// TestParseConst covers const declarations and groups.
+func TestParseConst(t *testing.T) {
+	file := parseFile(t, `const x = 40 + 2`)
+	cs, ok := file.Stmts[0].(*ConstStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *ConstStmt", file.Stmts[0])
+	}
+	if len(cs.Names) != 1 || cs.Names[0].Name != "x" {
+		t.Errorf("names = %v", cs.Names)
+	}
+	if len(cs.Values) != 1 {
+		t.Fatalf("got %d values, want 1", len(cs.Values))
+	}
+	if got, want := cs.String(), `const x = (40 + 2)`; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+
+	// Parallel values.
+	file = parseFile(t, `const a, b = 1, 2`)
+	cs = file.Stmts[0].(*ConstStmt)
+	if len(cs.Names) != 2 || len(cs.Values) != 2 {
+		t.Fatalf("parallel const = %v / %v", cs.Names, cs.Values)
+	}
+
+	// Grouped constants.
+	file = parseFile(t, "const (\n\ta = 1\n\tb = a + 1\n)")
+	cg, ok := file.Stmts[0].(*ConstGroupStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *ConstGroupStmt", file.Stmts[0])
+	}
+	if len(cg.Stmts) != 2 {
+		t.Fatalf("got %d entries, want 2", len(cg.Stmts))
+	}
+	if cg.String() == "" {
+		t.Error("empty String()")
+	}
+
+	// An initializer is mandatory and type annotations are not supported.
+	expectParseError(t, `const x`)
+	expectParseError(t, `const x int = 1`)
+}

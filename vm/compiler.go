@@ -528,6 +528,14 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 				return err
 			}
 		}
+	case *parser.ConstStmt:
+		return c.compileConstStmt(node)
+	case *parser.ConstGroupStmt:
+		for _, stmt := range node.Stmts {
+			if err := c.Compile(stmt); err != nil {
+				return err
+			}
+		}
 	case *parser.Ident:
 		symbol, _, ok := c.symbolTable.Resolve(node.Name, false)
 		if !ok {
@@ -1015,12 +1023,17 @@ func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, 
 		symbol, depth, exists := c.symbolTable.Resolve(ident, false)
 		if op == token.Define {
 			if depth == 0 && exists {
+				if err := c.checkConstAssignment(node, symbol, ident); err != nil {
+					return err
+				}
 				return c.errorf(node, "'%s' redeclared in this block", ident)
 			}
 			symbol = c.symbolTable.Define(ident)
 			c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls, len(c.currentInstructions()))
 		} else if !exists {
 			return c.errorf(node, "unresolved reference '%s'", ident)
+		} else if err := c.checkConstAssignment(node, symbol, ident); err != nil {
+			return err
 		}
 		if op == token.Assign && len(selectors) == 0 && symbol.DeclType != "" {
 			idx, ok := c.coerceBuiltinIndex()
@@ -1096,19 +1109,23 @@ func (c *Compiler) storeTwoResult(node parser.Node, lhs []parser.Expr, op token.
 			}
 			return nil
 		}
-		var symbol *Symbol
+		symbol, depth, exists := c.symbolTable.Resolve(ident.Name, false)
 		if op == token.Define {
-			if _, depth, exists := c.symbolTable.Resolve(ident.Name, false); depth == 0 && exists {
+			if depth == 0 && exists {
+				if err := c.checkConstAssignment(node, symbol, ident.Name); err != nil {
+					return err
+				}
 				return c.errorf(node, "'%s' redeclared in this block", ident.Name)
 			}
 			symbol = c.symbolTable.Define(ident.Name)
 			c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls,
 				len(c.currentInstructions()))
 		} else {
-			var ok bool
-			symbol, _, ok = c.symbolTable.Resolve(ident.Name, false)
-			if !ok {
+			if !exists {
 				return c.errorf(node, "unresolved reference '%s'", ident.Name)
+			}
+			if err := c.checkConstAssignment(node, symbol, ident.Name); err != nil {
+				return err
 			}
 		}
 		if i == 1 {
@@ -1226,6 +1243,9 @@ func (c *Compiler) compileAssign(
 	symbol, depth, exists := c.symbolTable.Resolve(ident, false)
 	if op == token.Define {
 		if depth == 0 && exists {
+			if err := c.checkConstAssignment(node, symbol, ident); err != nil {
+				return err
+			}
 			return c.errorf(node, "'%s' redeclared in this block", ident)
 		}
 		symbol = c.symbolTable.Define(ident)
@@ -1233,6 +1253,9 @@ func (c *Compiler) compileAssign(
 	} else {
 		if !exists {
 			return c.errorf(node, "unresolved reference '%s'", ident)
+		}
+		if err := c.checkConstAssignment(node, symbol, ident); err != nil {
+			return err
 		}
 	}
 
@@ -1446,6 +1469,181 @@ func (c *Compiler) compileVarStmt(node *parser.VarStmt) error {
 		c.storeSymbol(node, symbol, true)
 	}
 	return nil
+}
+
+// checkConstAssignment rejects writes to a constant symbol.
+func (c *Compiler) checkConstAssignment(node parser.Node, symbol *Symbol, name string) error {
+	if symbol != nil && symbol.IsConst {
+		return c.errorf(node, "cannot assign to constant '%s'", name)
+	}
+	return nil
+}
+
+// compileConstStmt lowers a const declaration. Initializers are folded at
+// compile time and must be literals, other constants, or unary/binary
+// combinations of those.
+func (c *Compiler) compileConstStmt(node *parser.ConstStmt) error {
+	if len(node.Names) == 0 {
+		return c.errorf(node, "const: missing name")
+	}
+	if len(node.Names) != len(node.Values) {
+		return c.errorf(node, "const declaration mismatch: %d names but %d values",
+			len(node.Names), len(node.Values))
+	}
+
+	values := make([]Object, len(node.Values))
+	for i, expr := range node.Values {
+		v, err := c.foldConst(expr)
+		if err != nil {
+			return err
+		}
+		values[i] = v
+	}
+
+	for i, id := range node.Names {
+		if id.Name == "_" {
+			continue
+		}
+		if _, depth, exists := c.symbolTable.Resolve(id.Name, false); depth == 0 && exists {
+			return c.errorf(node, "'%s' redeclared in this block", id.Name)
+		}
+		symbol := c.symbolTable.Define(id.Name)
+		symbol.IsConst = true
+		symbol.ConstValue = values[i]
+		c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls,
+			len(c.currentInstructions()))
+		if err := c.emitConstValue(node, values[i]); err != nil {
+			return err
+		}
+		c.storeSymbol(node, symbol, true)
+	}
+	return nil
+}
+
+// emitConstValue pushes a folded constant value.
+func (c *Compiler) emitConstValue(node parser.Node, v Object) error {
+	switch x := v.(type) {
+	case *Undefined:
+		c.emit(node, parser.OpNull)
+	case *Bool:
+		if x.IsFalsy() {
+			c.emit(node, parser.OpFalse)
+		} else {
+			c.emit(node, parser.OpTrue)
+		}
+	case *String:
+		if len(x.Value) > c.stringLimit() {
+			return c.error(node, ErrStringLimit)
+		}
+		c.emit(node, parser.OpConstant, c.addConstant(x))
+	default:
+		c.emit(node, parser.OpConstant, c.addConstant(v))
+	}
+	return nil
+}
+
+// foldConst evaluates a compile-time constant expression. The accepted surface
+// is deliberately small: literals, other consts, parentheses, unary
+// +,-,!,^ and binary operators over those values.
+func (c *Compiler) foldConst(expr parser.Expr) (Object, error) {
+	switch e := expr.(type) {
+	case *parser.IntLit:
+		return &Int{Value: e.Value}, nil
+	case *parser.FloatLit:
+		return &Float{Value: e.Value}, nil
+	case *parser.StringLit:
+		if len(e.Value) > c.stringLimit() {
+			return nil, c.error(e, ErrStringLimit)
+		}
+		return &String{Value: e.Value}, nil
+	case *parser.CharLit:
+		return &Char{Value: e.Value}, nil
+	case *parser.BoolLit:
+		return boolObject(e.Value), nil
+	case *parser.UndefinedLit:
+		return UndefinedValue, nil
+	case *parser.ParenExpr:
+		return c.foldConst(e.Expr)
+	case *parser.Ident:
+		sym, _, ok := c.symbolTable.Resolve(e.Name, false)
+		if !ok || !sym.IsConst || sym.ConstValue == nil {
+			return nil, c.errorf(e, "const initializer: '%s' is not a constant", e.Name)
+		}
+		return sym.ConstValue, nil
+	case *parser.UnaryExpr:
+		v, err := c.foldConst(e.Expr)
+		if err != nil {
+			return nil, err
+		}
+		switch e.Token {
+		case token.Add:
+			return v, nil
+		case token.Sub:
+			switch x := v.(type) {
+			case *Int:
+				return &Int{Value: -x.Value}, nil
+			case *Float:
+				return &Float{Value: -x.Value}, nil
+			case *Float32:
+				return &Float32{Value: -x.Value}, nil
+			}
+			return nil, c.errorf(e, "const initializer: invalid operation: -%s", v.TypeName())
+		case token.Not:
+			if _, ok := v.(*Bool); ok {
+				b, _ := ToBool(v)
+				return boolObject(!b), nil
+			}
+			return nil, c.errorf(e, "const initializer: invalid operation: !%s", v.TypeName())
+		case token.Xor:
+			if i, ok := v.(*Int); ok {
+				return &Int{Value: ^i.Value}, nil
+			}
+			return nil, c.errorf(e, "const initializer: invalid operation: ^%s", v.TypeName())
+		}
+		return nil, c.errorf(e, "const initializer: unsupported unary operator %s", e.Token)
+	case *parser.BinaryExpr:
+		left, err := c.foldConst(e.LHS)
+		if err != nil {
+			return nil, err
+		}
+		// Logical operators keep the VM's short-circuit value semantics (the
+		// result is the last evaluated operand, not necessarily a bool).
+		switch e.Token {
+		case token.LAnd:
+			if left.IsFalsy() {
+				return left, nil
+			}
+			return c.foldConst(e.RHS)
+		case token.LOr:
+			if !left.IsFalsy() {
+				return left, nil
+			}
+			return c.foldConst(e.RHS)
+		}
+		right, err := c.foldConst(e.RHS)
+		if err != nil {
+			return nil, err
+		}
+		switch e.Token {
+		case token.Equal:
+			return boolObject(left.Equals(right)), nil
+		case token.NotEqual:
+			return boolObject(!left.Equals(right)), nil
+		}
+		res, err := left.BinaryOp(e.Token, right)
+		if err != nil {
+			if err == ErrInvalidOperator {
+				return nil, c.errorf(e, "const initializer: invalid operation: %s %s %s",
+					left.TypeName(), e.Token.String(), right.TypeName())
+			}
+			return nil, c.errorf(e, "const initializer: %v", err)
+		}
+		if res == nil {
+			return nil, c.errorf(e, "const initializer: unsupported operation %s", e.Token)
+		}
+		return res, nil
+	}
+	return nil, c.errorf(expr, "const initializer is not a constant expression")
 }
 
 // compileZeroValue emits the zero value for a declared type (undefined when
@@ -2178,6 +2376,9 @@ func (c *Compiler) compileIterFor(
 			if !ok {
 				return c.errorf(id, "unresolved reference '%s'", id.Name)
 			}
+			if err := c.checkConstAssignment(node, symbol, id.Name); err != nil {
+				return err
+			}
 		}
 		loadIter()
 		c.emit(node, op)
@@ -2827,6 +3028,11 @@ func (c *Compiler) compileSelectStmt(node *parser.SelectStmt) error {
 							c.symbolTable = c.symbolTable.Parent(false)
 							c.leaveLoop()
 							return c.errorf(ident, "unresolved reference '%s'", ident.Name)
+						}
+						if err := c.checkConstAssignment(node, sym, ident.Name); err != nil {
+							c.symbolTable = c.symbolTable.Parent(false)
+							c.leaveLoop()
+							return err
 						}
 					}
 					loadResult()

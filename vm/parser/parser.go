@@ -797,6 +797,8 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 		return p.parseTypeStmt()
 	case token.Var:
 		return p.parseVarStmt()
+	case token.Const:
+		return p.parseConstStmt()
 	case token.Semicolon:
 		s := &EmptyStmt{Semicolon: p.pos, Implicit: p.tokenLit == "\n"}
 		p.next()
@@ -1896,6 +1898,73 @@ func (p *Parser) parseVarSpec(pos Pos) Stmt {
 		Names:  names,
 		Type:   typ,
 		Values: values,
+	}
+}
+
+// parseConstStmt parses a const declaration:
+//
+//	const name = expr
+//	const a, b = 1, 2
+//	const ( ... )
+func (p *Parser) parseConstStmt() Stmt {
+	if p.trace {
+		defer untracep(tracep(p, "ConstStmt"))
+	}
+
+	pos := p.expect(token.Const)
+
+	if p.token == token.LParen {
+		lparen := p.pos
+		p.next()
+		var stmts []Stmt
+		for p.token != token.RParen && p.token != token.EOF {
+			if p.token == token.Semicolon {
+				p.next()
+				continue
+			}
+			stmts = append(stmts, p.parseConstSpec(pos))
+			p.expectSemi()
+		}
+		rparen := p.expect(token.RParen)
+		p.expectSemi()
+		return &ConstGroupStmt{
+			ConstPos: pos,
+			LParen:   lparen,
+			RParen:   rparen,
+			Stmts:    stmts,
+		}
+	}
+
+	spec := p.parseConstSpec(pos)
+	p.expectSemi()
+	return spec
+}
+
+// parseConstSpec parses one const declaration (without its terminator).
+func (p *Parser) parseConstSpec(pos Pos) Stmt {
+	if p.token != token.Ident {
+		p.errorExpected(p.pos, "constant name")
+		p.advance(stmtStart)
+		return &BadStmt{From: pos, To: p.pos}
+	}
+	names := []*Ident{p.parseIdent()}
+	for p.token == token.Comma {
+		p.next()
+		names = append(names, p.parseIdent())
+	}
+
+	if p.token != token.Assign {
+		p.errorExpected(p.pos, "'=' (const initializer is required)")
+		p.advance(stmtStart)
+		return &BadStmt{From: pos, To: p.pos}
+	}
+	p.next()
+	values := p.parseExprList()
+
+	return &ConstStmt{
+		ConstPos: pos,
+		Names:    names,
+		Values:   values,
 	}
 }
 

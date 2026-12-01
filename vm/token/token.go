@@ -95,6 +95,7 @@ const (
 	Select
 	Goto
 	Var
+	Const
 	_keywordEnd
 )
 
@@ -180,6 +181,7 @@ var tokens = [...]string{
 	Select:       "select",
 	Goto:         "goto",
 	Var:          "var",
+	Const:        "const",
 }
 
 func (tok Token) String() string {

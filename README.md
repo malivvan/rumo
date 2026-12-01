@@ -256,6 +256,21 @@ var (
 Grouped `import ( ... )` remains unavailable: `import ( "x" )` is the
 expression form; use one `import "x"` per module.
 
+A `const` declaration binds a name to a value evaluated at compile time. An
+initializer is required; it may be a literal, another `const`, or a unary or
+binary combination of those (no `iota`, no typed constants, and no function
+calls). Constants cannot be reassigned: `=`, `:=` (in the same block), compound
+assignment and `++`/`--` are compile errors. Defining a new variable that
+shadows a constant in an inner block is allowed.
+
+```golang
+const answer = 40 + 2
+const (
+	hello = "a" + "b"
+	two   = 1 + 1
+)
+```
+
 ### Structs and type declarations
 
 `type` declares a struct, a typed function signature, or a named value type:
@@ -534,6 +549,10 @@ Differences worth knowing for the newer syntax:
 - **`import "x"` binds through the module map** (or the script filesystem),
   using the last path component as the name. It does not implement Go package
   paths, and grouped imports are not supported.
+- **`const` is a restricted compile-time binding.** There is no `iota` and no
+  typed constants; initializers are folded from literals, other constants and
+  unary/binary operators only (integer arithmetic is Go's normal 64-bit
+  arithmetic, not arbitrary precision).
 - **Struct literals in control-clause conditions** need parentheses
   (`if x == (Point{x: 1}) { ... }`); they work directly in init statements
   (`if p := Point{x: 1}; p.x > 0 { ... }`).
