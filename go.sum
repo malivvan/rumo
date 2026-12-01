@@ -2,3 +2,5 @@ github.com/malivvan/binco v1.2.0 h1:wVQXprsg0GT/ulaRzSq99GxtSXq2x6uuGH43PPOnIJg=
 github.com/malivvan/binco v1.2.0/go.mod h1:cbiN2MGH6wc1eTDfd85KlDE9oW36llzcnd3YgT4oVMs=
 golang.org/x/text v0.37.0 h1:Cqjiwd9eSg8e0QAkyCaQTNHFIIzWtidPahFWR83rTrc=
 golang.org/x/text v0.37.0/go.mod h1:a5sjxXGs9hsn/AJVwuElvCAo9v8QYLzvavO5z2PiM38=
+golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=
+golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=
