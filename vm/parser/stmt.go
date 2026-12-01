@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/malivvan/rumo/vm/token"
@@ -205,6 +206,37 @@ func (s *SendStmt) End() Pos { return s.Value.End() }
 
 func (s *SendStmt) String() string {
 	return s.Chan.String() + " <- " + s.Value.String()
+}
+
+// ImportStmt represents a Go-style import declaration.
+//
+//	import "name"
+//	import alias "path/to/module"
+//
+// The module is resolved through the module map (or the import filesystem
+// when file imports are enabled), exactly like the expression form
+// `name := import("name")`.
+type ImportStmt struct {
+	ImportPos  Pos
+	Alias      *Ident // nil ⇒ bind the module's last path component
+	ModuleName string
+}
+
+func (s *ImportStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *ImportStmt) Pos() Pos { return s.ImportPos }
+
+// End returns the position of first character immediately after the node.
+func (s *ImportStmt) End() Pos {
+	return Pos(int(s.ImportPos) + len(s.String()))
+}
+
+func (s *ImportStmt) String() string {
+	if s.Alias != nil {
+		return "import " + s.Alias.Name + " " + strconv.Quote(s.ModuleName)
+	}
+	return "import " + strconv.Quote(s.ModuleName)
 }
 
 // ExportStmt represents an export statement.

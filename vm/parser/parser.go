@@ -499,6 +499,39 @@ func (p *Parser) parseOperand() Expr {
 	return &BadExpr{From: pos, To: p.pos}
 }
 
+// parseImportStmt parses a Go-style import declaration. Grouped imports are
+// not supported because `import ( "x" )` is the pre-existing expression form.
+func (p *Parser) parseImportStmt() Stmt {
+	if p.trace {
+		defer untracep(tracep(p, "ImportStmt"))
+	}
+
+	pos := p.expect(token.Import)
+
+	var alias *Ident
+	if p.token == token.Ident {
+		alias = p.parseIdent()
+	}
+
+	if p.token != token.String {
+		p.errorExpected(p.pos, "module name")
+		p.advance(stmtStart)
+		return &BadStmt{From: pos, To: p.pos}
+	}
+	moduleName, err := strconv.Unquote(p.tokenLit)
+	if err != nil {
+		p.error(p.pos, fmt.Sprintf("invalid module name: %v", err))
+	}
+	p.next()
+	p.expectSemi()
+
+	return &ImportStmt{
+		ImportPos:  pos,
+		Alias:      alias,
+		ModuleName: moduleName,
+	}
+}
+
 func (p *Parser) parseImportExpr() Expr {
 	pos := p.pos
 	p.next()
@@ -717,7 +750,7 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 	case // simple statements
 		token.Error, token.Ident, token.Int,
 		token.Float, token.Char, token.String, token.True, token.False,
-		token.Undefined, token.Import, token.Go, token.LParen, token.LBrace,
+		token.Undefined, token.Go, token.LParen, token.LBrace,
 		token.LBrack, token.Add, token.Sub, token.Mul, token.And, token.Xor,
 		token.Not, token.Arrow:
 		s := p.parseSimpleStmt(false)
@@ -725,6 +758,15 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 			// labeled statement already consumed its own terminator
 			return s
 		}
+		p.expectSemi()
+		return s
+	case token.Import:
+		// `import "name"` / `import alias "name"` bind the module to a
+		// variable; `import("name")` remains an expression.
+		if tok := p.peekAt(0).tok; tok == token.String || tok == token.Ident {
+			return p.parseImportStmt()
+		}
+		s := p.parseSimpleStmt(false)
 		p.expectSemi()
 		return s
 	case token.Func:

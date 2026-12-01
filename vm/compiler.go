@@ -798,70 +798,20 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		}
 		c.emit(node, parser.OpRoutine, len(node.Call.Args), ellipsis)
 	case *parser.ImportExpr:
-		if node.ModuleName == "" {
-			return c.errorf(node, "empty module name")
+		return c.compileImport(node, node.ModuleName)
+	case *parser.ImportStmt:
+		name, err := importBindingName(node)
+		if err != nil {
+			return c.errorf(node, "%v", err)
 		}
-
-		if mod := c.modules.Get(node.ModuleName); mod != nil {
-			v, err := mod.Import(node.ModuleName)
-			if err != nil {
-				return err
-			}
-
-			switch v := v.(type) {
-			case []byte: // module written in rumo
-				compiled, err := c.compileModule(node,
-					node.ModuleName, v, false)
-				if err != nil {
-					return err
-				}
-				c.emit(node, parser.OpConstant, c.addConstant(compiled))
-				c.emit(node, parser.OpCall, 0, 0)
-			case Object: // builtin module
-				c.emit(node, parser.OpConstant, c.addConstant(v))
-			default:
-				panic(fmt.Errorf("invalid import value type: %T", v))
-			}
-		} else if c.allowFileImport {
-			moduleName := node.ModuleName
-			if filepath.IsAbs(moduleName) {
-				return c.errorf(node, "absolute file imports are not allowed: %s", node.ModuleName)
-			}
-			if !strings.HasSuffix(moduleName, ".rumo") {
-				moduleName += ".rumo"
-			}
-
-			modulePath, err := filepath.Abs(
-				filepath.Join(c.importDir, moduleName))
-			if err != nil {
-				return c.errorf(node, "module file path error: %s",
-					err.Error())
-			}
-			if c.importBase != "" {
-				importAllowed, err := isPathWithinBase(c.importBase, modulePath)
-				if err != nil {
-					return c.errorf(node, "module file path error: %s", err.Error())
-				}
-				if !importAllowed {
-					return c.errorf(node, "module file path escapes import root: %s", node.ModuleName)
-				}
-			}
-
-			moduleSrc, err := c.fsReadFile(modulePath)
-			if err != nil {
-				return c.errorf(node, "module file read error: %s",
-					err.Error())
-			}
-
-			compiled, err := c.compileModule(node, modulePath, moduleSrc, true)
-			if err != nil {
-				return err
-			}
-			c.emit(node, parser.OpConstant, c.addConstant(compiled))
-			c.emit(node, parser.OpCall, 0, 0)
-		} else {
-			return c.errorf(node, "module '%s' not found", node.ModuleName)
+		if _, depth, exists := c.symbolTable.Resolve(name, false); depth == 0 && exists {
+			return c.errorf(node, "'%s' redeclared in this block", name)
 		}
+		symbol := c.symbolTable.Define(name)
+		if err := c.compileImport(node, node.ModuleName); err != nil {
+			return err
+		}
+		c.storeSymbol(node, symbol, true)
 	case *parser.ExportStmt:
 		// export statement must be in top-level scope
 		if c.scopeIndex != 0 {
@@ -1529,6 +1479,109 @@ func (c *Compiler) storeSymbol(node parser.Node, symbol *Symbol, define bool) {
 	default:
 		panic(fmt.Errorf("invalid assignment variable scope: %s", symbol.Scope))
 	}
+}
+
+// compileImport emits the value of a module on the stack. It is shared by the
+// expression form `import("x")` and the declaration form `import "x"`.
+func (c *Compiler) compileImport(node parser.Node, moduleName string) error {
+	if moduleName == "" {
+		return c.errorf(node, "empty module name")
+	}
+
+	if mod := c.modules.Get(moduleName); mod != nil {
+		v, err := mod.Import(moduleName)
+		if err != nil {
+			return err
+		}
+
+		switch v := v.(type) {
+		case []byte: // module written in rumo
+			compiled, err := c.compileModule(node, moduleName, v, false)
+			if err != nil {
+				return err
+			}
+			c.emit(node, parser.OpConstant, c.addConstant(compiled))
+			c.emit(node, parser.OpCall, 0, 0)
+		case Object: // builtin module
+			c.emit(node, parser.OpConstant, c.addConstant(v))
+		default:
+			panic(fmt.Errorf("invalid import value type: %T", v))
+		}
+		return nil
+	}
+
+	if !c.allowFileImport {
+		return c.errorf(node, "module '%s' not found", moduleName)
+	}
+
+	if filepath.IsAbs(moduleName) {
+		return c.errorf(node, "absolute file imports are not allowed: %s", moduleName)
+	}
+	if !strings.HasSuffix(moduleName, ".rumo") {
+		moduleName += ".rumo"
+	}
+
+	modulePath, err := filepath.Abs(filepath.Join(c.importDir, moduleName))
+	if err != nil {
+		return c.errorf(node, "module file path error: %s", err.Error())
+	}
+	if c.importBase != "" {
+		importAllowed, err := isPathWithinBase(c.importBase, modulePath)
+		if err != nil {
+			return c.errorf(node, "module file path error: %s", err.Error())
+		}
+		if !importAllowed {
+			return c.errorf(node, "module file path escapes import root: %s", moduleName)
+		}
+	}
+
+	moduleSrc, err := c.fsReadFile(modulePath)
+	if err != nil {
+		return c.errorf(node, "module file read error: %s", err.Error())
+	}
+
+	compiled, err := c.compileModule(node, modulePath, moduleSrc, true)
+	if err != nil {
+		return err
+	}
+	c.emit(node, parser.OpConstant, c.addConstant(compiled))
+	c.emit(node, parser.OpCall, 0, 0)
+	return nil
+}
+
+// importBindingName returns the identifier bound by an import declaration:
+// the explicit alias, or the module path's last component (without a .rumo
+// suffix).
+func importBindingName(node *parser.ImportStmt) (string, error) {
+	if node.Alias != nil {
+		return node.Alias.Name, nil
+	}
+	name := node.ModuleName
+	if i := strings.LastIndexAny(name, "/\\"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.TrimSuffix(name, ".rumo")
+	if name == "" || !isImportIdent(name) {
+		return "", fmt.Errorf("cannot derive a variable name from module path %q; use an explicit alias", node.ModuleName)
+	}
+	return name, nil
+}
+
+// isImportIdent reports whether name can be bound as a script identifier.
+func isImportIdent(name string) bool {
+	for i, r := range name {
+		switch {
+		case r == '_':
+		case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z':
+		case '0' <= r && r <= '9':
+			if i == 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return name != ""
 }
 
 // compileEmbed handles //embed directive statements. It resolves glob patterns,

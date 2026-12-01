@@ -452,3 +452,68 @@ func TestParseSelectNewForms(t *testing.T) {
 		}
 	}
 }
+
+// TestParseImportStmt covers the Go-style import declaration.
+func TestParseImportStmt(t *testing.T) {
+	file := parseFile(t, `import "fmt"`)
+	is, ok := file.Stmts[0].(*ImportStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *ImportStmt", file.Stmts[0])
+	}
+	if is.ModuleName != "fmt" {
+		t.Errorf("module = %q, want fmt", is.ModuleName)
+	}
+	if is.Alias != nil {
+		t.Errorf("alias = %v, want nil", is.Alias)
+	}
+
+	file = parseFile(t, `import m "path/to/math"`)
+	is = file.Stmts[0].(*ImportStmt)
+	if is.Alias == nil || is.Alias.Name != "m" {
+		t.Fatalf("alias = %v, want m", is.Alias)
+	}
+	if is.ModuleName != "path/to/math" {
+		t.Errorf("module = %q, want path/to/math", is.ModuleName)
+	}
+	if got, want := is.String(), `import m "path/to/math"`; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+
+	// Multiple imports in one file.
+	file = parseFile(t, "import \"a\"\nimport \"b\"")
+	if len(file.Stmts) != 2 {
+		t.Fatalf("got %d statements, want 2", len(file.Stmts))
+	}
+	if file.Stmts[0].(*ImportStmt).ModuleName != "a" ||
+		file.Stmts[1].(*ImportStmt).ModuleName != "b" {
+		t.Errorf("modules = %q, %q",
+			file.Stmts[0].(*ImportStmt).ModuleName,
+			file.Stmts[1].(*ImportStmt).ModuleName)
+	}
+}
+
+// TestParseImportExprRegression checks that the expression form still parses.
+func TestParseImportExprRegression(t *testing.T) {
+	file := parseFile(t, `fmt := import("fmt")`)
+	as, ok := file.Stmts[0].(*AssignStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *AssignStmt", file.Stmts[0])
+	}
+	ie, ok := as.RHS[0].(*ImportExpr)
+	if !ok {
+		t.Fatalf("RHS is %T, want *ImportExpr", as.RHS[0])
+	}
+	if ie.ModuleName != "fmt" {
+		t.Errorf("module = %q, want fmt", ie.ModuleName)
+	}
+
+	// Standalone expression statement.
+	file = parseFile(t, `import("fmt")`)
+	es, ok := file.Stmts[0].(*ExprStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *ExprStmt", file.Stmts[0])
+	}
+	if _, ok := es.Expr.(*ImportExpr); !ok {
+		t.Errorf("expression is %T, want *ImportExpr", es.Expr)
+	}
+}

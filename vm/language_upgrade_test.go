@@ -435,3 +435,51 @@ func TestRecvChanAbort(t *testing.T) {
 		t.Fatalf("RunContext = %v, want context deadline exceeded", err)
 	}
 }
+
+// TestImportStatements covers the Go-style import declaration.
+func TestImportStatements(t *testing.T) {
+	twice := `export func(x) { return x * 2 }`
+
+	// Bind by module name (a name that does not shadow a builtin).
+	expectRun(t, `import "twice"; out = twice(21)`,
+		Opts().Module("twice", twice), 42)
+
+	// Explicit alias.
+	expectRun(t, `import d "twice"; out = d(21)`,
+		Opts().Module("twice", twice), 42)
+
+	// Module values are ordinary variables and can be used repeatedly.
+	expectRun(t, `import "twice"; out = twice(twice(10))`,
+		Opts().Module("twice", twice), 40)
+
+	// Missing modules report the same error as the expression form.
+	expectError(t, `import "missing"; out = 1`, nil, "module 'missing' not found")
+
+	// Cyclic imports are rejected.
+	expectError(t, `import "a"`,
+		Opts().Module("a", `export import("b")()`).
+			Module("b", `export import("a")()`),
+		"cyclic module import")
+}
+
+// TestImportStatementFileImport checks that file imports resolve the same way
+// as the expression form when a script filesystem is in use.
+func TestImportStatementFileImport(t *testing.T) {
+	s := rumo.NewScript(rumo.MapFS(map[string][]byte{
+		"main.rumo": []byte(`import "lib"; out = lib(21)`),
+		"lib.rumo":  []byte(`export func(x) { return x * 2 }`),
+	}), "main.rumo")
+	if err := s.Add("out", 0); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Compile()
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	if err := p.Run(); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if got := p.Get("out").Value(); got != int64(42) {
+		t.Fatalf("out = %v, want 42", got)
+	}
+}

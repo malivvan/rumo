@@ -20,7 +20,7 @@
 | 3. Struct literals | ✅ landed |
 | 4. `var` / typed signatures | ✅ landed |
 | 5. Channel operators | ✅ landed |
-| 6. Go-style imports | ⏳ pending |
+| 6. Go-style imports | ✅ landed |
 | 7. Documentation | ⏳ pending |
 
 Notes / deviations found while implementing:
@@ -75,6 +75,13 @@ Notes / deviations found while implementing:
   `ChanCore.Recv2` reports the open/closed flag and is used by `OpRecvChan2`
   and by `select`'s existing `recvOk` path (`objchan.recv` now delegates to
   `recv2`). `select` accepts both the method spellings and the operator ones.
+- **Import declaration notes.** `import "x"` binds the module's last path
+  component (a `.rumo` suffix is stripped); `import alias "path"` overrides it.
+  Grouped imports are not supported because `import ( "x" )` is exactly the
+  pre-existing expression form `import("x")`; use multiple single imports.
+  Imported names follow the existing `:=` rule (no redeclaration and no
+  shadowing of builtins), and module resolution is shared with the expression
+  form via `Compiler.compileImport`.
 
 
 ---
