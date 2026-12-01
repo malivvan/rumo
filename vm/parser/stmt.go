@@ -287,6 +287,56 @@ func (s *ForInStmt) String() string {
 		" " + s.Body.String()
 }
 
+// ForRangeStmt represents a Go-style range loop.
+//
+//	for k, v := range xs { ... }
+//	for k := range xs     { ... }   // Value == nil
+//	for range xs          { ... }   // Key == nil, Value == nil
+//	for k, v = range xs   { ... }   // Tok == token.Assign
+//
+// Unlike `for v in xs` (which yields the value), a single loop variable here
+// is the key. The two forms deliberately keep distinct semantics.
+type ForRangeStmt struct {
+	ForPos   Pos
+	Key      *Ident      // nil ⇒ discard key
+	Value    *Ident      // nil ⇒ discard value (single-variable form)
+	Tok      token.Token // token.Define or token.Assign
+	Iterable Expr
+	Body     *BlockStmt
+}
+
+func (s *ForRangeStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *ForRangeStmt) Pos() Pos {
+	return s.ForPos
+}
+
+// End returns the position of first character immediately after the node.
+func (s *ForRangeStmt) End() Pos {
+	return s.Body.End()
+}
+
+func (s *ForRangeStmt) String() string {
+	var head string
+	switch {
+	case s.Key != nil && s.Value != nil:
+		head = "for " + s.Key.String() + ", " + s.Value.String()
+	case s.Key != nil:
+		head = "for " + s.Key.String()
+	default:
+		head = "for"
+	}
+	assign := " := "
+	if s.Tok == token.Assign {
+		assign = " = "
+	}
+	if s.Key == nil {
+		return head + " range " + s.Iterable.String() + " " + s.Body.String()
+	}
+	return head + assign + "range " + s.Iterable.String() + " " + s.Body.String()
+}
+
 // ForStmt represents a for statement.
 type ForStmt struct {
 	ForPos Pos

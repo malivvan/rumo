@@ -390,6 +390,8 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		return c.compileFuncDecl(node)
 	case *parser.ForInStmt:
 		return c.compileForInStmt(node)
+	case *parser.ForRangeStmt:
+		return c.compileForRangeStmt(node)
 	case *parser.SwitchStmt:
 		return c.compileSwitchStmt(node)
 	case *parser.SelectStmt:
@@ -1573,90 +1575,112 @@ func (c *Compiler) compileForStmt(stmt *parser.ForStmt) error {
 	return nil
 }
 
-func (c *Compiler) compileForInStmt(stmt *parser.ForInStmt) error {
+// iterLoopVars describes the loop variables bound by an iterator-based loop.
+// A nil identifier means the position is not bound.
+type iterLoopVars struct {
+	key    *parser.Ident
+	value  *parser.Ident
+	define bool // true for := (declare), false for = (reassign outer variables)
+}
+
+// compileIterFor lowers an iterator-based loop. Both `for k, v in xs` and the
+// Go-style range forms compile to:
+//
+//	for :it := iterator(iterable); :it.next(); {
+//	    k, v := :it.key()/:it.value()
+//	    ... body ...
+//	}
+//
+// ":it" is a local variable that cannot collide with user identifiers because
+// ':' is not allowed in variable names.
+func (c *Compiler) compileIterFor(
+	node parser.Node,
+	iterable parser.Expr,
+	vars iterLoopVars,
+	body *parser.BlockStmt,
+) error {
 	c.symbolTable = c.symbolTable.Fork(true)
 	defer func() {
 		c.symbolTable = c.symbolTable.Parent(false)
 	}()
 
-	// for-in statement is compiled like following:
-	//
-	//   for :it := iterator(iterable); :it.next();  {
-	//     k, v := :it.get()  // DEFINE operator
-	//
-	//     ... body ...
-	//   }
-	//
-	// ":it" is a local variable but it will not conflict with other user variables
-	// because character ":" is not allowed in the variable names.
-
-	// init
-	//   :it = iterator(iterable)
+	// init: :it = iterator(iterable)
 	itSymbol := c.symbolTable.Define(":it")
-	if err := c.Compile(stmt.Iterable); err != nil {
+	if err := c.Compile(iterable); err != nil {
 		return err
 	}
-	c.emit(stmt, parser.OpIteratorInit)
+	c.emit(node, parser.OpIteratorInit)
 	if itSymbol.Scope == ScopeGlobal {
-		c.emit(stmt, parser.OpSetGlobal, itSymbol.Index)
+		c.emit(node, parser.OpSetGlobal, itSymbol.Index)
 	} else {
-		c.emit(stmt, parser.OpDefineLocal, itSymbol.Index)
+		c.emit(node, parser.OpDefineLocal, itSymbol.Index)
+	}
+
+	loadIter := func() {
+		if itSymbol.Scope == ScopeGlobal {
+			c.emit(node, parser.OpGetGlobal, itSymbol.Index)
+		} else {
+			c.emit(node, parser.OpGetLocal, itSymbol.Index)
+		}
 	}
 
 	// pre-condition position
 	preCondPos := len(c.currentInstructions())
 
-	// condition
-	//  :it.HasMore()
-	if itSymbol.Scope == ScopeGlobal {
-		c.emit(stmt, parser.OpGetGlobal, itSymbol.Index)
-	} else {
-		c.emit(stmt, parser.OpGetLocal, itSymbol.Index)
-	}
-	c.emit(stmt, parser.OpIteratorNext)
+	// condition: :it.hasMore()
+	loadIter()
+	c.emit(node, parser.OpIteratorNext)
 
 	// condition jump position
-	postCondPos := c.emit(stmt, parser.OpJumpFalsy, 0)
+	postCondPos := c.emit(node, parser.OpJumpFalsy, 0)
 
 	// enter loop
 	loop := c.enterLoop()
 
-	// assign key variable
-	if stmt.Key.Name != "_" {
-		keySymbol := c.symbolTable.Define(stmt.Key.Name)
-		if itSymbol.Scope == ScopeGlobal {
-			c.emit(stmt, parser.OpGetGlobal, itSymbol.Index)
-		} else {
-			c.emit(stmt, parser.OpGetLocal, itSymbol.Index)
+	// bind one loop variable from the iterator key or value.
+	bind := func(id *parser.Ident, op parser.Opcode) error {
+		if id == nil || id.Name == "_" {
+			return nil
 		}
-		c.emit(stmt, parser.OpIteratorKey)
-		if keySymbol.Scope == ScopeGlobal {
-			c.emit(stmt, parser.OpSetGlobal, keySymbol.Index)
+		var symbol *Symbol
+		if vars.define {
+			symbol = c.symbolTable.Define(id.Name)
 		} else {
-			keySymbol.LocalAssigned = true
-			c.emit(stmt, parser.OpDefineLocal, keySymbol.Index)
+			var ok bool
+			symbol, _, ok = c.symbolTable.Resolve(id.Name, false)
+			if !ok {
+				return c.errorf(id, "unresolved reference '%s'", id.Name)
+			}
 		}
+		loadIter()
+		c.emit(node, op)
+		switch symbol.Scope {
+		case ScopeGlobal:
+			c.emit(node, parser.OpSetGlobal, symbol.Index)
+		case ScopeFree:
+			c.emit(node, parser.OpSetFree, symbol.Index)
+		default:
+			if vars.define && !symbol.LocalAssigned {
+				c.emit(node, parser.OpDefineLocal, symbol.Index)
+			} else {
+				c.emit(node, parser.OpSetLocal, symbol.Index)
+			}
+			symbol.LocalAssigned = true
+		}
+		return nil
 	}
 
-	// assign value variable
-	if stmt.Value.Name != "_" {
-		valueSymbol := c.symbolTable.Define(stmt.Value.Name)
-		if itSymbol.Scope == ScopeGlobal {
-			c.emit(stmt, parser.OpGetGlobal, itSymbol.Index)
-		} else {
-			c.emit(stmt, parser.OpGetLocal, itSymbol.Index)
-		}
-		c.emit(stmt, parser.OpIteratorValue)
-		if valueSymbol.Scope == ScopeGlobal {
-			c.emit(stmt, parser.OpSetGlobal, valueSymbol.Index)
-		} else {
-			valueSymbol.LocalAssigned = true
-			c.emit(stmt, parser.OpDefineLocal, valueSymbol.Index)
-		}
+	if err := bind(vars.key, parser.OpIteratorKey); err != nil {
+		c.leaveLoop()
+		return err
+	}
+	if err := bind(vars.value, parser.OpIteratorValue); err != nil {
+		c.leaveLoop()
+		return err
 	}
 
 	// body statement
-	if err := c.Compile(stmt.Body); err != nil {
+	if err := c.Compile(body); err != nil {
 		c.leaveLoop()
 		return err
 	}
@@ -1667,7 +1691,7 @@ func (c *Compiler) compileForInStmt(stmt *parser.ForInStmt) error {
 	postBodyPos := len(c.currentInstructions())
 
 	// back to condition
-	c.emit(stmt, parser.OpJump, preCondPos)
+	c.emit(node, parser.OpJump, preCondPos)
 
 	// post-statement position
 	postStmtPos := len(c.currentInstructions())
@@ -1681,6 +1705,17 @@ func (c *Compiler) compileForInStmt(stmt *parser.ForInStmt) error {
 		c.changeOperand(pos, postBodyPos)
 	}
 	return nil
+}
+
+func (c *Compiler) compileForInStmt(stmt *parser.ForInStmt) error {
+	return c.compileIterFor(stmt, stmt.Iterable,
+		iterLoopVars{key: stmt.Key, value: stmt.Value, define: true}, stmt.Body)
+}
+
+func (c *Compiler) compileForRangeStmt(stmt *parser.ForRangeStmt) error {
+	return c.compileIterFor(stmt, stmt.Iterable,
+		iterLoopVars{key: stmt.Key, value: stmt.Value, define: stmt.Tok != token.Assign},
+		stmt.Body)
 }
 
 func (c *Compiler) checkCyclicImports(node parser.Node, modulePath string) error {

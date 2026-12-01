@@ -800,6 +800,85 @@ func (p *Parser) parseFuncDecl() Stmt {
 	}
 }
 
+// tryParseForRange recognises the Go-style range clause forms:
+//
+//	for range xs
+//	for k := range xs
+//	for k, v := range xs
+//	for k = range xs
+//	for k, v = range xs
+//
+// It returns nil when the header is not a range clause. The bare `range`
+// builtin call `range(...)` stays an ordinary expression because the clause
+// requires the identifier not to be followed by '('.
+func (p *Parser) tryParseForRange(pos Pos) *ForRangeStmt {
+	if p.token != token.Ident {
+		return nil
+	}
+
+	// for range xs { }
+	if p.tokenLit == "range" {
+		if p.peekAt(0).tok == token.LParen {
+			return nil // range(...) call
+		}
+		p.next() // consume 'range'
+		iterable := p.parseExpr()
+		return &ForRangeStmt{ForPos: pos, Tok: token.Define, Iterable: iterable}
+	}
+
+	// for k := range xs { } / for k = range xs { }
+	if n0 := p.peekAt(0); n0.tok == token.Define || n0.tok == token.Assign {
+		n1 := p.peekAt(1)
+		if n1.tok == token.Ident && n1.lit == "range" && p.peekAt(2).tok != token.LParen {
+			key := p.parseIdent()
+			tok := p.token
+			p.next() // ':=' or '='
+			p.next() // 'range'
+			iterable := p.parseExpr()
+			return &ForRangeStmt{
+				ForPos:   pos,
+				Key:      key,
+				Tok:      tok,
+				Iterable: iterable,
+			}
+		}
+		return nil
+	}
+
+	// for k, v := range xs { } / for k, v = range xs { }
+	if p.peekAt(0).tok == token.Comma {
+		if p.peekAt(1).tok != token.Ident {
+			return nil
+		}
+		if n2 := p.peekAt(2); n2.tok != token.Define && n2.tok != token.Assign {
+			return nil
+		}
+		n3 := p.peekAt(3)
+		if n3.tok != token.Ident || n3.lit != "range" {
+			return nil
+		}
+		if p.peekAt(4).tok == token.LParen {
+			return nil
+		}
+		key := p.parseIdent()
+		p.expect(token.Comma)
+		value := p.parseIdent()
+		tok := p.token
+		p.next() // ':=' or '='
+		p.next() // 'range'
+		iterable := p.parseExpr()
+		return &ForRangeStmt{
+			ForPos:   pos,
+			Key:      key,
+			Value:    value,
+			Tok:      tok,
+			Iterable: iterable,
+		}
+	}
+
+	return nil
+}
+
 func (p *Parser) parseForStmt() Stmt {
 	if p.trace {
 		defer untracep(tracep(p, "ForStmt"))
@@ -816,6 +895,13 @@ func (p *Parser) parseForStmt() Stmt {
 			ForPos: pos,
 			Body:   body,
 		}
+	}
+
+	// for k, v := range xs {} and friends.
+	if r := p.tryParseForRange(pos); r != nil {
+		r.Body = p.parseBlockStmt()
+		p.expectSemi()
+		return r
 	}
 
 	prevLevel := p.exprLevel

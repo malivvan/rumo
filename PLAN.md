@@ -16,7 +16,7 @@
 | Section | Status |
 |---------|--------|
 | 1. Named functions | ✅ landed |
-| 2. Go-style `range` | ⏳ pending |
+| 2. Go-style `range` | ✅ landed |
 | 3. Struct literals | ⏳ pending |
 | 4. `var` / typed signatures | ⏳ pending |
 | 5. Channel operators | ⏳ pending |
@@ -36,6 +36,12 @@ Notes / deviations found while implementing:
   "unresolved reference" without help. `Compiler.collectFuncNames` pre-defines
   every top-level `FuncDeclStmt` symbol before the statement loop;
   `compileFuncDecl` consumes that symbol (and still reports redeclarations).
+- **`range` clause vs `range(...)` builtin.** The clause is only recognised when
+  the identifier `range` is not immediately followed by `(`; this keeps
+  `for i := range(2, 5); i < 3; i++ { ... }` (C-style header with a builtin call
+  as init) parsing exactly as before. The coexistence test therefore uses
+  `for i, v := range range(2, 5)`, and its values are `(0,2),(1,3),(2,4)` -
+  `RangeObject` iterates its 0-based index as the key, not the range value.
 
 
 ---

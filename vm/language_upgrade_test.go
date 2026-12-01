@@ -78,3 +78,89 @@ out = count(100000)`, nil, 0)
 func TestNamedFunctionErrors(t *testing.T) {
 	expectError(t, `a := 1; func a() { }`, nil, "redeclared in this block")
 }
+
+// TestForRange covers Go-style range loops.
+func TestForRange(t *testing.T) {
+	// Array: key and value.
+	expectRun(t, `
+out = []
+for i, v := range [10, 20, 30] {
+	out = append(out, [i, v])
+}`, nil, ARR{ARR{0, 10}, ARR{1, 20}, ARR{2, 30}})
+
+	// Single variable yields the key.
+	expectRun(t, `
+out = []
+for i := range [10, 20, 30] {
+	out = append(out, i)
+}`, nil, ARR{0, 1, 2})
+
+	// No variables: body runs once per element.
+	expectRun(t, `
+n := 0
+for range [1, 2, 3] { n++ }
+out = n`, nil, 3)
+
+	// Map: key and value.
+	expectRun(t, `
+n := 0
+s := 0
+for k, v := range {a: 1, b: 2} {
+	n++
+	s += v
+}
+out = [n, s]`, nil, ARR{2, 3})
+
+	// Map with a single variable yields the key.
+	expectRun(t, `
+s := ""
+for k := range {a: 1} { s += k }
+out = s`, nil, "a")
+
+	// range(...) builtin remains usable as the iterable.
+	expectRun(t, `
+out = []
+for i, v := range range(2, 5) {
+	out = append(out, [i, v])
+}`, nil, ARR{ARR{0, 2}, ARR{1, 3}, ARR{2, 4}})
+
+	// Reassignment form updates existing variables.
+	expectRun(t, `
+i := -1
+v := -1
+for i, v = range [7, 8] { }
+out = [i, v]`, nil, ARR{1, 8})
+
+	// String iteration: index + char.
+	expectRun(t, `
+out = []
+for i, c := range "ab" {
+	out = append(out, [i, c])
+}`, nil, ARR{ARR{0, 'a'}, ARR{1, 'b'}})
+
+	// break / continue inside a range loop, plus a nested loop to prove
+	// continue targets the right one.
+	expectRun(t, `
+out = []
+for i, v := range [1, 2, 3, 4] {
+	if v % 2 == 0 { continue }
+	for j := range [1] {
+		if j == 0 { break }
+	}
+	out = append(out, v)
+}`, nil, ARR{1, 3})
+
+	// Nested range loops.
+	expectRun(t, `
+out = []
+for i := range [1, 2] {
+	for j, v := range [10, 20] {
+		out = append(out, i*100 + j*10 + v)
+	}
+}`, nil, ARR{10, 30, 110, 130})
+}
+
+// TestForRangeErrors covers the reassignment form with undeclared variables.
+func TestForRangeErrors(t *testing.T) {
+	expectError(t, `for k, v = range [1] { }`, nil, "unresolved reference")
+}
