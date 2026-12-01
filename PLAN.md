@@ -25,9 +25,8 @@
 | 6 const declarations | ✅ landed |
 | 7 cap/collection helpers | ✅ landed |
 | 10 Semantic choices | ✅ landed |
-| Parts 8/9 design projects | ⏳ decision requested (not skipped) |
-| Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
-| Part 10 semantic choices | ⏳ pending |
+| 8 Typed collections | ✅ design doc landed (implementation deferred by decision) |
+| 9 Methods | ✅ design doc landed (implementation deferred by decision) |
 
 Notes / deviations found while implementing:
 
@@ -753,6 +752,18 @@ These are compatibility decisions, not features. Settle each one, document it in
   semantics.
 
 ---
+
+## Addenda (beyond the round-2 language plan)
+
+- **`prand` removed.** The math/rand-based module is gone; the crypto-backed
+  `rand` module remains. `stdlib.go` and docs are regenerated.
+- **`js` module added (js/wasm only).** `std/js` mirrors Go's `syscall/js`
+  (full Value/callback/copy-bytes surface), is registered from the
+  build-tagged `stdlib_js.go`, and is absent on every other target. See
+  `JS_MODULE_PLAN.md` for the implemented plan and the chosen options.
+- **Parts 8/9 design documents.** Per the user's decision, typed collections
+  and methods are recorded as designs only:
+  `TYPED_COLLECTIONS_DESIGN.md` and `METHODS_DESIGN.md`.
 
 ## Part 11 — Cross-cutting test matrix & final gates
 
