@@ -13,7 +13,11 @@ type Expr interface {
 }
 
 // ArrayLit represents an array literal.
+//
+// Type is non-nil for a typed literal (`[]int{1, 2}`); its elements are then
+// validated against the element type at run time.
 type ArrayLit struct {
+	Type     Expr
 	Elements []Expr
 	LBrack   Pos
 	RBrack   Pos
@@ -35,6 +39,9 @@ func (e *ArrayLit) String() string {
 	var elements []string
 	for _, m := range e.Elements {
 		elements = append(elements, m.String())
+	}
+	if e.Type != nil {
+		return e.Type.String() + "{" + strings.Join(elements, ", ") + "}"
 	}
 	return "[" + strings.Join(elements, ", ") + "]"
 }
@@ -435,7 +442,13 @@ func (e *MapElementLit) String() string {
 }
 
 // MapLit represents a map literal.
+//
+// Type is non-nil for a typed literal (`map[string]int{a: 1}`); MapPos then
+// holds the position of the `map` keyword and keys/values are validated
+// against the declared types at run time.
 type MapLit struct {
+	Type     Expr
+	MapPos   Pos
 	LBrace   Pos
 	Elements []*MapElementLit
 	RBrace   Pos
@@ -445,6 +458,9 @@ func (e *MapLit) exprNode() {}
 
 // Pos returns the position of first character belonging to the node.
 func (e *MapLit) Pos() Pos {
+	if e.Type != nil {
+		return e.MapPos
+	}
 	return e.LBrace
 }
 
@@ -458,7 +474,11 @@ func (e *MapLit) String() string {
 	for _, m := range e.Elements {
 		elements = append(elements, m.String())
 	}
-	return "{" + strings.Join(elements, ", ") + "}"
+	prefix := ""
+	if e.Type != nil {
+		prefix = e.Type.String()
+	}
+	return prefix + "{" + strings.Join(elements, ", ") + "}"
 }
 
 // StructLit represents a struct literal: TypeName{key: value, ...}.

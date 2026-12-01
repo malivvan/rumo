@@ -220,6 +220,11 @@ type Array struct {
 	Value  []Object
 	Frozen bool
 
+	// elemType is the declared element type of a typed collection (`[]int`).
+	// An empty string means a dynamic (untyped) array. Writes go through
+	// setElemType; readers must hold a lock or use ElemType.
+	elemType string
+
 	// shared records that this array's backing slice may also be referenced by
 	// another *Array (created by slicing). append copies instead of growing in
 	// place in that case, so a write into spare capacity cannot corrupt views.
@@ -230,6 +235,27 @@ type Array struct {
 // is used as-is (the caller must not retain a mutable reference to it).
 func NewFrozenArray(values []Object) *Array {
 	return &Array{Value: values, Frozen: true}
+}
+
+// ElemType returns the declared element type of a typed array (`[]int`), or
+// the empty string for a dynamic array.
+func (o *Array) ElemType() string {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.elemType
+}
+
+// setElemType records the declared element type. It is a no-op when the type
+// is already recorded, so adopting an already-typed collection is idempotent.
+func (o *Array) setElemType(t string) {
+	if t == "" {
+		return
+	}
+	o.mu.Lock()
+	if o.elemType == "" {
+		o.elemType = t
+	}
+	o.mu.Unlock()
 }
 
 // Freeze marks the array as immutable. Subsequent IndexSet calls return
@@ -294,10 +320,24 @@ func (o *Array) BinaryOp(op token.Token, rhs Object) (Object, error) {
 			if len(rhs.Value) == 0 {
 				return o, nil
 			}
+			// Concatenation inserts elements: a typed array only accepts values
+			// of its element type, and the result keeps the type.
+			elemType := o.elemType
+			if elemType == "" {
+				elemType = rhs.elemType
+			}
+			if elemType != "" {
+				for i, v := range rhs.Value {
+					if !isOfType(elemType, v) {
+						return nil, fmt.Errorf("[]%s: element %d: type mismatch: want %s, got %s",
+							elemType, len(o.Value)+i, elemType, v.TypeName())
+					}
+				}
+			}
 			combined := make([]Object, len(o.Value)+len(rhs.Value))
 			copy(combined, o.Value)
 			copy(combined[len(o.Value):], rhs.Value)
-			return &Array{Value: combined}, nil
+			return &Array{Value: combined, elemType: elemType}, nil
 		}
 	}
 	return nil, ErrInvalidOperator
@@ -316,9 +356,10 @@ func (o *Array) copyWithMemo(memo map[Object]Object) Object {
 	o.mu.RLock()
 	snap := make([]Object, len(o.Value))
 	copy(snap, o.Value)
+	elemType := o.elemType
 	o.mu.RUnlock()
 	// Copy intentionally drops the Frozen flag so that `copy(freeze(x))` produces a thawed working copy.
-	c := &Array{Value: make([]Object, len(snap))}
+	c := &Array{Value: make([]Object, len(snap)), elemType: elemType}
 	memo[key] = c // register before recursing to break cycles
 	for i, elem := range snap {
 		c.Value[i] = copyElem(elem, memo)
@@ -430,8 +471,21 @@ func (o *Array) IndexSet(index, value Object) (err error) {
 		err = ErrIndexOutOfBounds
 		return
 	}
+	if err = o.checkElemType(int(intIdx), value); err != nil {
+		return
+	}
 	o.Value[intIdx] = value
 	return nil
+}
+
+// checkElemType rejects a value that does not match the array's declared
+// element type. The caller must hold the write lock.
+func (o *Array) checkElemType(index int, value Object) error {
+	if o.elemType == "" || isOfType(o.elemType, value) {
+		return nil
+	}
+	return fmt.Errorf("[]%s: element %d: type mismatch: want %s, got %s",
+		o.elemType, index, o.elemType, value.TypeName())
 }
 
 // Iterate creates an array iterator. It snapshots the current slice so the
@@ -1374,12 +1428,39 @@ type Map struct {
 	Value      map[string]Object
 	Frozen     bool
 	moduleName string // set only by AsFrozenMap; non-empty only on Frozen maps
+
+	// keyType and elemType describe a typed collection (`map[K]V`). Empty
+	// strings mean a dynamic (untyped) map. Writes go through setTypes.
+	keyType  string
+	elemType string
 }
 
 // NewFrozenMap returns a Frozen *Map. moduleName may be empty for ordinary
 // Frozen maps; module proxies set it to the imported module's name.
 func NewFrozenMap(values map[string]Object, moduleName string) *Map {
 	return &Map{Value: values, Frozen: true, moduleName: moduleName}
+}
+
+// Types returns the declared key and element types of a typed map
+// (`map[string]int`); both are empty for a dynamic map.
+func (o *Map) Types() (keyType, elemType string) {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.keyType, o.elemType
+}
+
+// setTypes records the declared key and element types. It is a no-op when the
+// map is already typed, so adopting an already-typed collection is idempotent.
+func (o *Map) setTypes(keyType, elemType string) {
+	if keyType == "" && elemType == "" {
+		return
+	}
+	o.mu.Lock()
+	if o.keyType == "" && o.elemType == "" {
+		o.keyType = keyType
+		o.elemType = elemType
+	}
+	o.mu.Unlock()
 }
 
 // ModuleName returns the module name associated with this map (only set on
@@ -1455,8 +1536,13 @@ func (o *Map) copyWithMemo(memo map[Object]Object) Object {
 	for k, v := range o.Value {
 		snap[k] = v
 	}
+	keyType, elemType := o.keyType, o.elemType
 	o.mu.RUnlock()
-	c := &Map{Value: make(map[string]Object, len(snap))}
+	c := &Map{
+		Value:    make(map[string]Object, len(snap)),
+		keyType:  keyType,
+		elemType: elemType,
+	}
 	memo[key] = c // register before recursing to break cycles
 	for k, v := range snap {
 		c.Value[k] = copyElem(v, memo)
@@ -1565,8 +1651,21 @@ func (o *Map) IndexSet(index, value Object) (err error) {
 		err = ErrNotIndexAssignable
 		return
 	}
+	if err = o.checkElemType(strIdx, value); err != nil {
+		return
+	}
 	o.Value[strIdx] = value
 	return nil
+}
+
+// checkElemType rejects a value that does not match the map's declared element
+// type. The caller must hold the write lock.
+func (o *Map) checkElemType(key string, value Object) error {
+	if o.elemType == "" || isOfType(o.elemType, value) {
+		return nil
+	}
+	return fmt.Errorf("map[%s]%s: key %q: type mismatch: want %s, got %s",
+		o.keyType, o.elemType, key, o.elemType, value.TypeName())
 }
 
 // Iterate creates a map iterator. It snapshots the current keys and values so

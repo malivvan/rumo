@@ -316,6 +316,38 @@ func (s *FuncDeclStmt) String() string {
 	return "func " + s.Name.Name + s.Type.Params.String() + " " + s.Body.String()
 }
 
+// MethodDeclStmt represents a method declaration on a user-defined type:
+//
+//	func (r T) Name(params) { ... }
+//
+// The receiver is an implicit first argument and is passed by reference.
+type MethodDeclStmt struct {
+	FuncPos  Pos
+	Recv     *Ident
+	RecvType Expr
+	Name     *Ident
+	Type     *FuncType
+	Typed    *TypedFuncType
+	Body     *BlockStmt
+}
+
+func (s *MethodDeclStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *MethodDeclStmt) Pos() Pos { return s.FuncPos }
+
+// End returns the position of first character immediately after the node.
+func (s *MethodDeclStmt) End() Pos { return s.Body.End() }
+
+func (s *MethodDeclStmt) String() string {
+	params := s.Type.Params.String()
+	if s.Typed != nil {
+		params = strings.TrimPrefix(s.Typed.String(), "func")
+	}
+	return "func (" + s.Recv.Name + " " + s.RecvType.String() + ") " +
+		s.Name.Name + params + " " + s.Body.String()
+}
+
 // ForInStmt represents a for-in statement.
 type ForInStmt struct {
 	ForPos   Pos

@@ -23,7 +23,10 @@ const (
 	// BytecodeMagic identifies a serialized Bytecode payload.
 	BytecodeMagic = "BYTC"
 	// BytecodeVersion is the current Bytecode format version.
-	BytecodeVersion uint16 = 1
+	//
+	// Version 2 added the typed-collection metadata strings to *Array
+	// (element type) and *Map (key and element types).
+	BytecodeVersion uint16 = 2
 	// bytecodeHeaderSize is the length of the magic+version header.
 	bytecodeHeaderSize = 4 + 2
 )

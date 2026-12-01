@@ -244,9 +244,11 @@ func (ObjectCodec) Marshal(o Object, bs []byte) int {
 		arr.mu.RLock()
 		snap := append([]Object(nil), arr.Value...)
 		frozen := arr.Frozen
+		elemType := arr.elemType
 		arr.mu.RUnlock()
 		n := bvarint.Uint8.Marshal(_array, bs)
 		n += bvalues.Bool.Marshal(frozen, bs[n:])
+		n += bvalues.String.Marshal(elemType, bs[n:])
 		return n + objectSliceCodec.Marshal(snap, bs[n:])
 	case _map:
 		m := o.(*Map)
@@ -257,10 +259,13 @@ func (ObjectCodec) Marshal(o Object, bs []byte) int {
 		}
 		frozen := m.Frozen
 		modName := m.moduleName
+		keyType, elemType := m.keyType, m.elemType
 		m.mu.RUnlock()
 		n := bvarint.Uint8.Marshal(_map, bs)
 		n += bvalues.Bool.Marshal(frozen, bs[n:])
 		n += bvalues.String.Marshal(modName, bs[n:])
+		n += bvalues.String.Marshal(keyType, bs[n:])
+		n += bvalues.String.Marshal(elemType, bs[n:])
 		return n + objectMapCodec.Marshal(snapM, bs[n:])
 	case _objectPtr:
 		op := o.(*ObjectPtr)
@@ -442,11 +447,17 @@ func (ObjectCodec) Unmarshal(bs []byte) (o Object, n int, err error) {
 			return nil, n, err
 		}
 		n += read
+		elemType, read, err := bvalues.String.Unmarshal(bs[n:])
+		if err != nil {
+			return nil, n, err
+		}
+		n += read
 		values, read, err := objectSliceCodec.Unmarshal(bs[n:])
 		if err != nil {
 			return nil, n, err
 		}
 		arr.Frozen = frozen
+		arr.elemType = elemType
 		arr.Value = values
 		return o, n + read, nil
 	case _map:
@@ -461,12 +472,24 @@ func (ObjectCodec) Unmarshal(bs []byte) (o Object, n int, err error) {
 			return nil, n, err
 		}
 		n += read
+		keyType, read, err := bvalues.String.Unmarshal(bs[n:])
+		if err != nil {
+			return nil, n, err
+		}
+		n += read
+		elemType, read, err := bvalues.String.Unmarshal(bs[n:])
+		if err != nil {
+			return nil, n, err
+		}
+		n += read
 		values, read, err := objectMapCodec.Unmarshal(bs[n:])
 		if err != nil {
 			return nil, n, err
 		}
 		m.Frozen = frozen
 		m.moduleName = modName
+		m.keyType = keyType
+		m.elemType = elemType
 		m.Value = values
 		return o, n + read, nil
 	case _objectPtr:
@@ -671,9 +694,11 @@ func (ObjectCodec) Size(o Object) int {
 		arr.mu.RLock()
 		snap := append([]Object(nil), arr.Value...)
 		frozen := arr.Frozen
+		elemType := arr.elemType
 		arr.mu.RUnlock()
 		return bvarint.Uint8.Size(_array) +
 			bvalues.Bool.Size(frozen) +
+			bvalues.String.Size(elemType) +
 			objectSliceCodec.Size(snap)
 	case _map:
 		m := o.(*Map)
@@ -684,10 +709,13 @@ func (ObjectCodec) Size(o Object) int {
 		}
 		frozen := m.Frozen
 		modName := m.moduleName
+		keyType, elemType := m.keyType, m.elemType
 		m.mu.RUnlock()
 		return bvarint.Uint8.Size(_map) +
 			bvalues.Bool.Size(frozen) +
 			bvalues.String.Size(modName) +
+			bvalues.String.Size(keyType) +
+			bvalues.String.Size(elemType) +
 			objectMapCodec.Size(snapM)
 	case _objectPtr:
 		op := o.(*ObjectPtr)

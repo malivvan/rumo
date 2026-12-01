@@ -402,6 +402,11 @@ func (p *Parser) parseOperand() Expr {
 
 	switch p.token {
 	case token.Ident:
+		// `map[K]V{...}` is a typed map literal; `map` alone stays the
+		// builtin identifier.
+		if p.tokenLit == "map" && p.peekAt(0).tok == token.LBrack && p.exprLevel >= 0 {
+			return p.parseTypedMapLit()
+		}
 		ident := p.parseIdent()
 		// `TypeName{...}` is a struct literal, but only inside an expression:
 		// in a control-clause header a '{' opens the block instead.
@@ -483,7 +488,10 @@ func (p *Parser) parseOperand() Expr {
 			Expr:   x,
 			RParen: rparen,
 		}
-	case token.LBrack: // array literal
+	case token.LBrack: // array literal, or a typed `[]T{...}` literal
+		if p.typedArrayLitAhead() {
+			return p.parseTypedArrayLit()
+		}
 		return p.parseArrayLit()
 	case token.LBrace: // map literal
 		return p.parseMapLit()
@@ -648,6 +656,65 @@ func (p *Parser) parseArrayLit() Expr {
 	}
 }
 
+// typedArrayLitAhead reports whether the current `[` starts a typed array
+// literal (`[]int{...}`). A bare `[]` followed by anything other than a type
+// is the empty array literal.
+func (p *Parser) typedArrayLitAhead() bool {
+	if p.token != token.LBrack || p.peekAt(0).tok != token.RBrack || p.exprLevel < 0 {
+		return false
+	}
+	switch p.peekAt(1).tok {
+	case token.Ident, token.LBrack, token.Func:
+		return true
+	}
+	return false
+}
+
+// parseTypedArrayLit parses `[]T{elem, ...}` (the `[` is the current token).
+func (p *Parser) parseTypedArrayLit() Expr {
+	if p.trace {
+		defer untracep(tracep(p, "TypedArrayLit"))
+	}
+
+	typ := p.parseArrayType()
+	prevLevel := p.exprLevel
+	p.exprLevel++
+
+	p.expect(token.LBrace)
+	var elements []Expr
+	for p.token != token.RBrace && p.token != token.EOF {
+		elements = append(elements, p.parseExpr())
+
+		if !p.expectComma(token.RBrace, "array element") {
+			break
+		}
+	}
+	rbrace := p.expect(token.RBrace)
+	p.exprLevel = prevLevel
+
+	return &ArrayLit{
+		Type:     typ,
+		Elements: elements,
+		LBrack:   typ.Pos(),
+		RBrack:   rbrace,
+	}
+}
+
+// parseTypedMapLit parses `map[K]V{elem, ...}` (the `map` identifier is the
+// current token). The type prefix has already been validated by the caller's
+// lookahead; the element list is the ordinary map literal grammar.
+func (p *Parser) parseTypedMapLit() Expr {
+	if p.trace {
+		defer untracep(tracep(p, "TypedMapLit"))
+	}
+
+	typ := p.parseMapType()
+	lit := p.parseMapLit()
+	lit.Type = typ
+	lit.MapPos = typ.Pos()
+	return lit
+}
+
 func (p *Parser) parseErrorExpr() Expr {
 	pos := p.pos
 
@@ -768,9 +835,12 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 		p.expectSemi()
 		return s
 	case token.Func:
-		// `func NAME(params) { ... }` is a named declaration;
-		// `func(params) { ... }` (and a func value in other expression
-		// positions) keeps going through the expression path.
+		// `func (r T) Name(...) { ... }` is a method declaration;
+		// `func NAME(params) { ... }` is a named declaration; everything
+		// else (`func(params) { ... }`) is an expression.
+		if p.methodDeclAhead() {
+			return p.parseMethodDecl()
+		}
 		if p.peekAt(0).tok == token.Ident {
 			return p.parseFuncDecl()
 		}
@@ -943,6 +1013,65 @@ func (p *Parser) parseHeaderExpr() Expr {
 	x := p.parseExpr()
 	p.exprLevel = prev
 	return x
+}
+
+// methodDeclAhead reports whether the tokens at the current `func` start a
+// method declaration: `func ( recv Type ) Name (` where Type is an identifier
+// or a selector.
+func (p *Parser) methodDeclAhead() bool {
+	if p.token != token.Func || p.peekAt(0).tok != token.LParen ||
+		p.peekAt(1).tok != token.Ident {
+		return false
+	}
+	if p.peekAt(2).tok == token.Period {
+		return p.peekAt(3).tok == token.Ident &&
+			p.peekAt(4).tok == token.RParen &&
+			p.peekAt(5).tok == token.Ident &&
+			p.peekAt(6).tok == token.LParen
+	}
+	return p.peekAt(2).tok == token.Ident &&
+		p.peekAt(3).tok == token.RParen &&
+		p.peekAt(4).tok == token.Ident &&
+		p.peekAt(5).tok == token.LParen
+}
+
+// parseMethodDecl parses a method declaration (the `func` token is current).
+func (p *Parser) parseMethodDecl() Stmt {
+	if p.trace {
+		defer untracep(tracep(p, "MethodDeclStmt"))
+	}
+
+	pos := p.expect(token.Func)
+	p.expect(token.LParen)
+	recv := p.parseIdent()
+	recvType := p.parseTypeName()
+	p.expect(token.RParen)
+	name := p.parseIdent()
+
+	var typ *FuncType
+	var typed *TypedFuncType
+	if p.typedFuncAhead() {
+		typed = p.parseTypedFuncSignature(pos)
+		typ = funcTypeFromTyped(typed)
+	} else {
+		typ = &FuncType{FuncPos: pos, Params: p.parseIdentList()}
+	}
+
+	prevLevel := p.exprLevel
+	p.exprLevel = 0
+	body := p.parseBody()
+	p.exprLevel = prevLevel
+	p.expectSemi()
+
+	return &MethodDeclStmt{
+		FuncPos:  pos,
+		Recv:     recv,
+		RecvType: recvType,
+		Name:     name,
+		Type:     typ,
+		Typed:    typed,
+		Body:     body,
+	}
 }
 
 func (p *Parser) parseForStmt() Stmt {
@@ -1883,7 +2012,7 @@ func (p *Parser) parseVarSpec(pos Pos) Stmt {
 
 	var typ Expr
 	switch p.token {
-	case token.Ident, token.Func:
+	case token.Ident, token.Func, token.LBrack:
 		typ = p.parseTypeExpr()
 	}
 
@@ -1993,11 +2122,11 @@ func (p *Parser) parseTypeStmt() Stmt {
 		underlying = p.parseStructType()
 	case token.Func:
 		underlying = p.parseTypedFuncType()
-	case token.Ident:
-		// Named/alias value type. We accept a qualified or selector chain,
-		// e.g. `type MyInt int` or `type Time time.Time`, but no calls or
-		// indices - those are not type expressions.
-		underlying = p.parseTypeName()
+	case token.Ident, token.LBrack:
+		// Named/alias value type or a collection type. parseTypeExpr accepts a
+		// qualified selector chain (`type MyInt int`, `type Time time.Time`),
+		// `[]T` and `map[K]V`, but no calls - those are not type expressions.
+		underlying = p.parseTypeExpr()
 	default:
 		p.errorExpected(p.pos, "type expression (struct, func, or identifier)")
 		p.advance(stmtStart)
@@ -2105,10 +2234,10 @@ func (p *Parser) parseTypedFuncSignature(funcPos Pos) *TypedFuncType {
 
 	rparen := p.expect(token.RParen)
 
-	// Optional single return type. Only an identifier can start a result type
-	// today. A statement boundary or block opener means there is none.
+	// Optional single return type: an identifier chain, `[]T` or `map[K]V`.
+	// A statement boundary or block opener means there is none.
 	var result Expr
-	if p.token == token.Ident {
+	if p.token == token.Ident || p.token == token.LBrack {
 		result = p.parseTypeExpr()
 	}
 
@@ -2144,7 +2273,8 @@ func (p *Parser) typedFuncAhead() bool {
 		case token.RParen:
 			depth--
 			if depth == 0 {
-				return typed || p.peekAt(i+1).tok == token.Ident
+				next := p.peekAt(i + 1).tok
+				return typed || next == token.Ident || next == token.LBrack
 			}
 		case token.Comma:
 			if depth == 1 {
@@ -2227,7 +2357,7 @@ func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 		}
 
 		switch p.token {
-		case token.Ident, token.Func:
+		case token.Ident, token.Func, token.LBrack:
 			typ := p.parseTypeExpr()
 			for _, name := range names {
 				params = append(params, &FuncParam{Name: name, Type: typ})
@@ -2257,20 +2387,52 @@ func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 }
 
 // parseTypeExpr parses a type expression used on the RHS of a type statement
-// or inside a struct / func signature. Currently supported:
+// or inside a struct / func signature. Supported forms:
 //   - Identifier chain: `int`, `pkg.Type`
-//
-// Composite types like maps, arrays and function types inside signatures are
-// not yet supported - keep the surface small and predictable.
+//   - Typed function: `func(a int) string`
+//   - Array type: `[]T`, `[][]T`
+//   - Map type: `map[K]V` (K must be `string`; checked by the compiler)
 func (p *Parser) parseTypeExpr() Expr {
 	switch p.token {
 	case token.Ident:
+		if p.tokenLit == "map" && p.peekAt(0).tok == token.LBrack {
+			return p.parseMapType()
+		}
 		return p.parseTypeName()
 	case token.Func:
 		return p.parseTypedFuncType()
+	case token.LBrack:
+		return p.parseArrayType()
 	}
 	p.errorExpected(p.pos, "type name")
 	return &BadExpr{From: p.pos, To: p.pos}
+}
+
+// parseArrayType parses `[]T` (the `[` is the current token).
+func (p *Parser) parseArrayType() Expr {
+	lbrack := p.expect(token.LBrack)
+	rbrack := p.expect(token.RBrack)
+	return &ArrayType{
+		LBrack: lbrack,
+		RBrack: rbrack,
+		Elem:   p.parseTypeExpr(),
+	}
+}
+
+// parseMapType parses `map[K]V` (the `map` identifier is the current token).
+func (p *Parser) parseMapType() Expr {
+	mapPos := p.pos
+	p.next() // map
+	lbrack := p.expect(token.LBrack)
+	key := p.parseTypeExpr()
+	rbrack := p.expect(token.RBrack)
+	return &MapType{
+		MapPos: mapPos,
+		LBrack: lbrack,
+		Key:    key,
+		RBrack: rbrack,
+		Value:  p.parseTypeExpr(),
+	}
 }
 
 // parseTypeName parses an identifier used as a type (for `type X <name>`).

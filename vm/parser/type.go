@@ -164,3 +164,42 @@ func (s *TypeStmt) String() string {
 	}
 	return "type " + s.Name.String() + " " + s.Type.String()
 }
+
+// ArrayType represents an array type expression `[]T`.
+type ArrayType struct {
+	LBrack Pos
+	RBrack Pos
+	Elem   Expr // never nil
+}
+
+func (e *ArrayType) exprNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (e *ArrayType) Pos() Pos { return e.LBrack }
+
+// End returns the position of first character immediately after the node.
+func (e *ArrayType) End() Pos { return e.Elem.End() }
+
+func (e *ArrayType) String() string { return "[]" + e.Elem.String() }
+
+// MapType represents a map type expression `map[K]V`. Keys are always strings
+// in rumo, so K is validated at compile time.
+type MapType struct {
+	MapPos Pos
+	LBrack Pos
+	Key    Expr // never nil
+	RBrack Pos
+	Value  Expr // never nil
+}
+
+func (e *MapType) exprNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (e *MapType) Pos() Pos { return e.MapPos }
+
+// End returns the position of first character immediately after the node.
+func (e *MapType) End() Pos { return e.Value.End() }
+
+func (e *MapType) String() string {
+	return "map[" + e.Key.String() + "]" + e.Value.String()
+}

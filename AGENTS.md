@@ -153,7 +153,27 @@ touching anything used by `cmd/`. Concurrency work must pass
   expression), `v, ok := <-ch` (two-result receive) and the `close(ch)`
   builtin. There are no send/recv/close methods. `select` accepts only these
   operator forms.
-- **Docs are generated for std modules** - edit the `Func(...)` signature
+- **Methods are registered on the runtime `UserType`.** `func (r T) Name(...)`
+  compiles to an ordinary function whose first parameter is the receiver and is
+  registered through the hidden `__method` builtin (appended last in
+  `builtins.go`, so no index shifts). The method table
+  (`vm/types.go:userMethodTables`) is keyed by the `*UserType` object, not the
+  type name, so two programs declaring the same type name never share methods.
+  Receivers are always by reference, method/field collisions and duplicate
+  methods are compile-time errors, and only struct types may have methods.
+- **Typed collections keep their metadata on the container.** `[]T` and
+  `map[K]V` are not new object kinds: `*Array` carries `elemType`, `*Map`
+  carries `keyType`/`elemType` (unexported, guarded by each container's `mu`;
+  read through `ElemType()`/`Types()`, write through `setElemType`/`setTypes`).
+  Enforcement lives in `Array.IndexSet`, `Map.IndexSet`, `append`, `splice`,
+  array `+` and slicing - if you add another write path, validate through
+  `isOfType(elemType, v)` too. Literals and assignments go through the hidden
+  `__typed` builtin (`vm/builtins.go`, appended last so no index shifts) and
+  `coerceTo`, which adopts a dynamic collection when every element passes.
+  Constants encode the metadata strings, which bumped `BytecodeVersion` to 2;
+  typed collections are never bytecode constants (build them with `OpArray`/
+  `OpMap` plus `__typed`).
+- **Methods are registered on the runtime `UserType`.**
   strings in the Go source, not `std/*/README.md` directly.
 - **`js` is wasm-only.** Keep `import("js")` unknown outside `js && wasm`
   builds: `stdlib.go` must not import `std/js`, and registration belongs in

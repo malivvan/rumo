@@ -759,11 +759,12 @@ These are compatibility decisions, not features. Settle each one, document it in
   `rand` module remains. `stdlib.go` and docs are regenerated.
 - **`js` module added (js/wasm only).** `std/js` mirrors Go's `syscall/js`
   (full Value/callback/copy-bytes surface), is registered from the
-  build-tagged `stdlib_js.go`, and is absent on every other target. See
-  `JS_MODULE_PLAN.md` for the implemented plan and the chosen options.
-- **Parts 8/9 design documents.** Per the user's decision, typed collections
-  and methods are recorded as designs only:
-  `TYPED_COLLECTIONS_DESIGN.md` and `METHODS_DESIGN.md`.
+  build-tagged `stdlib_js.go`, and is absent on every other target.
+- **Parts 8/9 implemented.** The typed-collection and method designs are no
+  longer documents: `[]T` / `map[K]V` with runtime element enforcement and
+  `func (r T) Name(...)` methods on struct types are implemented, documented in
+  the README and covered by tests. Their design documents were removed once the
+  work landed.
 
 ## Final verification (round-2 implementation + addenda)
 

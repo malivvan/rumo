@@ -3,6 +3,7 @@ package vm
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
@@ -78,6 +79,64 @@ func lookupUserType(name string) (*UserType, bool) {
 		return nil, false
 	}
 	return v.(*UserType), true
+}
+
+// userMethodTables maps a UserType to its runtime method table. Methods are
+// registered when a method declaration executes; the table is shared by every
+// instance (and by clones that share the type object) and guarded for
+// concurrent runs.
+var userMethodTables sync.Map // map[*UserType]*methodTable
+
+type methodTable struct {
+	mu      sync.RWMutex
+	methods map[string]Object
+}
+
+// registerUserMethod records a method on a struct type. Field collisions are
+// rejected; re-registration (for example when a Program is run again) replaces
+// the entry.
+func registerUserMethod(ut *UserType, name string, fn Object) error {
+	if ut == nil || ut.Kind != UserTypeStruct {
+		return fmt.Errorf("methods are only supported on struct types")
+	}
+	for _, f := range ut.Fields {
+		if f == name {
+			return fmt.Errorf("type %s: method %q collides with a field", ut.Name, name)
+		}
+	}
+	tbl, _ := userMethodTables.LoadOrStore(ut, &methodTable{methods: make(map[string]Object)})
+	t := tbl.(*methodTable)
+	t.mu.Lock()
+	t.methods[name] = fn
+	t.mu.Unlock()
+	return nil
+}
+
+// lookupUserMethod returns the registered method fn for name, if any.
+func lookupUserMethod(ut *UserType, name string) (Object, bool) {
+	tbl, ok := userMethodTables.Load(ut)
+	if !ok {
+		return nil, false
+	}
+	t := tbl.(*methodTable)
+	t.mu.RLock()
+	fn, ok := t.methods[name]
+	t.mu.RUnlock()
+	return fn, ok
+}
+
+// bindMethod returns a callable that invokes a method with the receiver as the
+// implicit first argument.
+func bindMethod(recv *StructInstance, name string, fn Object) Object {
+	return &BuiltinFunction{
+		Name: recv.TypeName() + "." + name,
+		Value: func(ctx context.Context, args ...Object) (Object, error) {
+			callArgs := make([]Object, 0, len(args)+1)
+			callArgs = append(callArgs, recv)
+			callArgs = append(callArgs, args...)
+			return CallFunc(ctx, fn, callArgs...)
+		},
+	}
 }
 
 // TypeName returns the name of the type.
@@ -322,6 +381,18 @@ func paramLabel(names []string, i int) string {
 }
 
 func (t *UserType) callValue(ctx context.Context, args []Object) (Object, error) {
+	// Named collection types (`type Names []string`) validate and adopt their
+	// argument; a call with no arguments yields the empty typed collection.
+	if isCollectionTypeName(t.Underlying) {
+		switch len(args) {
+		case 0:
+			return zeroForType(t.Underlying), nil
+		case 1:
+			return coerceTo("type "+t.Name, t.Underlying, args[0])
+		default:
+			return nil, ErrWrongNumArguments
+		}
+	}
 	conv, ok := valueTypeConverter(t.Underlying)
 	if !ok {
 		return nil, fmt.Errorf("type %s: unknown underlying type %q", t.Name, t.Underlying)
@@ -374,6 +445,119 @@ func valueTypeConverter(name string) (CallableFunc, bool) {
 	return nil, false
 }
 
+// arrayElemTypeOf splits a typed array name (`[]int`, `[][]string`) into its
+// element type name. The bool is false for non-array type names.
+func arrayElemTypeOf(typeName string) (string, bool) {
+	if !strings.HasPrefix(typeName, "[]") {
+		return "", false
+	}
+	return typeName[2:], true
+}
+
+// mapTypesOf splits a typed map name (`map[string]int`) into its key and
+// element type names. Keys are always `string` in rumo; the compiler rejects
+// any other key type, so the caller only sees well-formed names here.
+func mapTypesOf(typeName string) (key, elem string, ok bool) {
+	if !strings.HasPrefix(typeName, "map[") {
+		return "", "", false
+	}
+	rest := typeName[4:]
+	i := strings.IndexByte(rest, ']')
+	if i < 0 {
+		return "", "", false
+	}
+	return rest[:i], rest[i+1:], true
+}
+
+// isCollectionTypeName reports whether name denotes a typed collection.
+func isCollectionTypeName(name string) bool {
+	if _, ok := arrayElemTypeOf(name); ok {
+		return true
+	}
+	_, _, ok := mapTypesOf(name)
+	return ok
+}
+
+// adoptTypedCollection validates v against a collection type name and records
+// the declared element types on the container, so later writes are checked
+// too. Containers are adopted (the same object is returned); this matches
+// rumo's reference semantics and avoids copying.
+func adoptTypedCollection(subject, typeName string, v Object) (Object, error) {
+	if elemType, ok := arrayElemTypeOf(typeName); ok {
+		arr, ok := v.(*Array)
+		if !ok {
+			return nil, fmt.Errorf("%s: type mismatch: want %s, got %s",
+				subject, typeName, v.TypeName())
+		}
+		if err := validateArrayElements(typeName, elemType, arr); err != nil {
+			return nil, fmt.Errorf("%s: %w", subject, err)
+		}
+		arr.setElemType(elemType)
+		return arr, nil
+	}
+	if keyType, elemType, ok := mapTypesOf(typeName); ok {
+		m, ok := v.(*Map)
+		if !ok {
+			return nil, fmt.Errorf("%s: type mismatch: want %s, got %s",
+				subject, typeName, v.TypeName())
+		}
+		if keyType != "string" {
+			return nil, fmt.Errorf("%s: type mismatch: want %s, got map", subject, typeName)
+		}
+		if err := validateMapElements(typeName, elemType, m); err != nil {
+			return nil, fmt.Errorf("%s: %w", subject, err)
+		}
+		m.setTypes(keyType, elemType)
+		return m, nil
+	}
+	return nil, fmt.Errorf("%s: type mismatch: want %s, got %s",
+		subject, typeName, v.TypeName())
+}
+
+// validateArrayElements reports the first element that does not match
+// elemType. Elements are read under the array lock.
+func validateArrayElements(typeName, elemType string, arr *Array) error {
+	arr.mu.RLock()
+	snap := append([]Object(nil), arr.Value...)
+	arr.mu.RUnlock()
+	for i, elem := range snap {
+		if !isOfType(elemType, elem) {
+			return fmt.Errorf("%s: element %d: type mismatch: want %s, got %s",
+				typeName, i, elemType, elem.TypeName())
+		}
+	}
+	return nil
+}
+
+// validateMapElements reports the first value that does not match elemType.
+func validateMapElements(typeName, elemType string, m *Map) error {
+	m.mu.RLock()
+	snap := make(map[string]Object, len(m.Value))
+	for k, v := range m.Value {
+		snap[k] = v
+	}
+	m.mu.RUnlock()
+	for _, k := range sortedKeys(snap) {
+		v := snap[k]
+		if !isOfType(elemType, v) {
+			return fmt.Errorf("%s: key %q: type mismatch: want %s, got %s",
+				typeName, k, elemType, v.TypeName())
+		}
+	}
+	return nil
+}
+
+// sortedKeys returns the keys of m in deterministic order so validation
+// errors are stable across runs.
+func sortedKeys(m map[string]Object) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 // coerceToDeclared ensures that v is acceptable for a field/parameter of the
 // given declared type. Values already of the declared type pass through.
 // The special sentinel `undefined` is replaced with the declared zero value
@@ -392,6 +576,9 @@ func coerceTo(subject, typeName string, v Object) (Object, error) {
 	}
 	if _, isUndef := v.(*Undefined); isUndef {
 		return zeroForType(typeName), nil
+	}
+	if isCollectionTypeName(typeName) {
+		return adoptTypedCollection(subject, typeName, v)
 	}
 	if isOfType(typeName, v) {
 		return v, nil
@@ -467,6 +654,24 @@ func isOfTypeSeen(typeName string, v Object, seen map[string]bool) bool {
 		return ok
 	case "any", "object":
 		return true
+	}
+	// Typed collections: the container kind and every element must match.
+	if elemType, ok := arrayElemTypeOf(typeName); ok {
+		arr, ok := v.(*Array)
+		if !ok {
+			return false
+		}
+		return validateArrayElements(typeName, elemType, arr) == nil
+	}
+	if keyType, elemType, ok := mapTypesOf(typeName); ok {
+		if keyType != "string" {
+			return false
+		}
+		m, ok := v.(*Map)
+		if !ok {
+			return false
+		}
+		return validateMapElements(typeName, elemType, m) == nil
 	}
 	// Typed function variables are declared with a `func(...) R` signature.
 	// A wrapper created for the same signature carries it as its marker; host
@@ -545,6 +750,16 @@ func zeroForTypeSeen(typeName string, seen map[string]bool) Object {
 	case "map":
 		return &Map{Value: make(map[string]Object)}
 	}
+	if elemType, ok := arrayElemTypeOf(typeName); ok {
+		return &Array{Value: []Object{}, elemType: elemType}
+	}
+	if keyType, elemType, ok := mapTypesOf(typeName); ok {
+		return &Map{
+			Value:    make(map[string]Object),
+			keyType:  keyType,
+			elemType: elemType,
+		}
+	}
 	if ut, ok := lookupUserType(typeName); ok {
 		switch ut.Kind {
 		case UserTypeStruct:
@@ -567,9 +782,24 @@ func zeroForTypeSeen(typeName string, seen map[string]bool) Object {
 			return inst
 		}
 	}
-	// Value aliases keep their historical undefined zero value: materialising
-	// an alias of a struct would require its underlying constructor at
-	// compile time, where zeroForType is also used for constants.
+	if ut, ok := lookupUserType(typeName); ok {
+		// Collection aliases (`type Names []string`) zero to the empty typed
+		// collection; other value aliases keep their historical undefined zero
+		// value, because materialising one would need its underlying
+		// constructor at compile time.
+		if ut.Kind == UserTypeValue && isCollectionTypeName(ut.Underlying) {
+			if seen == nil {
+				seen = make(map[string]bool)
+			}
+			if seen[typeName] {
+				return UndefinedValue
+			}
+			seen[typeName] = true
+			zero := zeroForTypeSeen(ut.Underlying, seen)
+			delete(seen, typeName)
+			return zero
+		}
+	}
 	return UndefinedValue
 }
 
@@ -727,12 +957,17 @@ func (s *StructInstance) IndexGet(index Object) (Object, error) {
 		return nil, ErrInvalidIndexType
 	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	v, known := s.Values[key]
-	if !known {
-		return nil, fmt.Errorf("type %s: no such field %q", s.TypeName(), key)
+	s.mu.RUnlock()
+	if known {
+		return v, nil
 	}
-	return v, nil
+	if s.Type != nil {
+		if fn, ok := lookupUserMethod(s.Type, key); ok {
+			return bindMethod(s, key, fn), nil
+		}
+	}
+	return nil, fmt.Errorf("type %s: no such field %q", s.TypeName(), key)
 }
 
 // IndexSet assigns a value to an existing field, validating the declared

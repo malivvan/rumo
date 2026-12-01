@@ -297,6 +297,75 @@ as in Go). Mixing the two forms is a parse error. The constructor call
 mismatches are errors. Struct instances are mutable (`p.x = 3`), compare by
 value, and iterate as `(field, value)` pairs.
 
+### Methods
+
+Struct types may declare methods. The receiver is an implicit first parameter:
+
+```golang
+type Counter struct { n int }
+
+func (c Counter) inc() { c.n += 1 }
+func (c Counter) add(n int) int { return c.n + n }
+
+c := Counter{n: 0}
+c.inc()
+c.add(2)               // 3
+f := c.add             // method value: captures this receiver
+f(10)                  // 13
+```
+
+- Methods exist **only for struct types**. The receiver type must be declared
+  before the method, and a method name may not collide with a field of the same
+  type; both are compile-time errors.
+- The receiver is always **by reference**: `c.inc()` mutates the same
+  `Counter` the caller holds. There is no `*T` receiver form and no
+  value-receiver copy.
+- Methods belong to the exact declared type. Another type with the same name
+  has no methods, and named value types (`type MyInt int`) declare no methods.
+- A method value (`f := c.add`) captures the receiver by reference, so later
+  mutations through the same instance are visible through `f`.
+- There are no method expressions (`Counter.add`), no embedding promotion and no
+  interfaces.
+
+### Typed collections
+
+Go-shaped collection syntax is available with **runtime** element enforcement:
+
+```golang
+xs := []int{1, 2, 3}              // typed array literal
+ys := []int{}                     // empty typed array
+m  := map[string]int{a: 1}        // typed map literal (keys are strings)
+var zs []int                       // zero value: empty typed array
+var mm map[string]float            // zero value: empty typed map
+type Names []string                // named collection type
+type Row struct { xs []int }       // typed struct field
+
+func first(xs []int) int { return xs[0] }
+```
+
+The backing values are ordinary arrays and maps; the declared element type is
+metadata on the container, checked whenever elements are written:
+
+| Path | Behaviour |
+|:--|:--|
+| literal construction | `[]int{1, "x"}` is a runtime error |
+| index assignment | `xs[0] = "x"` on a `[]int` is a runtime error |
+| `append` / `splice` / `+` | inserted elements are validated; the result stays typed |
+| `xs[i:j]` and `copy(xs)` | the slice/copy stays typed |
+| typed `var` / parameter / field | a dynamic collection is **adopted** if every element passes, otherwise rejected |
+
+Notes:
+
+- A typed collection can be built from a dynamic one by assignment
+  (`var xs []int = [1, 2]`); the same object is adopted, so aliases share it.
+- Element types nest (`[][]int`, `map[string][]int`).
+- Map keys must be `string`; `map[int]V` is a compile error.
+- Named collection types are value aliases: `Names(["a"])` and `Names{"a"}`
+  construct one, `var n Names` is an empty typed array, and `type_name` still
+  reports `array` / `map`.
+- `type_name`/`format` keep reporting `array`/`map`; the element type appears
+  only in error messages.
+
 ### Operators
 
 | Category | Operators |
@@ -592,6 +661,17 @@ Differences worth knowing for the newer syntax:
 - **Struct literals support both forms.** Keyed literals zero-fill omitted
   fields; positional literals must supply every field. Keyed and positional
   elements cannot be mixed in one literal.
+- **Receivers are always by reference.** `func (c Counter) inc()` mutates the
+  caller's value; there is no `*T` form and no value-receiver copy. Methods are
+  supported on struct types only, must follow their type declaration, and
+  methods, method expressions, embedding promotion and interfaces do not exist
+  beyond that.
+- **Typed collections are checked at run time, not statically.** `[]T` and
+  `map[K]V` annotate and validate the existing arrays and maps rather than
+  creating Go slice/map values: no copying on assignment, no zero-value
+  semantics beyond an empty typed container, and map keys are always strings.
+  Assigning a dynamic collection to a typed variable adopts it (the same object
+  keeps the element type). See [Typed collections](#typed-collections).
 - **`import "x"` binds through the module map** (or the script filesystem),
   using the last path component as the name. It does not implement Go package
   paths, and grouped imports are not supported.

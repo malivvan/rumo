@@ -1600,8 +1600,9 @@ func (v *VM) run() {
 				}
 				left.mu.Lock()
 				left.shared = true
+				elemType := left.elemType
 				left.mu.Unlock()
-				var val Object = &Array{Value: left.Value[lo:hi], shared: true}
+				var val Object = &Array{Value: left.Value[lo:hi], shared: true, elemType: elemType}
 				v.allocs--
 				if v.allocs == 0 {
 					v.err = ErrObjectAllocLimit
@@ -1657,8 +1658,9 @@ func (v *VM) run() {
 				}
 				src.mu.Lock()
 				src.shared = true
+				elemType := src.elemType
 				src.mu.Unlock()
-				v.stack[v.sp] = &Array{Value: src.Value[lo:hi:max], shared: true}
+				v.stack[v.sp] = &Array{Value: src.Value[lo:hi:max], shared: true, elemType: elemType}
 			case *Bytes:
 				lo, hi, max, err := sliceIndicesMax(low, high, maxObj, int64(len(src.Value)))
 				if err != nil {

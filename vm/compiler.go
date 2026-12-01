@@ -111,9 +111,10 @@ type Compiler struct {
 	pendingLoopLabel string
 	knownTypes       map[string]bool
 	knownStructs     map[string]bool
-	typeObjects      map[string]*UserType // compiled `type` declarations
-	structFieldCount map[string]int       // declared field count per struct type
-	predeclaredFuncs map[string]*Symbol   // symbols defined by the file-level func pre-pass
+	typeObjects      map[string]*UserType       // compiled `type` declarations
+	structFieldCount map[string]int             // declared field count per struct type
+	predeclaredFuncs map[string]*Symbol         // symbols defined by the file-level func pre-pass
+	declaredMethods  map[string]map[string]bool // method names per type
 	maxStringLen     int
 	maxBytesLen      int
 }
@@ -202,6 +203,7 @@ func NewCompiler(file *parser.SourceFile, symbolTable *SymbolTable, constants []
 		typeObjects:      make(map[string]*UserType),
 		structFieldCount: make(map[string]int),
 		predeclaredFuncs: make(map[string]*Symbol),
+		declaredMethods:  make(map[string]map[string]bool),
 	}
 }
 
@@ -396,6 +398,8 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		return c.compileForStmt(node)
 	case *parser.FuncDeclStmt:
 		return c.compileFuncDecl(node)
+	case *parser.MethodDeclStmt:
+		return c.compileMethodDecl(node)
 	case *parser.ForInStmt:
 		return c.compileForInStmt(node)
 	case *parser.ForRangeStmt:
@@ -553,13 +557,22 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			c.emit(node, parser.OpGetFree, symbol.Index)
 		}
 	case *parser.ArrayLit:
+		if err := c.emitTypedLiteralPrefix(node, node.Type); err != nil {
+			return err
+		}
 		for _, elem := range node.Elements {
 			if err := c.Compile(elem); err != nil {
 				return err
 			}
 		}
 		c.emit(node, parser.OpArray, len(node.Elements))
+		if err := c.emitTypedLiteralSuffix(node, node.Type); err != nil {
+			return err
+		}
 	case *parser.MapLit:
+		if err := c.emitTypedLiteralPrefix(node, node.Type); err != nil {
+			return err
+		}
 		for _, elt := range node.Elements {
 			// key
 			if elt.KeyExpr != nil {
@@ -580,6 +593,9 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			}
 		}
 		c.emit(node, parser.OpMap, len(node.Elements)*2)
+		if err := c.emitTypedLiteralSuffix(node, node.Type); err != nil {
+			return err
+		}
 	case *parser.StructLit:
 		return c.compileStructLit(node)
 
@@ -1433,6 +1449,15 @@ func (c *Compiler) varTypeName(node parser.Node, typ parser.Expr) (string, *pars
 			return "", nil, c.errorf(node, "var: unknown type %q", t.Name)
 		}
 		return t.Name, nil, nil
+	case *parser.ArrayType, *parser.MapType:
+		name, err := typeExprName(t)
+		if err != nil {
+			return "", nil, c.errorf(node, "var: %v", err)
+		}
+		if !c.isKnownType(name) {
+			return "", nil, c.errorf(node, "var: unknown type %q", name)
+		}
+		return name, nil, nil
 	case *parser.SelectorExpr:
 		name, err := typeExprName(t)
 		if err != nil {
@@ -1710,6 +1735,23 @@ func (c *Compiler) compileZeroValue(node parser.Node, typeName string) error {
 			return nil
 		}
 	}
+	// Typed collections have no constant representation: build an empty
+	// container and attach its declared types through the __typed builtin.
+	if isCollectionTypeName(typeName) {
+		idx, ok := c.typedBuiltinIndex()
+		if !ok {
+			return c.errorf(node, "internal: __typed builtin not found")
+		}
+		c.emit(node, parser.OpGetBuiltin, idx)
+		if _, _, isMap := mapTypesOf(typeName); isMap {
+			c.emit(node, parser.OpMap, 0)
+		} else {
+			c.emit(node, parser.OpArray, 0)
+		}
+		c.emit(node, parser.OpConstant, c.addConstant(&String{Value: typeName}))
+		c.emit(node, parser.OpCall, 2, 0)
+		return nil
+	}
 	switch typeName {
 	case "", "undefined", "any", "object":
 		c.emit(node, parser.OpNull)
@@ -1728,6 +1770,14 @@ func (c *Compiler) compileZeroValue(node parser.Node, typeName string) error {
 			// built by its constructor (handled above); never emit either as a
 			// bytecode constant.
 			c.emit(node, parser.OpNull)
+		case *Array, *Map:
+			// Containers are never bytecode constants; fall back to an empty
+			// dynamic container.
+			if _, isMap := zero.(*Map); isMap {
+				c.emit(node, parser.OpMap, 0)
+			} else {
+				c.emit(node, parser.OpArray, 0)
+			}
 		default:
 			c.emit(node, parser.OpConstant, c.addConstant(zero))
 		}
@@ -1780,6 +1830,52 @@ func (c *Compiler) coerceTop(node parser.Node, typeName string) error {
 	c.emit(node, parser.OpGetBuiltin, idx)
 	c.emit(node, parser.OpConstant, c.addConstant(&String{Value: typeName}))
 	c.loadTemp(node, t)
+	c.emit(node, parser.OpCall, 2, 0)
+	return nil
+}
+
+// typedBuiltinIndex returns the builtin-table index of __typed.
+func (c *Compiler) typedBuiltinIndex() (int, bool) {
+	symbol, _, ok := c.symbolTable.Resolve("__typed", false)
+	if !ok {
+		return 0, false
+	}
+	return symbol.Index, true
+}
+
+// emitTypedLiteralPrefix pushes the __typed builtin and, for a typed literal,
+// the canonical collection type name. It is a no-op for dynamic literals.
+func (c *Compiler) emitTypedLiteralPrefix(node parser.Node, typ parser.Expr) error {
+	if typ == nil {
+		return nil
+	}
+	idx, ok := c.typedBuiltinIndex()
+	if !ok {
+		return c.errorf(node, "internal: __typed builtin not found")
+	}
+	typeName, err := typeExprName(typ)
+	if err != nil {
+		return c.errorf(node, "typed literal: %v", err)
+	}
+	if !c.isKnownType(typeName) {
+		return c.errorf(node, "typed literal: unknown type %q", typeName)
+	}
+	c.emit(node, parser.OpGetBuiltin, idx)
+	return nil
+}
+
+// emitTypedLiteralSuffix validates the collection on top of the stack against
+// the literal's declared type. The pushed builtin, the collection and its type
+// name are consumed by the call.
+func (c *Compiler) emitTypedLiteralSuffix(node parser.Node, typ parser.Expr) error {
+	if typ == nil {
+		return nil
+	}
+	typeName, err := typeExprName(typ)
+	if err != nil {
+		return c.errorf(node, "typed literal: %v", err)
+	}
+	c.emit(node, parser.OpConstant, c.addConstant(&String{Value: typeName}))
 	c.emit(node, parser.OpCall, 2, 0)
 	return nil
 }
@@ -2136,12 +2232,69 @@ func (c *Compiler) collectFuncNames(file *parser.File) {
 // `Point({x: 1, y: 2})`, reusing UserType.callStruct for field validation,
 // unknown-field rejection and zero-filling. Only declared struct types are
 // accepted; anything else is a compile error.
+// compileCollectionAliasLit lowers a literal for a named collection type
+// (`type Names []string`): `Names{"a"}` is the array form and `Names{a: 1}`
+// the map form, both routed through the type's constructor so the element
+// types are validated and recorded.
+func (c *Compiler) compileCollectionAliasLit(node *parser.StructLit, name string) error {
+	symbol, _, ok := c.symbolTable.Resolve(name, false)
+	if !ok {
+		return c.errorf(node, "unresolved reference '%s'", name)
+	}
+	switch symbol.Scope {
+	case ScopeGlobal:
+		c.emit(node, parser.OpGetGlobal, symbol.Index)
+	case ScopeLocal:
+		c.emit(node, parser.OpGetLocal, symbol.Index)
+	case ScopeBuiltin:
+		c.emit(node, parser.OpGetBuiltin, symbol.Index)
+	case ScopeFree:
+		c.emit(node, parser.OpGetFree, symbol.Index)
+	default:
+		return c.errorf(node, "invalid symbol scope: %s", symbol.Scope)
+	}
+
+	if node.Positional {
+		for _, elt := range node.Elements {
+			if err := c.Compile(elt.Value); err != nil {
+				return err
+			}
+		}
+		c.emit(node, parser.OpArray, len(node.Elements))
+		c.emit(node, parser.OpCall, 1, 0)
+		return nil
+	}
+
+	for _, elt := range node.Elements {
+		if elt.KeyExpr != nil {
+			return c.errorf(elt, "map literal key must be an identifier or string, got %q", elt.KeyExpr.String())
+		}
+		if len(elt.Key) > c.stringLimit() {
+			return c.error(elt, ErrStringLimit)
+		}
+		c.emit(elt, parser.OpConstant, c.addConstant(&String{Value: elt.Key}))
+		if err := c.Compile(elt.Value); err != nil {
+			return err
+		}
+	}
+	c.emit(node, parser.OpMap, len(node.Elements)*2)
+	c.emit(node, parser.OpCall, 1, 0)
+	return nil
+}
+
 func (c *Compiler) compileStructLit(node *parser.StructLit) error {
 	name := node.TypeName.Name
 	if !c.knownTypes[name] {
 		return c.errorf(node, "unresolved type '%s'", name)
 	}
 	if !c.knownStructs[name] {
+		// A named collection type accepts the same literal form: positional
+		// elements are the array form, keyed elements the map form. The
+		// constructor validates and adopts the value.
+		if ut, ok := c.typeObjects[name]; ok && ut.Kind == UserTypeValue &&
+			isCollectionTypeName(ut.Underlying) {
+			return c.compileCollectionAliasLit(node, name)
+		}
 		return c.errorf(node, "type '%s' is not a struct type", name)
 	}
 	symbol, _, ok := c.symbolTable.Resolve(name, false)
@@ -2265,6 +2418,88 @@ func (c *Compiler) compileFuncDecl(node *parser.FuncDeclStmt) error {
 	default:
 		return c.errorf(node, "unexpected symbol scope: %s", symbol.Scope)
 	}
+	return nil
+}
+
+// compileMethodDecl registers a method on its receiver type. The body is
+// compiled as a function whose first parameter is the receiver; registration
+// happens at run time (through the hidden __method builtin) so it is shared by
+// clones and survives bytecode round-trips without codec changes.
+func (c *Compiler) compileMethodDecl(node *parser.MethodDeclStmt) error {
+	typeName, err := typeExprName(node.RecvType)
+	if err != nil {
+		return c.errorf(node, "method receiver: %v", err)
+	}
+	ut, ok := c.typeObjects[typeName]
+	if !ok {
+		return c.errorf(node, "method receiver type '%s' must be declared before the method", typeName)
+	}
+	if ut.Kind != UserTypeStruct {
+		return c.errorf(node, "methods are only supported on struct types, not '%s'", typeName)
+	}
+	name := node.Name.Name
+	for _, f := range ut.Fields {
+		if f == name {
+			return c.errorf(node, "method '%s' collides with a field of type '%s'", name, typeName)
+		}
+	}
+	if c.declaredMethods[typeName] == nil {
+		c.declaredMethods[typeName] = make(map[string]bool)
+	}
+	if c.declaredMethods[typeName][name] {
+		return c.errorf(node, "method '%s' already declared for type '%s'", name, typeName)
+	}
+	c.declaredMethods[typeName][name] = true
+
+	// The compiled function takes the receiver followed by the declared params.
+	params := &parser.IdentList{
+		LParen:  node.Type.Params.LParen,
+		RParen:  node.Type.Params.RParen,
+		VarArgs: node.Type.Params.VarArgs,
+	}
+	params.List = append(params.List, node.Recv)
+	params.List = append(params.List, node.Type.Params.List...)
+	fnType := &parser.FuncType{FuncPos: node.FuncPos, Params: params}
+
+	var typedSig *parser.TypedFuncType
+	if node.Typed != nil {
+		recvParam := &parser.FuncParam{
+			Name: node.Recv,
+			Type: &parser.Ident{Name: typeName, NamePos: node.RecvType.Pos()},
+		}
+		t := *node.Typed
+		t.Params = append([]*parser.FuncParam{recvParam}, t.Params...)
+		typedSig = &t
+	}
+
+	idxSym, _, ok := c.symbolTable.Resolve("__method", false)
+	if !ok {
+		return c.errorf(node, "internal: __method builtin not found")
+	}
+	symbol, _, ok := c.symbolTable.Resolve(typeName, false)
+	if !ok {
+		return c.errorf(node, "unresolved receiver type '%s'", typeName)
+	}
+
+	c.emit(node, parser.OpGetBuiltin, idxSym.Index)
+	switch symbol.Scope {
+	case ScopeGlobal:
+		c.emit(node, parser.OpGetGlobal, symbol.Index)
+	case ScopeLocal:
+		c.emit(node, parser.OpGetLocal, symbol.Index)
+	case ScopeBuiltin:
+		c.emit(node, parser.OpGetBuiltin, symbol.Index)
+	case ScopeFree:
+		c.emit(node, parser.OpGetFree, symbol.Index)
+	default:
+		return c.errorf(node, "invalid receiver type scope: %s", symbol.Scope)
+	}
+	c.emit(node, parser.OpConstant, c.addConstant(&String{Value: name}))
+	if err := c.Compile(&parser.FuncLit{Type: fnType, Typed: typedSig, Body: node.Body}); err != nil {
+		return err
+	}
+	c.emit(node, parser.OpCall, 3, 0)
+	c.emit(node, parser.OpPop)
 	return nil
 }
 
@@ -3623,6 +3858,16 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 		if !c.isKnownType(t.Name) {
 			return c.errorf(node, "type %s: unknown underlying type %q", name, t.Name)
 		}
+	case *parser.ArrayType, *parser.MapType:
+		typeName, err := typeExprName(t)
+		if err != nil {
+			return c.errorf(node, "type %s: %v", name, err)
+		}
+		if !c.isKnownType(typeName) {
+			return c.errorf(node, "type %s: unknown underlying type %q", name, typeName)
+		}
+		ut.Kind = UserTypeValue
+		ut.Underlying = typeName
 	case *parser.SelectorExpr:
 		typeName, err := typeExprName(t)
 		if err != nil {
@@ -3679,6 +3924,27 @@ func typeExprName(e parser.Expr) (string, error) {
 	switch t := e.(type) {
 	case *parser.Ident:
 		return t.Name, nil
+	case *parser.ArrayType:
+		elem, err := typeExprName(t.Elem)
+		if err != nil {
+			return "", err
+		}
+		return "[]" + elem, nil
+	case *parser.MapType:
+		key, err := typeExprName(t.Key)
+		if err != nil {
+			return "", err
+		}
+		if key != "string" {
+			return "", fmt.Errorf("map keys are strings, not %s", key)
+		}
+		elem, err := typeExprName(t.Value)
+		if err != nil {
+			return "", err
+		}
+		return "map[" + key + "]" + elem, nil
+	case *parser.FuncType:
+		return t.String(), nil
 	case *parser.SelectorExpr:
 		left, err := typeExprName(t.Expr)
 		if err != nil {
@@ -3698,6 +3964,12 @@ func typeExprName(e parser.Expr) (string, error) {
 func (c *Compiler) isKnownType(name string) bool {
 	if name == "" || strings.Contains(name, ".") {
 		return true
+	}
+	if elem, ok := arrayElemTypeOf(name); ok {
+		return elem != "" && c.isKnownType(elem)
+	}
+	if key, elem, ok := mapTypesOf(name); ok {
+		return key == "string" && elem != "" && c.isKnownType(elem)
 	}
 	if _, ok := valueTypeConverter(name); ok {
 		return true

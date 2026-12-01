@@ -756,3 +756,119 @@ func TestParseConst(t *testing.T) {
 func TestParseSingleReturnOnly(t *testing.T) {
 	expectParseError(t, `f := func() { return 1, 2 }`)
 }
+
+// TestParseMethodDecl covers method declaration syntax and disambiguation.
+func TestParseMethodDecl(t *testing.T) {
+	file := parseFile(t, `func (c Counter) inc() { c.n += 1 }`)
+	md, ok := file.Stmts[0].(*MethodDeclStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *MethodDeclStmt", file.Stmts[0])
+	}
+	if md.Recv.Name != "c" || md.RecvType.String() != "Counter" || md.Name.Name != "inc" {
+		t.Errorf("method decl = %v", md)
+	}
+	if md.String() == "" {
+		t.Error("empty String()")
+	}
+
+	// Typed method signature.
+	file = parseFile(t, `func (c Counter) add(n int) int { return c.n + n }`)
+	md = file.Stmts[0].(*MethodDeclStmt)
+	if md.Typed == nil || md.Typed.Result == nil {
+		t.Errorf("typed method not parsed: %+v", md.Typed)
+	}
+
+	// Regressions: anonymous and named functions are not methods.
+	file = parseFile(t, `x := func(a, b) { return a + b }`)
+	if _, ok := file.Stmts[0].(*AssignStmt); !ok {
+		t.Errorf("anonymous function parsed as %T", file.Stmts[0])
+	}
+	file = parseFile(t, `func f(a, b) { return a + b }`)
+	if _, ok := file.Stmts[0].(*FuncDeclStmt); !ok {
+		t.Errorf("named function parsed as %T", file.Stmts[0])
+	}
+}
+
+// TestParseTypedCollections covers the collection type grammar (`[]T`,
+// `map[K]V`) and typed literals, plus regressions for the bare array literal
+// and the `map()` builtin call.
+func TestParseTypedCollections(t *testing.T) {
+	// Typed array literal, including nesting.
+	file := parseFile(t, `xs := []int{1, 2, 3}`)
+	assign := file.Stmts[0].(*AssignStmt)
+	lit := assign.RHS[0].(*ArrayLit)
+	if lit.Type == nil || lit.Type.String() != "[]int" {
+		t.Fatalf("typed array literal type = %v", lit.Type)
+	}
+	if len(lit.Elements) != 3 {
+		t.Errorf("elements = %d, want 3", len(lit.Elements))
+	}
+	if lit.String() != "[]int{1, 2, 3}" {
+		t.Errorf("String() = %q", lit.String())
+	}
+
+	file = parseFile(t, `xs := [][]int{[]int{1}, []int{2}}`)
+	outer := file.Stmts[0].(*AssignStmt).RHS[0].(*ArrayLit)
+	if outer.Type.String() != "[][]int" {
+		t.Errorf("nested element type = %q", outer.Type.String())
+	}
+
+	// Typed map literal.
+	file = parseFile(t, `m := map[string]int{a: 1}`)
+	mlit := file.Stmts[0].(*AssignStmt).RHS[0].(*MapLit)
+	if mlit.Type == nil || mlit.Type.String() != "map[string]int" {
+		t.Fatalf("typed map literal type = %v", mlit.Type)
+	}
+	if len(mlit.Elements) != 1 {
+		t.Errorf("elements = %d, want 1", len(mlit.Elements))
+	}
+
+	// Type annotations: var, type statements, struct fields, typed params.
+	file = parseFile(t, `var xs []int; var m map[string][]int`)
+	varStmt := file.Stmts[0].(*VarStmt)
+	if varStmt.Type == nil || varStmt.Type.String() != "[]int" {
+		t.Errorf("var type = %v", varStmt.Type)
+	}
+	if got := file.Stmts[1].(*VarStmt).Type.String(); got != "map[string][]int" {
+		t.Errorf("var map type = %q", got)
+	}
+
+	file = parseFile(t, `type Names []string`)
+	ts := file.Stmts[0].(*TypeStmt)
+	if ts.Type.String() != "[]string" {
+		t.Errorf("type statement = %q", ts.Type.String())
+	}
+
+	file = parseFile(t, `type Row struct { xs []int; m map[string]float }`)
+	st := file.Stmts[0].(*TypeStmt).Type.(*StructType)
+	if got := st.Fields[0].Type.String(); got != "[]int" {
+		t.Errorf("field type = %q", got)
+	}
+	if got := st.Fields[1].Type.String(); got != "map[string]float" {
+		t.Errorf("field type = %q", got)
+	}
+
+	file = parseFile(t, `func f(xs []int, m map[string]int) []int { return xs }`)
+	fd := file.Stmts[0].(*FuncDeclStmt)
+	if fd.Typed == nil || len(fd.Typed.Params) != 2 {
+		t.Fatalf("typed signature = %+v", fd.Typed)
+	}
+	if got := fd.Typed.Params[0].Type.String(); got != "[]int" {
+		t.Errorf("param type = %q", got)
+	}
+	if got := fd.Typed.Result.String(); got != "[]int" {
+		t.Errorf("result type = %q", got)
+	}
+
+	// Regressions: a bare `[]` is still the empty array literal and `map(...)`
+	// is still the builtin call.
+	file = parseFile(t, `xs := []`)
+	empty := file.Stmts[0].(*AssignStmt).RHS[0].(*ArrayLit)
+	if empty.Type != nil || len(empty.Elements) != 0 {
+		t.Errorf("empty array literal = %v", empty)
+	}
+	file = parseFile(t, `m := map([["a", 1]])`)
+	if _, ok := file.Stmts[0].(*AssignStmt).RHS[0].(*CallExpr); !ok {
+		t.Errorf("map(...) parsed as %T", file.Stmts[0].(*AssignStmt).RHS[0])
+	}
+}

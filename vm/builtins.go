@@ -1,6 +1,9 @@
 package vm
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 // builtinFuncs is a list of all builtin functions.
 var builtinFuncs []*BuiltinFunction
@@ -212,6 +215,14 @@ func init() {
 
 	// cap(x) reports array/string/bytes length or a channel's buffer capacity.
 	addBuiltinFunction("cap", builtinCap)
+
+	// Hidden helper emitted by method declarations: registers a method on a
+	// user struct type. Appended last so existing indices do not shift.
+	addBuiltinFunction("__method", builtinMethod)
+
+	// Hidden helper emitted by typed collection literals and adopted on
+	// assignment: validates the elements and records the declared types.
+	addBuiltinFunction("__typed", builtinTyped)
 }
 
 // GetAllBuiltinFunctions returns all builtin function objects.
@@ -461,6 +472,19 @@ func builtinAppend(ctx context.Context, args ...Object) (Object, error) {
 	case *Array:
 		extra := len(args) - 1
 		arg.mu.Lock()
+		// A typed array only grows with values of its declared element type,
+		// and the result stays typed.
+		if arg.elemType != "" {
+			for i, v := range args[1:] {
+				if !isOfType(arg.elemType, v) {
+					err := fmt.Errorf("[]%s: element %d: type mismatch: want %s, got %s",
+						arg.elemType, len(arg.Value)+i, arg.elemType, v.TypeName())
+					arg.mu.Unlock()
+					return nil, err
+				}
+			}
+		}
+		elemType := arg.elemType
 		if arg.Frozen || arg.shared {
 			// A frozen array must not change, and a shared backing slice may be
 			// visible through another view: copy into fresh storage.
@@ -468,7 +492,7 @@ func builtinAppend(ctx context.Context, args ...Object) (Object, error) {
 			copy(values, arg.Value)
 			arg.mu.Unlock()
 			values = append(values, args[1:]...)
-			return &Array{Value: values}, nil
+			return &Array{Value: values, elemType: elemType}, nil
 		}
 		if cap(arg.Value) >= len(arg.Value)+extra {
 			// The result will reuse this backing slice, so this array becomes
@@ -477,7 +501,7 @@ func builtinAppend(ctx context.Context, args ...Object) (Object, error) {
 		}
 		values := append(arg.Value, args[1:]...)
 		arg.mu.Unlock()
-		return &Array{Value: values}, nil
+		return &Array{Value: values, elemType: elemType}, nil
 	default:
 		return nil, ErrInvalidArgumentType{
 			Name:     "first",
@@ -593,6 +617,11 @@ func builtinSplice(ctx context.Context, args ...Object) (Object, error) {
 			return nil, ErrIndexOutOfBounds
 		}
 	}
+	for i, item := range insertItems {
+		if err := array.checkElemType(startIdx+i, item); err != nil {
+			return nil, err
+		}
+	}
 
 	if !hasDelCount {
 		delCount = arrayLen
@@ -610,8 +639,8 @@ func builtinSplice(ctx context.Context, args ...Object) (Object, error) {
 	items := append(insertItems, array.Value[endIdx:]...)
 	array.Value = append(head, items...)
 
-	// return deleted items
-	return &Array{Value: deleted}, nil
+	// return deleted items; they keep the array's element type
+	return &Array{Value: deleted, elemType: array.elemType}, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -730,4 +759,51 @@ func builtinCoerce(ctx context.Context, args ...Object) (Object, error) {
 		}
 	}
 	return coerceTo("variable", typeName.Value, args[1])
+}
+
+// builtinMethod registers a method on a user struct type. It is emitted by the
+// compiler for method declarations and is not part of the user-facing surface.
+func builtinMethod(ctx context.Context, args ...Object) (Object, error) {
+	if len(args) != 3 {
+		return nil, ErrWrongNumArguments
+	}
+	ut, ok := args[0].(*UserType)
+	if !ok {
+		return nil, ErrInvalidArgumentType{
+			Name: "first", Expected: "type", Found: args[0].TypeName(),
+		}
+	}
+	name, ok := args[1].(*String)
+	if !ok {
+		return nil, ErrInvalidArgumentType{
+			Name: "second", Expected: "string", Found: args[1].TypeName(),
+		}
+	}
+	fn := args[2]
+	if !fn.CanCall() {
+		return nil, ErrInvalidArgumentType{
+			Name: "third", Expected: "callable", Found: fn.TypeName(),
+		}
+	}
+	if err := registerUserMethod(ut, name.Value, fn); err != nil {
+		return nil, err
+	}
+	return UndefinedValue, nil
+}
+
+// builtinTyped validates a collection against a type name (`[]int`,
+// `map[string]int`) and records the declared element types on the container.
+// It is emitted by the compiler for typed literals and used by the __coerce
+// path when a dynamic collection is assigned to a typed variable.
+func builtinTyped(ctx context.Context, args ...Object) (Object, error) {
+	if len(args) != 2 {
+		return nil, ErrWrongNumArguments
+	}
+	typeName, ok := args[1].(*String)
+	if !ok {
+		return nil, ErrInvalidArgumentType{
+			Name: "second", Expected: "string", Found: args[1].TypeName(),
+		}
+	}
+	return adoptTypedCollection("typed collection", typeName.Value, args[0])
 }
