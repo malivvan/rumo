@@ -1062,33 +1062,24 @@ func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, 
 	return nil
 }
 
-// compileRecvTwo lowers `v, ok := <-ch` / `v, ok = <-ch`. The receive pushes
-// the value and the open/closed flag; `ok` is parked in a hidden temp while
-// the value is stored.
-func (c *Compiler) compileRecvTwo(
-	node parser.Node,
-	lhs []parser.Expr,
-	recv *parser.UnaryExpr,
-	op token.Token,
-) error {
+// validateTwoResultTargets checks a two-result binding: '=' or ':=', and all
+// targets are identifiers.
+func (c *Compiler) validateTwoResultTargets(node parser.Node, lhs []parser.Expr, op token.Token, kind string) error {
 	if op != token.Assign && op != token.Define {
-		return c.errorf(node, "operator %s not allowed with two-result receive", op)
+		return c.errorf(node, "operator %s not allowed with a two-result %s", op, kind)
 	}
 	for _, l := range lhs {
 		if _, ok := l.(*parser.Ident); !ok {
-			return c.errorf(node, "two-result receive requires identifier targets")
+			return c.errorf(node, "two-result %s requires identifier targets", kind)
 		}
 	}
+	return nil
+}
 
-	if err := c.Compile(recv.Expr); err != nil {
-		return err
-	}
-	c.emit(node, parser.OpRecvChan2)
-
-	// Stack is [value, ok]: park ok in a temp, keep the value on top.
-	okTemp := c.newTemp()
-	c.storeTemp(node, okTemp)
-
+// storeTwoResult binds lhs[0] to the value on the stack and lhs[1] to the flag
+// parked in flagTemp. `_` discards a target; declared types are validated on
+// the `=` form (and on both slots, since `ok` is normally an untyped bool).
+func (c *Compiler) storeTwoResult(node parser.Node, lhs []parser.Expr, op token.Token, flagTemp *Symbol) error {
 	assign := func(i int, l parser.Expr) error {
 		ident := l.(*parser.Ident)
 		if ident.Name == "_" {
@@ -1113,10 +1104,8 @@ func (c *Compiler) compileRecvTwo(
 			}
 		}
 		if i == 1 {
-			c.loadTemp(node, okTemp)
+			c.loadTemp(node, flagTemp)
 		}
-		// Declared types are validated on the `=` form exactly like ordinary
-		// assignment (`:=` defines untyped symbols).
 		if op == token.Assign && symbol.DeclType != "" {
 			if err := c.coerceTop(node, symbol.DeclType); err != nil {
 				return err
@@ -1137,11 +1126,54 @@ func (c *Compiler) compileRecvTwo(
 		}
 		return nil
 	}
-
 	if err := assign(0, lhs[0]); err != nil {
 		return err
 	}
 	return assign(1, lhs[1])
+}
+
+// compileRecvTwo lowers `v, ok := <-ch` / `v, ok = <-ch`. The receive pushes
+// the value and the open/closed flag; the flag is parked while the value is
+// stored.
+func (c *Compiler) compileRecvTwo(
+	node parser.Node,
+	lhs []parser.Expr,
+	recv *parser.UnaryExpr,
+	op token.Token,
+) error {
+	if err := c.validateTwoResultTargets(node, lhs, op, "receive"); err != nil {
+		return err
+	}
+	if err := c.Compile(recv.Expr); err != nil {
+		return err
+	}
+	c.emit(node, parser.OpRecvChan2)
+	flagTemp := c.newTemp()
+	c.storeTemp(node, flagTemp)
+	return c.storeTwoResult(node, lhs, op, flagTemp)
+}
+
+// compileIndexTwo lowers `v, ok := x[k]` / `v, ok = x[k]`. The left side and
+// the index are each evaluated once; OpIndex2 pushes [value, ok].
+func (c *Compiler) compileIndexTwo(
+	node parser.Node,
+	lhs []parser.Expr,
+	index *parser.IndexExpr,
+	op token.Token,
+) error {
+	if err := c.validateTwoResultTargets(node, lhs, op, "index"); err != nil {
+		return err
+	}
+	if err := c.Compile(index.Expr); err != nil {
+		return err
+	}
+	if err := c.Compile(index.Index); err != nil {
+		return err
+	}
+	c.emit(node, parser.OpIndex2)
+	flagTemp := c.newTemp()
+	c.storeTemp(node, flagTemp)
+	return c.storeTwoResult(node, lhs, op, flagTemp)
 }
 
 func (c *Compiler) compileAssign(
@@ -1153,6 +1185,9 @@ func (c *Compiler) compileAssign(
 	if numLHS == 2 && numRHS == 1 {
 		if recv, ok := rhs[0].(*parser.UnaryExpr); ok && recv.Token == token.Arrow {
 			return c.compileRecvTwo(node, lhs, recv, op)
+		}
+		if index, ok := rhs[0].(*parser.IndexExpr); ok {
+			return c.compileIndexTwo(node, lhs, index, op)
 		}
 	}
 	if numLHS > 1 || numRHS > 1 {

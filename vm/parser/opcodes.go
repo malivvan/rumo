@@ -60,6 +60,7 @@ const (
 	OpSendChan                    // Channel send: [chan, value] -> []
 	OpRecvChan                    // Channel receive: [chan] -> [value]
 	OpRecvChan2                   // Two-result receive: [chan] -> [value, ok]
+	OpIndex2                      // Two-result index: [left, index] -> [value, ok]
 )
 
 // OpcodeNames are string representation of opcodes.
@@ -111,6 +112,7 @@ var OpcodeNames = [...]string{
 	OpSendChan:      "SENDCHAN",
 	OpRecvChan:      "RECVCHAN",
 	OpRecvChan2:     "RECVCHAN2",
+	OpIndex2:        "INDEX2",
 }
 
 // OpcodeOperands is the number of operands.
@@ -162,6 +164,7 @@ var OpcodeOperands = [...][]int{
 	OpSendChan:      {},
 	OpRecvChan:      {},
 	OpRecvChan2:     {},
+	OpIndex2:        {},
 }
 
 // OpcodeOperandWidths returns the operand widths for op and reports whether

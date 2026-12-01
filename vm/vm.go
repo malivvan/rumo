@@ -1545,6 +1545,46 @@ func (v *VM) run() {
 			}
 			v.stack[v.sp] = val
 			v.sp++
+		case parser.OpIndex2:
+			index := v.stack[v.sp-1]
+			left := v.stack[v.sp-2]
+			v.sp -= 2
+
+			var (
+				val Object
+				ok  bool
+			)
+			var err error
+			if ig, has := left.(indexGet2); has {
+				val, ok, err = ig.IndexGet2(index)
+			} else {
+				val, err = left.IndexGet(index)
+				ok = true
+			}
+			if err != nil {
+				if err == ErrNotIndexable {
+					v.err = fmt.Errorf("not indexable: %s", index.TypeName())
+					return
+				}
+				if err == ErrInvalidIndexType {
+					v.err = fmt.Errorf("invalid index type: %s",
+						index.TypeName())
+					return
+				}
+				v.err = err
+				return
+			}
+			if val == nil {
+				val = UndefinedValue
+			}
+			v.stack[v.sp] = val
+			v.sp++
+			if ok {
+				v.stack[v.sp] = TrueValue
+			} else {
+				v.stack[v.sp] = FalseValue
+			}
+			v.sp++
 		case parser.OpSliceIndex:
 			high := v.stack[v.sp-1]
 			low := v.stack[v.sp-2]
@@ -2613,7 +2653,7 @@ func (v *VM) validateDispatch(op parser.Opcode, op0, op1 int) error {
 		if err := v.needStack(1); err != nil {
 			return err
 		}
-	case parser.OpEqual, parser.OpNotEqual, parser.OpBinaryOp, parser.OpIndex:
+	case parser.OpEqual, parser.OpNotEqual, parser.OpBinaryOp, parser.OpIndex, parser.OpIndex2:
 		if err := v.needStack(2); err != nil {
 			return err
 		}

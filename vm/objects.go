@@ -207,6 +207,12 @@ func (o *ObjectImpl) Melt() {}
 // with a runtime-checked flag.
 func (o *ObjectImpl) IsFrozen() bool { return true }
 
+// indexGet2 is implemented by containers that can distinguish an absent
+// element from one holding undefined. OpIndex2 uses it for `v, ok := x[k]`.
+type indexGet2 interface {
+	IndexGet2(index Object) (value Object, ok bool, err error)
+}
+
 // Array represents an array of objects.
 type Array struct {
 	ObjectImpl
@@ -379,6 +385,23 @@ func (o *Array) IndexGet(index Object) (res Object, err error) {
 	}
 	res = o.Value[idxVal]
 	return
+}
+
+// IndexGet2 returns the element and reports whether the index is in bounds.
+func (o *Array) IndexGet2(index Object) (res Object, ok bool, err error) {
+	intIdx, valid := index.(*Int)
+	if !valid {
+		return nil, false, ErrInvalidIndexType
+	}
+	idx := intIdx.Value
+	o.mu.RLock()
+	if idx < 0 || idx >= int64(len(o.Value)) {
+		o.mu.RUnlock()
+		return UndefinedValue, false, nil
+	}
+	res = o.Value[int(idx)]
+	o.mu.RUnlock()
+	return res, true, nil
 }
 
 // IndexSet sets an element at a given index.
@@ -597,6 +620,19 @@ func (o *Bytes) IndexGet(index Object) (res Object, err error) {
 	}
 	res = NewInt(int64(o.Value[idxVal]))
 	return
+}
+
+// IndexGet2 returns the byte and reports whether the index is in bounds.
+func (o *Bytes) IndexGet2(index Object) (res Object, ok bool, err error) {
+	intIdx, valid := index.(*Int)
+	if !valid {
+		return nil, false, ErrInvalidIndexType
+	}
+	idx := intIdx.Value
+	if idx < 0 || idx >= int64(len(o.Value)) {
+		return UndefinedValue, false, nil
+	}
+	return NewInt(int64(o.Value[int(idx)])), true, nil
 }
 
 // Iterate creates a bytes iterator over a snapshot of the current value.
@@ -1478,6 +1514,22 @@ func (o *Map) IndexGet(index Object) (res Object, err error) {
 	return
 }
 
+// IndexGet2 reports whether the key is present (even if its value is
+// undefined).
+func (o *Map) IndexGet2(index Object) (res Object, ok bool, err error) {
+	strIdx, valid := ToString(index)
+	if !valid {
+		return nil, false, ErrInvalidIndexType
+	}
+	o.mu.RLock()
+	res, ok = o.Value[strIdx]
+	o.mu.RUnlock()
+	if !ok {
+		return UndefinedValue, false, nil
+	}
+	return res, true, nil
+}
+
 // IndexSet sets the value for the given key.
 func (o *Map) IndexSet(index, value Object) (err error) {
 	strIdx, ok := ToString(index)
@@ -1667,6 +1719,20 @@ func (o *String) IndexGet(index Object) (res Object, err error) {
 		return UndefinedValue, nil
 	}
 	return &Char{Value: rs[int(idx)]}, nil
+}
+
+// IndexGet2 returns the rune and reports whether the index is in bounds.
+func (o *String) IndexGet2(index Object) (res Object, ok bool, err error) {
+	intIdx, valid := index.(*Int)
+	if !valid {
+		return nil, false, ErrInvalidIndexType
+	}
+	rs := o.runeSlice()
+	idx := intIdx.Value
+	if idx < 0 || idx >= int64(len(rs)) {
+		return UndefinedValue, false, nil
+	}
+	return &Char{Value: rs[int(idx)]}, true, nil
 }
 
 // Iterate creates a string iterator.

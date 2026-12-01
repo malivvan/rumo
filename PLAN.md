@@ -18,7 +18,8 @@
 | 0.2 Typed receive/select coercion | ✅ landed |
 | 0.3 Recursive struct zero values | ✅ landed |
 | 1.1 Typed function declarations/literals | ✅ landed |
-| Parts 2–7 | ⏳ pending |
+| 2 Map comma-ok lookup | ✅ landed |
+| Parts 3–7 | ⏳ pending |
 | Parts 8/9 (design decisions) | ⏳ pending — options will be presented for a user decision, not skipped |
 | Part 10 semantic choices | ⏳ pending |
 
@@ -58,6 +59,15 @@ Notes / deviations found while implementing:
   and then call the signature's `UserType` wrapper (`UserType.callFunc`), so
   argument arity/types and the result are checked at call time. Recursive
   calls go through that wrapper, which re-validates each call.
+- **Part 2 implementation.** `OpIndex2` (appended after `OpRecvChan2`) pops
+  `[left, index]` and pushes `[value, ok]`; the verifier stack effect is 2→2.
+  `*Map` reports presence with a two-value lookup (an explicit `undefined`
+  value is `ok=true`), arrays/strings/bytes report bounds, and other
+  indexables fall back to `IndexGet` with `ok=true`. The compiler shares the
+  two-result binding helper with channel receives (`=`/`:=`, `_` targets,
+  declared-type coercion) and evaluates the left side and index once. Mixed
+  `:=` with an existing name still follows the current redeclaration rule
+  until Part 10.3.
 
 ## Suggested sequence (implement in this order)
 

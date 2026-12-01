@@ -433,6 +433,8 @@ func instructionStackEffect(in decodedInstr) (pops, pushes int, unknown bool, er
 		return 1, 1, false, nil
 	case parser.OpEqual, parser.OpNotEqual, parser.OpBinaryOp, parser.OpIndex:
 		return 2, 1, false, nil
+	case parser.OpIndex2:
+		return 2, 2, false, nil
 	case parser.OpSliceIndex:
 		return 3, 1, false, nil
 	case parser.OpSliceIndexMax:
