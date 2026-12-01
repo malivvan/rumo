@@ -360,3 +360,95 @@ func TestParseDefineStillWorks(t *testing.T) {
 		t.Errorf("statement is %T, want *AssignStmt", file.Stmts[0])
 	}
 }
+
+// TestParseChannelOperators covers `ch <- v` and `<-ch`.
+func TestParseChannelOperators(t *testing.T) {
+	// Send statement.
+	file := parseFile(t, `ch <- v`)
+	send, ok := file.Stmts[0].(*SendStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *SendStmt", file.Stmts[0])
+	}
+	if id, ok := send.Chan.(*Ident); !ok || id.Name != "ch" {
+		t.Errorf("chan = %v, want ch", send.Chan)
+	}
+	if id, ok := send.Value.(*Ident); !ok || id.Name != "v" {
+		t.Errorf("value = %v, want v", send.Value)
+	}
+	if got, want := send.String(), "ch <- v"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+
+	// Receive expression.
+	file = parseFile(t, `x := <-ch`)
+	as, ok := file.Stmts[0].(*AssignStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *AssignStmt", file.Stmts[0])
+	}
+	u, ok := as.RHS[0].(*UnaryExpr)
+	if !ok || u.Token != token.Arrow {
+		t.Fatalf("RHS = %v, want *UnaryExpr with <-", as.RHS[0])
+	}
+
+	// Receive as an expression statement (e.g. a select comm).
+	file = parseFile(t, `<-ch`)
+	es, ok := file.Stmts[0].(*ExprStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *ExprStmt", file.Stmts[0])
+	}
+	if _, ok := es.Expr.(*UnaryExpr); !ok {
+		t.Errorf("expression is %T, want *UnaryExpr", es.Expr)
+	}
+
+	// Chained send is not an expression: must be a parse error.
+	expectParseError(t, `a <- b <- c`)
+}
+
+// TestParseSelectNewForms covers the Go-style comm clauses in select.
+func TestParseSelectNewForms(t *testing.T) {
+	file := parseFile(t, `select {
+	case <-a:
+	case b <- 1:
+	case v := <-c:
+	case x, ok := <-d:
+	default:
+	}`)
+	sel, ok := file.Stmts[0].(*SelectStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *SelectStmt", file.Stmts[0])
+	}
+	if len(sel.Body.Stmts) != 5 {
+		t.Fatalf("got %d clauses, want 5", len(sel.Body.Stmts))
+	}
+	kinds := []string{"recv", "send", "assign1", "assign2", "default"}
+	for i, want := range kinds {
+		cc := sel.Body.Stmts[i].(*CommClause)
+		switch want {
+		case "default":
+			if cc.Comm != nil {
+				t.Errorf("clause %d: Comm = %v, want nil", i, cc.Comm)
+			}
+		case "recv":
+			es, ok := cc.Comm.(*ExprStmt)
+			if !ok {
+				t.Fatalf("clause %d: comm is %T, want *ExprStmt", i, cc.Comm)
+			}
+			if u, ok := es.Expr.(*UnaryExpr); !ok || u.Token != token.Arrow {
+				t.Errorf("clause %d: expr is %v, want <-recv", i, es.Expr)
+			}
+		case "send":
+			if _, ok := cc.Comm.(*SendStmt); !ok {
+				t.Errorf("clause %d: comm is %T, want *SendStmt", i, cc.Comm)
+			}
+		default: // assignment forms
+			as, ok := cc.Comm.(*AssignStmt)
+			if !ok {
+				t.Fatalf("clause %d: comm is %T, want *AssignStmt", i, cc.Comm)
+			}
+			u, ok := as.RHS[0].(*UnaryExpr)
+			if !ok || u.Token != token.Arrow {
+				t.Errorf("clause %d: RHS is %v, want <-recv", i, as.RHS[0])
+			}
+		}
+	}
+}

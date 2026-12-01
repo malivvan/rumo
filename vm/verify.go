@@ -439,6 +439,12 @@ func instructionStackEffect(in decodedInstr) (pops, pushes int, unknown bool, er
 			return operand(0) + 1, 0, true, nil
 		}
 		return operand(0) + 1, 0, false, nil
+	case parser.OpSendChan:
+		return 2, 0, false, nil
+	case parser.OpRecvChan:
+		return 1, 1, false, nil
+	case parser.OpRecvChan2:
+		return 1, 2, false, nil
 	default:
 		return 0, 0, false, fmt.Errorf("unsupported opcode %d", in.op)
 	}

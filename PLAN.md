@@ -19,7 +19,7 @@
 | 2. Go-style `range` | ✅ landed |
 | 3. Struct literals | ✅ landed |
 | 4. `var` / typed signatures | ✅ landed |
-| 5. Channel operators | ⏳ pending |
+| 5. Channel operators | ✅ landed |
 | 6. Go-style imports | ⏳ pending |
 | 7. Documentation | ⏳ pending |
 
@@ -68,6 +68,13 @@ Notes / deviations found while implementing:
   - Expression-position `func(int) int` type literals were not added: the only
     needed position is the annotation after `var`/`type`, which
     `parseTypeExpr` now accepts.
+- **Channel operator notes.** `<-` is a new operator token appended at the
+  end of the operator range (existing token values are unchanged). Receive is
+  a unary expression; send is a statement. The three new opcodes are appended
+  after `OpSliceIndexMax`, with dispatch and verifier stack effects.
+  `ChanCore.Recv2` reports the open/closed flag and is used by `OpRecvChan2`
+  and by `select`'s existing `recvOk` path (`objchan.recv` now delegates to
+  `recv2`). `select` accepts both the method spellings and the operator ones.
 
 
 ---

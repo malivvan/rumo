@@ -235,7 +235,7 @@ func (p *Parser) parseUnaryExpr() Expr {
 	}
 
 	switch p.token {
-	case token.Add, token.Sub, token.Not, token.Xor:
+	case token.Add, token.Sub, token.Not, token.Xor, token.Arrow:
 		pos, op := p.pos, p.token
 		p.next()
 		x := p.parseUnaryExpr()
@@ -719,7 +719,7 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 		token.Float, token.Char, token.String, token.True, token.False,
 		token.Undefined, token.Import, token.Go, token.LParen, token.LBrace,
 		token.LBrack, token.Add, token.Sub, token.Mul, token.And, token.Xor,
-		token.Not:
+		token.Not, token.Arrow:
 		s := p.parseSimpleStmt(false)
 		if _, isLabel := s.(*LabeledStmt); isLabel {
 			// labeled statement already consumed its own terminator
@@ -1334,6 +1334,14 @@ func (p *Parser) parseSimpleStmt(forIn bool) Stmt {
 	p.pendingEmbed = nil
 
 	x := p.parseExprList()
+
+	// Channel send: `ch <- v` (a statement, not an expression).
+	if len(x) == 1 && p.token == token.Arrow {
+		pos := p.pos
+		p.next()
+		value := p.parseExpr()
+		return &SendStmt{Chan: x[0], Arrow: pos, Value: value}
+	}
 
 	// Labeled statement: `Ident: stmt`
 	if !forIn && len(x) == 1 && p.token == token.Colon {

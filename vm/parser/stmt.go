@@ -185,6 +185,28 @@ func (s *EmptyStmt) String() string {
 	return ";"
 }
 
+// SendStmt represents a channel send statement: `ch <- v`.
+//
+// Send is a statement, not an expression: it produces no value. The
+// expression form `ch.send(v)` remains available and yields an error value.
+type SendStmt struct {
+	Chan  Expr
+	Arrow Pos
+	Value Expr
+}
+
+func (s *SendStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *SendStmt) Pos() Pos { return s.Chan.Pos() }
+
+// End returns the position of first character immediately after the node.
+func (s *SendStmt) End() Pos { return s.Value.End() }
+
+func (s *SendStmt) String() string {
+	return s.Chan.String() + " <- " + s.Value.String()
+}
+
 // ExportStmt represents an export statement.
 type ExportStmt struct {
 	ExportPos Pos

@@ -1,8 +1,12 @@
 package vm_test
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
+	"github.com/malivvan/rumo"
 	"github.com/malivvan/rumo/vm"
 )
 
@@ -317,4 +321,117 @@ f(1)`, nil, "return value type mismatch")
 
 	// Initialiser count must match the names.
 	expectError(t, `var a, b int = 1`, nil, "assignment mismatch")
+}
+
+// TestChanOperators covers `ch <- v`, `<-ch` and the two-result receive.
+func TestChanOperators(t *testing.T) {
+	expectRun(t, `c := chan(1); c <- 42; v := <-c; out = v`, nil, 42)
+
+	// Unbuffered handoff between routines.
+	expectRun(t, `
+c := chan(0)
+g := go func() { c <- 7 }()
+out = <-c
+g.wait()`, nil, 7)
+
+	// Receive from a closed channel yields undefined.
+	expectRun(t, `
+c := chan(1)
+c <- 1
+c.close()
+a := <-c
+b := <-c
+out = [a, b]`, nil, ARR{1, vm.UndefinedValue})
+
+	// Two-result receive: ok reports whether the channel was open.
+	expectRun(t, `
+c := chan(1)
+c <- 7
+c.close()
+v, ok := <-c
+v2, ok2 := <-c
+out = [v, ok, v2, ok2]`, nil, ARR{7, true, vm.UndefinedValue, false})
+
+	expectRun(t, `
+c := chan(1)
+c <- 9
+_, ok := <-c
+out = ok`, nil, true)
+
+	expectRun(t, `
+c := chan(1)
+c <- 9
+v, _ := <-c
+out = v`, nil, 9)
+
+	// Send on a closed channel is a runtime error.
+	expectError(t, `c := chan(0); c.close(); c <- 1`, nil, "send on closed channel")
+}
+
+// TestSelectChanOperators checks that `select` accepts the Go-style forms.
+func TestSelectChanOperators(t *testing.T) {
+	expectRun(t, `
+c := chan(1)
+c <- 42
+out = 0
+select {
+case v := <-c:
+	out = v
+}`, nil, 42)
+
+	expectRun(t, `
+c := chan(1)
+out = 0
+select {
+case c <- 7:
+	out = 1
+}
+if <-c == 7 { out = out + 10 }`, nil, 11)
+
+	expectRun(t, `
+c := chan(1)
+c <- 5
+out = 0
+select {
+case v, ok := <-c:
+	if ok { out = v }
+}`, nil, 5)
+
+	expectRun(t, `
+c := chan(0)
+out = "none"
+select {
+case <-c:
+	out = "recv"
+default:
+	out = "default"
+}`, nil, "default")
+
+	expectRun(t, `
+c := chan(0)
+c.close()
+out = "open"
+select {
+case v, ok := <-c:
+	if !ok { out = "closed" }
+	v = v
+}`, nil, "closed")
+}
+
+// TestRecvChanAbort checks that a blocked <-ch unblocks when the VM context is
+// cancelled.
+func TestRecvChanAbort(t *testing.T) {
+	s := rumo.NewScript(rumo.MapFS(map[string][]byte{
+		"main.rumo": []byte(`c := chan(0); <-c`),
+	}), "main.rumo")
+	p, err := s.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	err = p.RunContext(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("RunContext = %v, want context deadline exceeded", err)
+	}
 }

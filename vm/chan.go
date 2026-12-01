@@ -32,6 +32,9 @@ type Chan struct {
 type ChanCore interface {
 	Send(ctx context.Context, val Object) error
 	Recv(ctx context.Context) (Object, error)
+	// Recv2 receives a value and reports whether it came from an open
+	// channel (false means the channel is closed and empty).
+	Recv2(ctx context.Context) (Object, bool, error)
 	Close() error
 	ID() int64
 }
@@ -153,6 +156,10 @@ func (l *LocalChanCore) Send(ctx context.Context, val Object) error {
 
 func (l *LocalChanCore) Recv(ctx context.Context) (Object, error) {
 	return l.oc.recv(ctx)
+}
+
+func (l *LocalChanCore) Recv2(ctx context.Context) (Object, bool, error) {
+	return l.oc.recv2(ctx)
 }
 
 func (l *LocalChanCore) Close() error {

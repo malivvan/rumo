@@ -100,6 +100,7 @@ func TestScanner_Scan(t *testing.T) {
 		{token.NotEqual, "!="},
 		{token.LessEq, "<="},
 		{token.GreaterEq, ">="},
+		{token.Arrow, "<-"},
 		{token.Define, ":="},
 		{token.Ellipsis, "..."},
 		{token.LParen, "("},

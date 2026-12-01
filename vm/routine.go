@@ -438,21 +438,25 @@ func (oc *objchan) recv(ctx context.Context, args ...Object) (Object, error) {
 	if len(args) != 0 {
 		return nil, ErrWrongNumArguments
 	}
+	obj, _, err := oc.recv2(ctx)
+	return obj, err
+}
+
+// recv2 receives a value and additionally reports whether the channel was
+// still open at the moment of the receive (Go's `v, ok := <-ch` semantics).
+func (oc *objchan) recv2(ctx context.Context) (Object, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, ErrVMAborted
+		return nil, false, ErrVMAborted
 	}
 	select {
 	case <-ctx.Done():
-		return nil, ErrVMAborted
+		return nil, false, ErrVMAborted
 	case obj, ok := <-oc.ch:
 		if err := ctx.Err(); err != nil {
-			return nil, ErrVMAborted
+			return nil, false, ErrVMAborted
 		}
-		if ok {
-			return obj, nil
-		}
+		return obj, ok, nil
 	}
-	return nil, nil
 }
 
 // Closes the channel. Returns an error if the channel has already been closed.

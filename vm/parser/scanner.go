@@ -197,8 +197,13 @@ func (s *Scanner) Scan() (
 		case '^':
 			tok = s.switch2(token.Xor, token.XorAssign)
 		case '<':
-			tok = s.switch4(token.Less, token.LessEq, '<',
-				token.Shl, token.ShlAssign)
+			if s.ch == '-' {
+				s.next()
+				tok = token.Arrow
+			} else {
+				tok = s.switch4(token.Less, token.LessEq, '<',
+					token.Shl, token.ShlAssign)
+			}
 		case '>':
 			tok = s.switch4(token.Greater, token.GreaterEq, '>',
 				token.Shr, token.ShrAssign)

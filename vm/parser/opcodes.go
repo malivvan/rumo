@@ -57,6 +57,9 @@ const (
 	OpRoutine                     // Start routine (go statement)
 	OpDefer                       // Defer function call
 	OpSliceIndexMax               // Full slice operation (low:high:max)
+	OpSendChan                    // Channel send: [chan, value] -> []
+	OpRecvChan                    // Channel receive: [chan] -> [value]
+	OpRecvChan2                   // Two-result receive: [chan] -> [value, ok]
 )
 
 // OpcodeNames are string representation of opcodes.
@@ -105,6 +108,9 @@ var OpcodeNames = [...]string{
 	OpRoutine:       "ROUTINE",
 	OpDefer:         "DEFER",
 	OpSliceIndexMax: "SLICE3",
+	OpSendChan:      "SENDCHAN",
+	OpRecvChan:      "RECVCHAN",
+	OpRecvChan2:     "RECVCHAN2",
 }
 
 // OpcodeOperands is the number of operands.
@@ -153,6 +159,9 @@ var OpcodeOperands = [...][]int{
 	OpRoutine:       {1, 1},
 	OpDefer:         {1, 1},
 	OpSliceIndexMax: {},
+	OpSendChan:      {},
+	OpRecvChan:      {},
+	OpRecvChan2:     {},
 }
 
 // OpcodeOperandWidths returns the operand widths for op and reports whether

@@ -2221,6 +2221,64 @@ func (v *VM) run() {
 			val := iterator.Value()
 			v.stack[v.sp] = val
 			v.sp++
+		case parser.OpSendChan:
+			// stack: [chan, value] -> []
+			val := v.stack[v.sp-1]
+			chObj := v.stack[v.sp-2]
+			v.sp -= 2
+			ch, ok := chObj.(*Chan)
+			if !ok {
+				v.err = dispatchError("value is not a channel: %T", chObj)
+				return
+			}
+			if err := ch.core.Send(v.ctx, val); err != nil {
+				v.err = err
+				return
+			}
+		case parser.OpRecvChan:
+			// stack: [chan] -> [value]
+			chObj := v.stack[v.sp-1]
+			v.sp--
+			ch, ok := chObj.(*Chan)
+			if !ok {
+				v.err = dispatchError("value is not a channel: %T", chObj)
+				return
+			}
+			val, err := ch.core.Recv(v.ctx)
+			if err != nil {
+				v.err = err
+				return
+			}
+			if val == nil {
+				val = UndefinedValue
+			}
+			v.stack[v.sp] = val
+			v.sp++
+		case parser.OpRecvChan2:
+			// stack: [chan] -> [value, ok]
+			chObj := v.stack[v.sp-1]
+			v.sp--
+			ch, ok := chObj.(*Chan)
+			if !ok {
+				v.err = dispatchError("value is not a channel: %T", chObj)
+				return
+			}
+			val, recvOk, err := ch.core.Recv2(v.ctx)
+			if err != nil {
+				v.err = err
+				return
+			}
+			if val == nil {
+				val = UndefinedValue
+			}
+			v.stack[v.sp] = val
+			v.sp++
+			if recvOk {
+				v.stack[v.sp] = TrueValue
+			} else {
+				v.stack[v.sp] = FalseValue
+			}
+			v.sp++
 		case parser.OpSuspend:
 			return
 		default:
@@ -2578,6 +2636,14 @@ func (v *VM) validateDispatch(op parser.Opcode, op0, op1 int) error {
 		}
 	case parser.OpSliceIndexMax:
 		if err := v.needStack(4); err != nil {
+			return err
+		}
+	case parser.OpSendChan:
+		if err := v.needStack(2); err != nil {
+			return err
+		}
+	case parser.OpRecvChan, parser.OpRecvChan2:
+		if err := v.needStack(1); err != nil {
 			return err
 		}
 	case parser.OpArray, parser.OpMap:

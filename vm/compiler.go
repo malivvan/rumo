@@ -338,6 +338,10 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			c.emit(node, parser.OpMinus)
 		case token.Xor:
 			c.emit(node, parser.OpBComplement)
+		case token.Arrow:
+			// Receive: <-ch, produces the received value (or undefined when
+			// the channel is closed).
+			c.emit(node, parser.OpRecvChan)
 		case token.Add:
 			// do nothing?
 		default:
@@ -751,6 +755,14 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 			ellipsis = 1
 		}
 		c.emit(node, parser.OpCall, len(node.Args), ellipsis)
+	case *parser.SendStmt:
+		if err := c.Compile(node.Chan); err != nil {
+			return err
+		}
+		if err := c.Compile(node.Value); err != nil {
+			return err
+		}
+		c.emit(node, parser.OpSendChan)
 	case *parser.DeferStmt:
 		if c.functionDepth == 0 {
 			return c.errorf(node, "defer not allowed outside function")
@@ -1085,12 +1097,92 @@ func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, 
 	return nil
 }
 
+// compileRecvTwo lowers `v, ok := <-ch` / `v, ok = <-ch`. The receive pushes
+// the value and the open/closed flag; `ok` is parked in a hidden temp while
+// the value is stored.
+func (c *Compiler) compileRecvTwo(
+	node parser.Node,
+	lhs []parser.Expr,
+	recv *parser.UnaryExpr,
+	op token.Token,
+) error {
+	if op != token.Assign && op != token.Define {
+		return c.errorf(node, "operator %s not allowed with two-result receive", op)
+	}
+	for _, l := range lhs {
+		if _, ok := l.(*parser.Ident); !ok {
+			return c.errorf(node, "two-result receive requires identifier targets")
+		}
+	}
+
+	if err := c.Compile(recv.Expr); err != nil {
+		return err
+	}
+	c.emit(node, parser.OpRecvChan2)
+
+	// Stack is [value, ok]: park ok in a temp, keep the value on top.
+	okTemp := c.newTemp()
+	c.storeTemp(node, okTemp)
+
+	assign := func(i int, l parser.Expr) error {
+		ident := l.(*parser.Ident)
+		if ident.Name == "_" {
+			if i == 0 {
+				c.emit(node, parser.OpPop)
+			}
+			return nil
+		}
+		var symbol *Symbol
+		if op == token.Define {
+			if _, depth, exists := c.symbolTable.Resolve(ident.Name, false); depth == 0 && exists {
+				return c.errorf(node, "'%s' redeclared in this block", ident.Name)
+			}
+			symbol = c.symbolTable.Define(ident.Name)
+			c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls,
+				len(c.currentInstructions()))
+		} else {
+			var ok bool
+			symbol, _, ok = c.symbolTable.Resolve(ident.Name, false)
+			if !ok {
+				return c.errorf(node, "unresolved reference '%s'", ident.Name)
+			}
+		}
+		if i == 1 {
+			c.loadTemp(node, okTemp)
+		}
+		switch symbol.Scope {
+		case ScopeGlobal:
+			c.emit(node, parser.OpSetGlobal, symbol.Index)
+		case ScopeFree:
+			c.emit(node, parser.OpSetFree, symbol.Index)
+		default:
+			if op == token.Define && !symbol.LocalAssigned {
+				c.emit(node, parser.OpDefineLocal, symbol.Index)
+			} else {
+				c.emit(node, parser.OpSetLocal, symbol.Index)
+			}
+			symbol.LocalAssigned = true
+		}
+		return nil
+	}
+
+	if err := assign(0, lhs[0]); err != nil {
+		return err
+	}
+	return assign(1, lhs[1])
+}
+
 func (c *Compiler) compileAssign(
 	node parser.Node,
 	lhs, rhs []parser.Expr,
 	op token.Token,
 ) error {
 	numLHS, numRHS := len(lhs), len(rhs)
+	if numLHS == 2 && numRHS == 1 {
+		if recv, ok := rhs[0].(*parser.UnaryExpr); ok && recv.Token == token.Arrow {
+			return c.compileRecvTwo(node, lhs, recv, op)
+		}
+	}
 	if numLHS > 1 || numRHS > 1 {
 		return c.compileTupleAssign(node, lhs, rhs, op)
 	}
@@ -2400,7 +2492,14 @@ func (c *Compiler) parseSelectComm(cc *parser.CommClause) (*selectCommInfo, erro
 	}
 
 	switch s := cc.Comm.(type) {
+	case *parser.SendStmt:
+		// case ch <- v:
+		return &selectCommInfo{cc: cc, op: 1, chanExpr: s.Chan, valExpr: s.Value}, nil
 	case *parser.ExprStmt:
+		// case <-ch:
+		if u, ok := s.Expr.(*parser.UnaryExpr); ok && u.Token == token.Arrow {
+			return &selectCommInfo{cc: cc, op: 0, chanExpr: u.Expr}, nil
+		}
 		ce, sel, ok := extractCall(s.Expr)
 		if !ok {
 			return nil, c.errorf(cc, "select case must be a channel send/recv expression")
@@ -2424,6 +2523,18 @@ func (c *Compiler) parseSelectComm(cc *parser.CommClause) (*selectCommInfo, erro
 		}
 		if len(s.RHS) != 1 {
 			return nil, c.errorf(cc, "select case: assignment RHS must be a single recv expression")
+		}
+		// case v := <-ch: / case v, ok := <-ch:
+		if u, ok := s.RHS[0].(*parser.UnaryExpr); ok && u.Token == token.Arrow {
+			if len(s.LHS) < 1 || len(s.LHS) > 2 {
+				return nil, c.errorf(cc, "select case: assignment must have 1 or 2 LHS identifiers")
+			}
+			for _, l := range s.LHS {
+				if _, ok := l.(*parser.Ident); !ok {
+					return nil, c.errorf(cc, "select case: assignment LHS must be identifiers")
+				}
+			}
+			return &selectCommInfo{cc: cc, op: 0, chanExpr: u.Expr, lhs: s.LHS, define: s.Token == token.Define}, nil
 		}
 		ce, sel, ok := extractCall(s.RHS[0])
 		if !ok || selName(sel) != "recv" {
