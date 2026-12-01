@@ -151,15 +151,15 @@ pong := chan(4)
 
 go func() {
     for i := 0; i < 5; i++ {
-        msg := ping.recv()
+        msg := <-ping
         fmt.println("worker got:", msg)
-        pong.send(msg + 1)
+        pong <- msg + 1
     }
 }()
 
 for i := 0; i < 5; i++ {
-    ping.send(i)
-    fmt.println("main got:", pong.recv())
+    ping <- i
+    fmt.println("main got:", <-pong)
     time.sleep(time.millisecond * 50)
 }
 fmt.println("done.")
@@ -278,15 +278,15 @@ work()
             select: `fmt := import("fmt")
 
 messages := chan(1)
-messages.send("hello")
+messages <- "hello"
 select {
-case value := messages.recv():
+case value := <-messages:
     fmt.println("received:", value)
 default:
     fmt.println("no message ready")
 }
 select {
-case value := messages.recv():
+case value := <-messages:
     fmt.println("received:", value)
 default:
     fmt.println("no message ready")
