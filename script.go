@@ -648,7 +648,7 @@ func (p *Program) Clone() *Program {
 	clone := &Program{
 		id:            programIDCounter.Add(1),
 		globalIndices: make(map[string]int, len(p.globalIndices)),
-		bytecode:      p.bytecode.Clone(),
+		bytecode:      p.bytecode.ShallowClone(),
 		globals:       make([]vm.Object, len(p.globals)),
 		maxAllocs:     p.maxAllocs,
 		maxStringLen:  p.maxStringLen,
@@ -664,9 +664,17 @@ func (p *Program) Clone() *Program {
 	// deep-copy global objects so mutations in the clone do not affect
 	// the original (or vice versa). (Issue #10)
 	for idx, g := range p.globals {
-		if g != nil {
-			clone.globals[idx] = g.Copy()
+		if g == nil {
+			continue
 		}
+		// Compiled functions need their captured variable cells isolated too:
+		// Copy shares the *ObjectPtr cells by design (they are variable
+		// pointers), which would leak closure state between clones.
+		if fn, ok := g.(*vm.CompiledFunction); ok {
+			clone.globals[idx] = vm.IsolateClosureFree(fn)
+			continue
+		}
+		clone.globals[idx] = g.Copy()
 	}
 	return clone
 }

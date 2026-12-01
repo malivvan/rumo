@@ -1499,7 +1499,6 @@ func (o *Map) Iterate() Iterator {
 	}
 	o.mu.RUnlock()
 	return &MapIterator{
-		v: o.Value,
 		k: keys,
 		s: vals,
 		l: len(keys),

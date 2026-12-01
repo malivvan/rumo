@@ -23,7 +23,11 @@
 | 1.5 Builtin alloc fast path | ✅ landed |
 | 1.6 Channel send without recover | ✅ landed (see note) |
 | 1.7 String indexing via rune cache | ✅ landed |
-| 2.x / 3.x / 4.x / 5.x | ⏳ pending |
+| 2.1 Shallow Program clone | ✅ landed |
+| 2.2 MapIterator live-map removal | ✅ landed |
+| 2.3 Array/Map single-pass copy | ⏸ deliberate no-op |
+| 2.4 Routine-handle map reuse | ⏸ deferred |
+| 3.x / 4.x / 5.x | ⏳ pending |
 
 Notes / deviations found while implementing:
 
@@ -42,6 +46,22 @@ Notes / deviations found while implementing:
   sets `done`/closes `doneCh`, waits for registered senders, then closes the
   underlying channel. A blocked sender wakes via `doneCh`, so no per-send
   `recover` is needed and close never blocks indefinitely.
+- **2.1 keeps mutable constants and closure cells independent.** `Program.Clone`
+  now uses `Bytecode.ShallowClone`, which shares instructions, source maps,
+  function metadata and the file set, but deep-copies mutable constants
+  (`Array`/`Map`/`StructInstance`/`Bytes`) and copies closure cells. Global
+  closures are also isolated with `vm.IsolateClosureFree` (an exported form of
+  the existing routine helper) because `CompiledFunction.Copy` shares capture
+  cells by design; without this a cloned program would advance the original's
+  counters. `Bytecode.Clone` remains the full deep copy for serialization and
+  `Program.Bytecode()`.
+- **2.3 no change.** The lock+snapshot in `Array`/`Map` copy is what makes the
+  recursive deep copy safe under concurrent mutation; removing it would
+  reintroduce a race. Kept deliberately.
+- **2.4 deferred.** The routine handle is a documented language API object
+  (map-based) and replacing it with a dedicated type would change its
+  observable type while the per-call closures would still allocate. Low value
+  versus the risk; left as-is.
 
 ## Scope and ground rules
 

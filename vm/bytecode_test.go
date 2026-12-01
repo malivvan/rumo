@@ -754,3 +754,53 @@ func TestRemoveDuplicates_MapDedupDistinct(t *testing.T) {
 	require.Equal(t, 2, len(b.Constants),
 		"two distinct Map constants must remain as two constants")
 }
+
+// TestBytecode_ShallowClone verifies the split used by Program.Clone: compiled
+// code is shared, closure cells and mutable constants are independent.
+func TestBytecode_ShallowClone(t *testing.T) {
+	val := vm.Object(&vm.Int{Value: 1})
+	cell := &vm.ObjectPtr{Value: &val}
+	fn := &vm.CompiledFunction{
+		Instructions:  []byte{byte(parser.OpSuspend)},
+		NumLocals:     1,
+		NumParameters: 0,
+		Free:          []*vm.ObjectPtr{cell},
+	}
+	m := &vm.Map{Value: map[string]vm.Object{"k": &vm.String{Value: "v"}}}
+	b := &vm.Bytecode{
+		MainFunction: fn,
+		Constants:    []vm.Object{fn, m},
+	}
+	b.MarkVerified()
+
+	clone := b.ShallowClone()
+	if clone == nil {
+		t.Fatal("ShallowClone returned nil")
+	}
+	if !clone.IsVerified() {
+		t.Fatal("ShallowClone did not preserve the verified flag")
+	}
+
+	// Instructions are shared, not copied.
+	if len(clone.MainFunction.Instructions) != len(fn.Instructions) ||
+		&clone.MainFunction.Instructions[0] != &fn.Instructions[0] {
+		t.Fatal("ShallowClone copied instructions instead of sharing them")
+	}
+	// Duplicate references to the same function stay identical in the clone.
+	if clone.Constants[0] != vm.Object(clone.MainFunction) {
+		t.Fatal("ShallowClone lost function identity between main and constants")
+	}
+	// Captured cells are independent.
+	if clone.MainFunction.Free[0] == fn.Free[0] {
+		t.Fatal("ShallowClone shared closure cells")
+	}
+	// Mutable constants are copied.
+	cm, ok := clone.Constants[1].(*vm.Map)
+	if !ok || cm == m {
+		t.Fatalf("ShallowClone constant = %T, want an independent *Map", clone.Constants[1])
+	}
+	cm.Value["k"] = &vm.String{Value: "changed"}
+	if got := m.Value["k"].(*vm.String).Value; got != "v" {
+		t.Fatalf("mutating the clone's constant changed the original to %q", got)
+	}
+}

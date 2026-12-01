@@ -1066,3 +1066,40 @@ func TestUnlimitedConfigRemovesLimits(t *testing.T) {
 		t.Fatalf("unexpected error with unlimited allocs: %v", err)
 	}
 }
+
+// TestProgram_CloneIsolatesClosureState verifies that a cloned program gets its
+// own closure cells, so calling a global closure in one clone does not advance
+// the counter seen by the original or a sibling clone.
+func TestProgram_CloneIsolatesClosureState(t *testing.T) {
+	src := `
+makeCounter := func() {
+	n := 0
+	return func() { n += 1; return n }
+}
+if counter == undefined {
+	counter = makeCounter()
+}
+out = counter()
+`
+	s := rumo.NewScript(rumo.MapFS(map[string][]byte{"main.rumo": []byte(src)}), "main.rumo")
+	require.NoError(t, s.Add("counter", nil))
+	require.NoError(t, s.Add("out", 0))
+
+	program, err := s.Compile()
+	require.NoError(t, err)
+	require.NoError(t, program.Run())
+	require.Equal(t, int64(1), program.Get("out").Int64())
+
+	clone := program.Clone()
+	require.NoError(t, clone.Run())
+	require.Equal(t, int64(2), clone.Get("out").Int64(), "clone should continue its own counter")
+
+	// The original's closure must be unaffected by the clone's run.
+	require.NoError(t, program.Run())
+	require.Equal(t, int64(2), program.Get("out").Int64())
+
+	// A second clone branches from the original's current state.
+	clone2 := program.Clone()
+	require.NoError(t, clone2.Run())
+	require.Equal(t, int64(3), clone2.Get("out").Int64())
+}

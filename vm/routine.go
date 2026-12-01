@@ -257,6 +257,14 @@ func (gvm *routineVM) getRet(ctx context.Context, args ...Object) (Object, error
 // cells overlap with the outer function's cells, seen ensures they map to
 // the same new *ObjectPtr-preserving intra-routine variable identity while
 // isolating inter-routine access.
+// IsolateClosureFree returns fn with fresh copies of its captured variable
+// cells, so an independent execution context (such as a cloned Program) does
+// not share closure state with the original. Functions without captures are
+// returned unchanged. It is the exported form of the routine-isolation helper.
+func IsolateClosureFree(fn *CompiledFunction) *CompiledFunction {
+	return isolateClosureFree(fn)
+}
+
 func isolateClosureFree(fn *CompiledFunction) *CompiledFunction {
 	if len(fn.Free) == 0 {
 		return fn

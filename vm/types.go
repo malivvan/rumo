@@ -701,16 +701,14 @@ func (s *StructInstance) Iterate() Iterator {
 		}
 	}
 	vals := make([]Object, len(keys))
-	snap := make(map[string]Object, len(s.Values))
 	for i, k := range keys {
 		v := s.Values[k]
 		if v == nil {
 			v = UndefinedValue
 		}
 		vals[i] = v
-		snap[k] = v
 	}
-	return &MapIterator{v: snap, k: keys, s: vals, l: len(keys)}
+	return &MapIterator{k: keys, s: vals, l: len(keys)}
 }
 
 // CanIterate returns true; struct instances iterate as (name, value) pairs.

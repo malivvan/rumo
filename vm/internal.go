@@ -148,6 +148,71 @@ func (b *Bytecode) Clone() *Bytecode {
 	return clone
 }
 
+// ShallowClone returns a clone that shares the immutable compiled code with b
+// (instructions, source maps, function metadata and the file set) while giving
+// the caller independent closure cells and mutable constants. This is the
+// cheap clone used by Program.Clone; use Clone when a fully independent copy
+// is required (e.g. handing bytecode to external callers or serialization).
+func (b *Bytecode) ShallowClone() *Bytecode {
+	if b == nil {
+		return nil
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	memo := make(map[Object]Object)
+	clone := &Bytecode{
+		FileSet:      b.FileSet,
+		MainFunction: shallowCloneCompiledFunction(b.MainFunction, memo),
+		Embeds:       append([]EmbedFile(nil), b.Embeds...),
+	}
+	if b.IsVerified() {
+		clone.MarkVerified()
+	}
+	if b.Constants != nil {
+		clone.Constants = make([]Object, len(b.Constants))
+		for i, c := range b.Constants {
+			switch v := c.(type) {
+			case *CompiledFunction:
+				clone.Constants[i] = shallowCloneCompiledFunction(v, memo)
+			case *Array, *Map, *StructInstance, *Bytes:
+				// Mutable payloads must not be shared between clones.
+				clone.Constants[i] = cloneObject(v, memo)
+			default:
+				clone.Constants[i] = c
+			}
+		}
+	}
+	return clone
+}
+
+// shallowCloneCompiledFunction copies a compiled function's identity and
+// closure cells while sharing its read-only instructions and source map.
+func shallowCloneCompiledFunction(fn *CompiledFunction, memo map[Object]Object) *CompiledFunction {
+	if fn == nil {
+		return nil
+	}
+	if existing, ok := memo[fn]; ok {
+		return existing.(*CompiledFunction)
+	}
+	cp := &CompiledFunction{
+		Instructions:  fn.Instructions,
+		NumLocals:     fn.NumLocals,
+		NumParameters: fn.NumParameters,
+		VarArgs:       fn.VarArgs,
+		SourceMap:     fn.SourceMap,
+		Free:          make([]*ObjectPtr, len(fn.Free)),
+		ModulePath:    fn.ModulePath,
+	}
+	memo[fn] = cp
+	for i, cell := range fn.Free {
+		if cell == nil {
+			continue
+		}
+		cp.Free[i] = cloneObject(cell, memo).(*ObjectPtr)
+	}
+	return cp
+}
+
 func cloneCompiledFunction(fn *CompiledFunction, memo map[Object]Object) *CompiledFunction {
 	if fn == nil {
 		return nil
@@ -624,7 +689,6 @@ func (i *BytesIterator) Value() Object {
 // MapIterator represents an iterator for the map.
 type MapIterator struct {
 	ObjectImpl
-	v map[string]Object
 	k []string
 	s []Object // snapshot of values, parallel to k
 	i int
@@ -653,7 +717,7 @@ func (i *MapIterator) Equals(Object) bool {
 
 // Copy returns a copy of the type.
 func (i *MapIterator) Copy() Object {
-	return &MapIterator{v: i.v, k: i.k, s: i.s, i: i.i, l: i.l}
+	return &MapIterator{k: i.k, s: i.s, i: i.i, l: i.l}
 }
 
 // Next returns true if there are more elements to iterate.
@@ -670,11 +734,7 @@ func (i *MapIterator) Key() Object {
 
 // Value returns the value of the current element.
 func (i *MapIterator) Value() Object {
-	if i.s != nil {
-		return i.s[i.i-1]
-	}
-	k := i.k[i.i-1]
-	return i.v[k]
+	return i.s[i.i-1]
 }
 
 // StringIterator represents an iterator for a string.
