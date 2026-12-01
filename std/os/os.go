@@ -92,7 +92,7 @@ var Module = module.NewBuiltin().
 	Func("open(name string) (file imap(file))", osOpen).
 	Func("open_file(name string, flag int, perm int) (file imap(file))", osOpenFile).
 	Func("find_process(pid int) (process imap(process))", osFindProcess).
-	Func("start_process(name string, argv array(string), dir string, env array(string)) (process imap(process))", osStartProcess).
+	Func("start_process(name string, argv array(string), dir string, env array(string)) (process imap(process))	starts a process; the child inherits the host's standard streams", osStartProcess).
 	Func("exec_look_path(file string) (result string)", module.Func(exec.LookPath)).
 	Func("exec(name string, args ...string) (command imap(command))", osExec).
 	Func("stat(name string) (fileinfo imap(fileinfo))", osStat).
@@ -782,9 +782,14 @@ func osStartProcess(ctx context.Context, args ...vm.Object) (vm.Object, error) {
 		}
 	}
 
+	// Windows requires three inherited standard handles for StartProcess
+	// (syscall.StartProcess returns EINVAL for fewer), and passing the host's
+	// streams is the useful default on every platform: the child can read and
+	// write like any other process the host starts.
 	proc, err := os.StartProcess(name, argv, &os.ProcAttr{
-		Dir: dir,
-		Env: env,
+		Dir:   dir,
+		Env:   env,
+		Files: []*os.File{os.Stdin, os.Stdout, os.Stderr},
 	})
 	if err != nil {
 		return module.WrapError(err), nil

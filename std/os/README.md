@@ -77,7 +77,7 @@ os := import("os")
 - `open(name string) => imap(file`: )
 - `open_file(name string, flag int, perm int) => imap(file`: )
 - `find_process(pid int) => imap(process`: )
-- `start_process(name string, argv array(string)`: , dir string, env array(string)) (process imap(process))
+- `start_process(name string, argv array(string)`: , dir string, env array(string)) (process imap(process))	starts a process; the child inherits the host's standard streams
 - `exec_look_path(file string) => string`
 - `exec(name string, args ...string) => imap(command`: )
 - `stat(name string) => imap(fileinfo`: )
