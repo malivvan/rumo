@@ -93,6 +93,7 @@ const (
 	Fallthrough
 	Select
 	Goto
+	Var
 	_keywordEnd
 )
 
@@ -176,6 +177,7 @@ var tokens = [...]string{
 	Fallthrough:  "fallthrough",
 	Select:       "select",
 	Goto:         "goto",
+	Var:          "var",
 }
 
 func (tok Token) String() string {

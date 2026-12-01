@@ -755,6 +755,8 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 		return p.parseBranchStmt(p.token)
 	case token.Type:
 		return p.parseTypeStmt()
+	case token.Var:
+		return p.parseVarStmt()
 	case token.Semicolon:
 		s := &EmptyStmt{Semicolon: p.pos, Implicit: p.tokenLit == "\n"}
 		p.next()
@@ -1722,6 +1724,60 @@ func untracep(p *Parser) {
 	p.printTrace(")")
 }
 
+// parseVarStmt parses a var declaration:
+//
+//	var name
+//	var name Type
+//	var name = expr
+//	var name Type = expr
+//	var a, b Type = expr1, expr2
+//
+// Grouped (`var ( ... )`) declarations are not supported yet.
+func (p *Parser) parseVarStmt() Stmt {
+	if p.trace {
+		defer untracep(tracep(p, "VarStmt"))
+	}
+
+	pos := p.expect(token.Var)
+
+	if p.token == token.LParen {
+		p.error(p.pos, "grouped var declarations are not supported; declare each variable separately")
+		p.advance(stmtStart)
+		return &BadStmt{From: pos, To: p.pos}
+	}
+
+	if p.token != token.Ident {
+		p.errorExpected(p.pos, "variable name")
+		p.advance(stmtStart)
+		return &BadStmt{From: pos, To: p.pos}
+	}
+	names := []*Ident{p.parseIdent()}
+	for p.token == token.Comma {
+		p.next()
+		names = append(names, p.parseIdent())
+	}
+
+	var typ Expr
+	switch p.token {
+	case token.Ident, token.Func:
+		typ = p.parseTypeExpr()
+	}
+
+	var values []Expr
+	if p.token == token.Assign {
+		p.next()
+		values = p.parseExprList()
+	}
+
+	p.expectSemi()
+	return &VarStmt{
+		VarPos: pos,
+		Names:  names,
+		Type:   typ,
+		Values: values,
+	}
+}
+
 // parseTypeStmt parses a Go-style `type Name <underlying>` statement.
 // The underlying may be one of:
 //   - `struct { ... }`      -> *StructType
@@ -1938,11 +1994,14 @@ func (p *Parser) parseTypedParamList() ([]*FuncParam, bool) {
 // Composite types like maps, arrays and function types inside signatures are
 // not yet supported - keep the surface small and predictable.
 func (p *Parser) parseTypeExpr() Expr {
-	if p.token != token.Ident {
-		p.errorExpected(p.pos, "type name")
-		return &BadExpr{From: p.pos, To: p.pos}
+	switch p.token {
+	case token.Ident:
+		return p.parseTypeName()
+	case token.Func:
+		return p.parseTypedFuncType()
 	}
-	return p.parseTypeName()
+	p.errorExpected(p.pos, "type name")
+	return &BadExpr{From: p.pos, To: p.pos}
 }
 
 // parseTypeName parses an identifier used as a type (for `type X <name>`).

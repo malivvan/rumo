@@ -457,6 +457,58 @@ func (s *DeferStmt) String() string {
 	return "defer " + s.Call.String()
 }
 
+// VarStmt represents a var declaration.
+//
+//	var name              // declare; zero value undefined
+//	var name Type         // declare with a typed zero value
+//	var name = expr       // declare and infer (like :=)
+//	var name Type = expr  // declare and validate/coerce the value
+//	var a, b Type         // names share the declared type
+type VarStmt struct {
+	VarPos Pos
+	Names  []*Ident
+	Type   Expr   // nil ⇒ infer / untyped
+	Values []Expr // nil ⇒ zero value
+}
+
+func (s *VarStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *VarStmt) Pos() Pos { return s.VarPos }
+
+// End returns the position of first character immediately after the node.
+func (s *VarStmt) End() Pos {
+	if n := len(s.Values); n > 0 {
+		return s.Values[n-1].End()
+	}
+	if s.Type != nil {
+		return s.Type.End()
+	}
+	if n := len(s.Names); n > 0 {
+		return s.Names[n-1].End()
+	}
+	return s.VarPos + 3
+}
+
+func (s *VarStmt) String() string {
+	var names []string
+	for _, n := range s.Names {
+		names = append(names, n.Name)
+	}
+	out := "var " + strings.Join(names, ", ")
+	if s.Type != nil {
+		out += " " + s.Type.String()
+	}
+	if s.Values != nil {
+		var vals []string
+		for _, v := range s.Values {
+			vals = append(vals, v.String())
+		}
+		out += " = " + strings.Join(vals, ", ")
+	}
+	return out
+}
+
 // ReturnStmt represents a return statement.
 type ReturnStmt struct {
 	ReturnPos Pos

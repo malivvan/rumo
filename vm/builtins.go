@@ -104,6 +104,11 @@ func init() {
 	addBuiltinFunction("freeze", builtinFreeze)
 	addBuiltinFunction("melt", builtinMelt)
 	addBuiltinFunction("is_frozen", builtinIsFrozen)
+
+	// Hidden helper emitted by the compiler to validate `var x Type = ...`
+	// initialisers and reassignments to typed variables. Appended at the end
+	// so existing builtin indices do not shift.
+	addBuiltinFunction("__coerce", builtinCoerce)
 }
 
 // GetAllBuiltinFunctions returns all builtin function objects.
@@ -1051,4 +1056,22 @@ func builtinIsByte(_ context.Context, args ...Object) (Object, error) {
 		return TrueValue, nil
 	}
 	return FalseValue, nil
+}
+
+// builtinCoerce validates/coerces a value against a declared type name. It is
+// emitted by the compiler for `var x Type = ...` initialisers and for
+// assignments to typed variables; it is not part of the user-facing surface.
+func builtinCoerce(ctx context.Context, args ...Object) (Object, error) {
+	if len(args) != 2 {
+		return nil, ErrWrongNumArguments
+	}
+	typeName, ok := args[0].(*String)
+	if !ok {
+		return nil, ErrInvalidArgumentType{
+			Name:     "first",
+			Expected: "string",
+			Found:    args[0].TypeName(),
+		}
+	}
+	return coerceTo("variable", typeName.Value, args[1])
 }

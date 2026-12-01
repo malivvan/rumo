@@ -275,3 +275,88 @@ func TestParseStructLitHeaders(t *testing.T) {
 		t.Errorf("statement is %T, want *SwitchStmt", file.Stmts[0])
 	}
 }
+
+// TestParseVarStmt covers the var declaration forms.
+func TestParseVarStmt(t *testing.T) {
+	tests := []struct {
+		src    string
+		names  []string
+		typ    string // "" means nil
+		values int    // -1 means nil values
+	}{
+		{"var x", []string{"x"}, "", -1},
+		{"var x int", []string{"x"}, "int", -1},
+		{"var x int = 1", []string{"x"}, "int", 1},
+		{"var x = 1", []string{"x"}, "", 1},
+		{"var a, b int = 1, 2", []string{"a", "b"}, "int", 2},
+		{"var a, b = 1, 2", []string{"a", "b"}, "", 2},
+	}
+	for _, tt := range tests {
+		file := parseFile(t, tt.src)
+		vs, ok := file.Stmts[0].(*VarStmt)
+		if !ok {
+			t.Fatalf("%q: statement is %T, want *VarStmt", tt.src, file.Stmts[0])
+		}
+		if len(vs.Names) != len(tt.names) {
+			t.Fatalf("%q: got %d names, want %d", tt.src, len(vs.Names), len(tt.names))
+		}
+		for i, want := range tt.names {
+			if vs.Names[i].Name != want {
+				t.Errorf("%q: name %d = %q, want %q", tt.src, i, vs.Names[i].Name, want)
+			}
+		}
+		if tt.typ == "" {
+			if vs.Type != nil {
+				t.Errorf("%q: Type = %v, want nil", tt.src, vs.Type)
+			}
+		} else if vs.Type == nil || vs.Type.String() != tt.typ {
+			t.Errorf("%q: Type = %v, want %q", tt.src, vs.Type, tt.typ)
+		}
+		if tt.values < 0 {
+			if vs.Values != nil {
+				t.Errorf("%q: Values = %v, want nil", tt.src, vs.Values)
+			}
+		} else if len(vs.Values) != tt.values {
+			t.Errorf("%q: got %d values, want %d", tt.src, len(vs.Values), tt.values)
+		}
+		if vs.String() == "" {
+			t.Errorf("%q: empty String()", tt.src)
+		}
+	}
+}
+
+// TestParseVarTypedFunc checks typed function annotations.
+func TestParseVarTypedFunc(t *testing.T) {
+	file := parseFile(t, `var f func(int) int = func(a) { return a }`)
+	vs, ok := file.Stmts[0].(*VarStmt)
+	if !ok {
+		t.Fatalf("statement is %T, want *VarStmt", file.Stmts[0])
+	}
+	ft, ok := vs.Type.(*TypedFuncType)
+	if !ok {
+		t.Fatalf("Type is %T, want *TypedFuncType", vs.Type)
+	}
+	if len(ft.Params) != 1 || ft.Params[0].Type.String() != "int" {
+		t.Errorf("params = %v", ft.Params)
+	}
+	if ft.Result == nil || ft.Result.String() != "int" {
+		t.Errorf("result = %v, want int", ft.Result)
+	}
+	if _, ok := vs.Values[0].(*FuncLit); !ok {
+		t.Errorf("initialiser is %T, want *FuncLit", vs.Values[0])
+	}
+}
+
+// TestParseVarGroupedRejected checks that grouped declarations produce a
+// parse error instead of being silently misparsed.
+func TestParseVarGroupedRejected(t *testing.T) {
+	expectParseError(t, `var ( x int )`)
+}
+
+// TestParseDefineStillWorks is a regression test for :=.
+func TestParseDefineStillWorks(t *testing.T) {
+	file := parseFile(t, `x := 1`)
+	if _, ok := file.Stmts[0].(*AssignStmt); !ok {
+		t.Errorf("statement is %T, want *AssignStmt", file.Stmts[0])
+	}
+}

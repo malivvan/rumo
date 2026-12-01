@@ -512,6 +512,8 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		return c.compileEmbed(node)
 	case *parser.TypeStmt:
 		return c.compileType(node)
+	case *parser.VarStmt:
+		return c.compileVarStmt(node)
 	case *parser.Ident:
 		symbol, _, ok := c.symbolTable.Resolve(node.Name, false)
 		if !ok {
@@ -1035,7 +1037,18 @@ func (c *Compiler) compileTupleAssign(node parser.Node, lhs, rhs []parser.Expr, 
 		} else if !exists {
 			return c.errorf(node, "unresolved reference '%s'", ident)
 		}
-		c.loadTemp(node, temps[i])
+		if op == token.Assign && len(selectors) == 0 && symbol.DeclType != "" {
+			idx, ok := c.coerceBuiltinIndex()
+			if !ok {
+				return c.errorf(node, "internal: __coerce builtin not found")
+			}
+			c.emit(node, parser.OpGetBuiltin, idx)
+			c.emit(node, parser.OpConstant, c.addConstant(&String{Value: symbol.DeclType}))
+			c.loadTemp(node, temps[i])
+			c.emit(node, parser.OpCall, 2, 0)
+		} else {
+			c.loadTemp(node, temps[i])
+		}
 		if len(selectors) == 0 {
 			switch symbol.Scope {
 			case ScopeGlobal:
@@ -1183,6 +1196,20 @@ func (c *Compiler) compileAssign(
 		c.emit(node, parser.OpBinaryOp, int(token.Shr))
 	}
 
+	// A typed variable re-validates the value on every assignment.
+	if op != token.Define && numSel == 0 && symbol.DeclType != "" {
+		idx, ok := c.coerceBuiltinIndex()
+		if !ok {
+			return c.errorf(node, "internal: __coerce builtin not found")
+		}
+		t := c.newTemp()
+		c.storeTemp(node, t)
+		c.emit(node, parser.OpGetBuiltin, idx)
+		c.emit(node, parser.OpConstant, c.addConstant(&String{Value: symbol.DeclType}))
+		c.loadTemp(node, t)
+		c.emit(node, parser.OpCall, 2, 0)
+	}
+
 	// compile/push selector expressions for the write (right to left, matching
 	// the VM's selector stack order). For compound assignments the selectors
 	// were evaluated once above and are reused from temps.
@@ -1229,6 +1256,187 @@ func (c *Compiler) compileAssign(
 			symbol.Scope))
 	}
 	return nil
+}
+
+// varTypeName canonicalises and validates the type annotation of a var
+// declaration. It returns the declared type name and, for `func(...) R`
+// annotations, the parsed signature.
+func (c *Compiler) varTypeName(node parser.Node, typ parser.Expr) (string, *parser.TypedFuncType, error) {
+	if typ == nil {
+		return "", nil, nil
+	}
+	switch t := typ.(type) {
+	case *parser.TypedFuncType:
+		if _, err := c.userTypeFromTypedFunc(t.String(), t); err != nil {
+			return "", nil, c.errorf(node, "var: %v", err)
+		}
+		return t.String(), t, nil
+	case *parser.Ident:
+		if !c.isKnownType(t.Name) {
+			return "", nil, c.errorf(node, "var: unknown type %q", t.Name)
+		}
+		return t.Name, nil, nil
+	case *parser.SelectorExpr:
+		name, err := typeExprName(t)
+		if err != nil {
+			return "", nil, c.errorf(node, "var: %v", err)
+		}
+		return name, nil, nil
+	}
+	return "", nil, c.errorf(node, "var: unsupported type expression")
+}
+
+// compileVarStmt lowers a var declaration. Every name is defined before the
+// initialisers are compiled so a function literal can refer to the variable
+// being declared (`var f = func() { return f() }`).
+func (c *Compiler) compileVarStmt(node *parser.VarStmt) error {
+	if len(node.Names) == 0 {
+		return c.errorf(node, "var: missing variable name")
+	}
+	typeName, funcType, err := c.varTypeName(node, node.Type)
+	if err != nil {
+		return err
+	}
+	if node.Values != nil && len(node.Values) != len(node.Names) {
+		return c.errorf(node, "assignment mismatch: %d variables but %d values",
+			len(node.Names), len(node.Values))
+	}
+
+	symbols := make([]*Symbol, len(node.Names))
+	for i, id := range node.Names {
+		if id.Name == "_" {
+			continue
+		}
+		if _, depth, exists := c.symbolTable.Resolve(id.Name, false); depth == 0 && exists {
+			return c.errorf(node, "'%s' redeclared in this block", id.Name)
+		}
+		symbol := c.symbolTable.Define(id.Name)
+		symbol.DeclType = typeName
+		c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls,
+			len(c.currentInstructions()))
+		symbols[i] = symbol
+	}
+
+	for i, id := range node.Names {
+		symbol := symbols[i]
+		if node.Values == nil {
+			if symbol == nil {
+				continue
+			}
+			if err := c.compileZeroValue(node, typeName); err != nil {
+				return err
+			}
+			c.storeSymbol(node, symbol, true)
+			continue
+		}
+
+		if _, isFunc := node.Values[i].(*parser.FuncLit); isFunc && id.Name != "_" {
+			c.pendingFnName = id.Name
+		}
+		if err := c.compileVarInitializer(node, typeName, funcType, node.Values[i]); err != nil {
+			c.pendingFnName = ""
+			return err
+		}
+		c.pendingFnName = ""
+
+		if symbol == nil {
+			c.emit(node, parser.OpPop)
+			continue
+		}
+		c.storeSymbol(node, symbol, true)
+	}
+	return nil
+}
+
+// compileZeroValue emits the zero value for a declared type (undefined when
+// the type has no canonical zero value).
+func (c *Compiler) compileZeroValue(node parser.Node, typeName string) error {
+	switch typeName {
+	case "", "undefined", "any", "object":
+		c.emit(node, parser.OpNull)
+	case "bool":
+		// Bool singletons are reached through opcodes, not constants.
+		c.emit(node, parser.OpFalse)
+	case "array":
+		c.emit(node, parser.OpArray, 0)
+	case "map":
+		c.emit(node, parser.OpMap, 0)
+	default:
+		zero := zeroForType(typeName)
+		if _, isUndef := zero.(*Undefined); isUndef {
+			c.emit(node, parser.OpNull)
+		} else {
+			c.emit(node, parser.OpConstant, c.addConstant(zero))
+		}
+	}
+	return nil
+}
+
+// compileVarInitializer compiles one var initialiser, applying the declared
+// type's validation: typed functions are wrapped by their UserType, and value
+// types are checked by the hidden __coerce builtin.
+func (c *Compiler) compileVarInitializer(node parser.Node, typeName string, funcType *parser.TypedFuncType, expr parser.Expr) error {
+	if funcType != nil {
+		ut, err := c.userTypeFromTypedFunc(funcType.String(), funcType)
+		if err != nil {
+			return c.errorf(node, "var: %v", err)
+		}
+		c.emit(node, parser.OpConstant, c.addConstant(ut))
+		if err := c.Compile(expr); err != nil {
+			return err
+		}
+		c.emit(node, parser.OpCall, 1, 0)
+		return nil
+	}
+	if typeName == "" {
+		return c.Compile(expr)
+	}
+	return c.compileCoerced(node, typeName, expr)
+}
+
+// coerceBuiltinIndex returns the builtin-table index of __coerce.
+func (c *Compiler) coerceBuiltinIndex() (int, bool) {
+	symbol, _, ok := c.symbolTable.Resolve("__coerce", false)
+	if !ok {
+		return 0, false
+	}
+	return symbol.Index, true
+}
+
+// compileCoerced compiles expr and validates/coerces its value against
+// typeName via the hidden __coerce builtin.
+func (c *Compiler) compileCoerced(node parser.Node, typeName string, expr parser.Expr) error {
+	idx, ok := c.coerceBuiltinIndex()
+	if !ok {
+		return c.errorf(node, "internal: __coerce builtin not found")
+	}
+	c.emit(node, parser.OpGetBuiltin, idx)
+	c.emit(node, parser.OpConstant, c.addConstant(&String{Value: typeName}))
+	if err := c.Compile(expr); err != nil {
+		return err
+	}
+	c.emit(node, parser.OpCall, 2, 0)
+	return nil
+}
+
+// storeSymbol stores the stack top into a symbol. define selects DefineLocal
+// for locals that have not been assigned yet.
+func (c *Compiler) storeSymbol(node parser.Node, symbol *Symbol, define bool) {
+	switch symbol.Scope {
+	case ScopeGlobal:
+		c.emit(node, parser.OpSetGlobal, symbol.Index)
+	case ScopeLocal:
+		if define && !symbol.LocalAssigned {
+			c.emit(node, parser.OpDefineLocal, symbol.Index)
+		} else {
+			c.emit(node, parser.OpSetLocal, symbol.Index)
+		}
+		symbol.LocalAssigned = true
+	case ScopeFree:
+		c.emit(node, parser.OpSetFree, symbol.Index)
+	default:
+		panic(fmt.Errorf("invalid assignment variable scope: %s", symbol.Scope))
+	}
 }
 
 // compileEmbed handles //embed directive statements. It resolves glob patterns,
@@ -2839,6 +3047,46 @@ func untracec(c *Compiler) {
 // compileType lowers a `type Name <underlying>` statement into a single
 // constant push + variable bind. The constant is a *UserType that carries
 // enough metadata to construct (and, for func types, wrap) values at runtime.
+// userTypeFromTypedFunc builds the runtime UserType metadata for a typed
+// function signature. It validates every parameter and result type against
+// the known type names.
+func (c *Compiler) userTypeFromTypedFunc(name string, t *parser.TypedFuncType) (*UserType, error) {
+	ut := &UserType{Name: name, Kind: UserTypeFunc, VarArgs: t.VarArgs}
+	for _, p := range t.Params {
+		if p == nil || p.Type == nil {
+			continue
+		}
+		typeName, err := typeExprName(p.Type)
+		if err != nil {
+			return nil, err
+		}
+		if !c.isKnownType(typeName) {
+			return nil, fmt.Errorf("unknown parameter type %q", typeName)
+		}
+		pname := ""
+		if p.Name != nil {
+			pname = p.Name.Name
+		}
+		ut.Params = append(ut.Params, pname)
+		ut.ParamTypes = append(ut.ParamTypes, typeName)
+	}
+	ut.NumParams = len(ut.Params)
+	if ut.VarArgs && ut.NumParams > 0 {
+		ut.NumParams--
+	}
+	if t.Result != nil {
+		res, err := typeExprName(t.Result)
+		if err != nil {
+			return nil, err
+		}
+		if !c.isKnownType(res) {
+			return nil, fmt.Errorf("unknown result type %q", res)
+		}
+		ut.Result = res
+	}
+	return ut, nil
+}
+
 func (c *Compiler) compileType(node *parser.TypeStmt) error {
 	if node.Name == nil || node.Name.Name == "" {
 		return c.errorf(node, "type: missing name")
@@ -2876,40 +3124,11 @@ func (c *Compiler) compileType(node *parser.TypeStmt) error {
 		}
 
 	case *parser.TypedFuncType:
-		ut.Kind = UserTypeFunc
-		ut.VarArgs = t.VarArgs
-		for _, p := range t.Params {
-			if p == nil || p.Type == nil {
-				continue
-			}
-			typeName, err := typeExprName(p.Type)
-			if err != nil {
-				return c.errorf(node, "type %s: %v", name, err)
-			}
-			if !c.isKnownType(typeName) {
-				return c.errorf(node, "type %s: unknown parameter type %q", name, typeName)
-			}
-			pname := ""
-			if p.Name != nil {
-				pname = p.Name.Name
-			}
-			ut.Params = append(ut.Params, pname)
-			ut.ParamTypes = append(ut.ParamTypes, typeName)
+		built, err := c.userTypeFromTypedFunc(name, t)
+		if err != nil {
+			return c.errorf(node, "type %s: %v", name, err)
 		}
-		ut.NumParams = len(ut.Params)
-		if ut.VarArgs && ut.NumParams > 0 {
-			ut.NumParams--
-		}
-		if t.Result != nil {
-			res, err := typeExprName(t.Result)
-			if err != nil {
-				return c.errorf(node, "type %s: %v", name, err)
-			}
-			if !c.isKnownType(res) {
-				return c.errorf(node, "type %s: unknown result type %q", name, res)
-			}
-			ut.Result = res
-		}
+		ut = built
 
 	case *parser.Ident:
 		ut.Kind = UserTypeValue

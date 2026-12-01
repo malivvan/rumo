@@ -1,6 +1,10 @@
 package vm_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/malivvan/rumo/vm"
+)
 
 // TestNamedFunctions covers named (`func f(...) {...}`) declarations.
 func TestNamedFunctions(t *testing.T) {
@@ -231,4 +235,86 @@ Point{k: 1}`, nil, "unknown field")
 type Point struct { x, y int }
 k := "x"
 Point{(k): 1}`, nil, "field name must be an identifier")
+}
+
+// TestVarDeclarations covers var declarations and typed zero values.
+func TestVarDeclarations(t *testing.T) {
+	expectRun(t, `var x int; out = x`, nil, 0)
+	expectRun(t, `var s string; out = s`, nil, "")
+	expectRun(t, `var b bool; out = b`, nil, false)
+	expectRun(t, `var f float64; out = f`, nil, 0.0)
+	expectRun(t, `var x int = 5; out = x`, nil, 5)
+	expectRun(t, `var x = 5; out = x`, nil, 5)
+	expectRun(t, `var x = "anything"; out = x`, nil, "anything")
+	expectRun(t, `var x; out = x`, nil, vm.UndefinedValue)
+
+	// Names share the declared type.
+	expectRun(t, `var a, b int = 1, 2; out = a + b`, nil, 3)
+
+	// Container zero values are independent objects.
+	expectRun(t, `
+var a array
+var m map
+a = append(a, 1)
+m["k"] = 2
+out = [len(a), m["k"]]`, nil, ARR{1, 2})
+
+	// Reassignment keeps working and is validated.
+	expectRun(t, `var x int = 5; x = 7; out = x`, nil, 7)
+	expectRun(t, `var x int; x += 2; out = x`, nil, 2)
+
+	// Dynamic variables are unaffected.
+	expectRun(t, `y := "dyn"; y = 1; out = y`, nil, 1)
+}
+
+// TestVarTypedFunctions covers `var f func(...) R = ...`.
+func TestVarTypedFunctions(t *testing.T) {
+	expectRun(t, `
+var f func(int) int = func(a) { return a * 2 }
+out = f(21)`, nil, 42)
+
+	// Typed function variables can be reassigned with another callable.
+	expectRun(t, `
+var f func(int) int = func(a) { return a }
+f = func(a) { return a + 1 }
+out = f(1)`, nil, 2)
+
+	// Variadic signature.
+	expectRun(t, `
+var f func(xs ...int) int = func(...xs) {
+	s := 0
+	for x in xs { s += x }
+	return s
+}
+out = f(1, 2, 3)`, nil, 6)
+}
+
+// TestVarErrors covers declaration and reassignment validation.
+func TestVarErrors(t *testing.T) {
+	// Reassignment with the wrong type is a runtime error.
+	expectError(t, `var x int = 5; x = "no"`, nil, "type mismatch")
+
+	// Compound assignment is validated too.
+	expectError(t, `var x int = 5; x += 1.5`, nil, "type mismatch")
+
+	// Initialiser mismatches are reported at the declaration.
+	expectError(t, `var x int = "s"`, nil, "type mismatch")
+
+	// Function argument and result types are checked by the wrapper.
+	expectError(t, `
+var f func(int) int = func(a) { return a * 2 }
+f("x")`, nil, "type mismatch")
+
+	expectError(t, `
+var f func(int) int = func(a) { return "s" }
+f(1)`, nil, "return value type mismatch")
+
+	// Unknown type annotations are compile errors.
+	expectError(t, `var x Bogus`, nil, "unknown type")
+
+	// Redeclaration in the same block.
+	expectError(t, `var x int; var x int`, nil, "redeclared in this block")
+
+	// Initialiser count must match the names.
+	expectError(t, `var a, b int = 1`, nil, "assignment mismatch")
 }

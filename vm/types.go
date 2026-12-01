@@ -355,6 +355,13 @@ func valueTypeConverter(name string) (CallableFunc, bool) {
 // so that `Point({y: 2})` leaves `x` as `0` (for `x int`). Anything else is
 // rejected with a precise error.
 func coerceToDeclared(label, typeName string, v Object) (Object, error) {
+	return coerceTo("field "+label, typeName, v)
+}
+
+// coerceTo is the shared implementation behind declared-type validation. The
+// subject names what is being validated ("field Point.x", "variable", ...) so
+// error messages stay precise.
+func coerceTo(subject, typeName string, v Object) (Object, error) {
 	if typeName == "" {
 		return v, nil
 	}
@@ -364,8 +371,8 @@ func coerceToDeclared(label, typeName string, v Object) (Object, error) {
 	if isOfType(typeName, v) {
 		return v, nil
 	}
-	return nil, fmt.Errorf("field %s: type mismatch: want %s, got %s",
-		label, typeName, v.TypeName())
+	return nil, fmt.Errorf("%s: type mismatch: want %s, got %s",
+		subject, typeName, v.TypeName())
 }
 
 // isOfType returns true if v's runtime type matches the named declared type.
@@ -431,6 +438,10 @@ func isOfType(typeName string, v Object) bool {
 		return ok
 	case "any", "object":
 		return true
+	}
+	// Typed function variables are declared with a `func(...) R` signature.
+	if strings.HasPrefix(typeName, "func(") {
+		return v.CanCall()
 	}
 	// Unknown type (user-defined or unsupported): if it's a struct
 	// instance carrying that type's name, accept it.

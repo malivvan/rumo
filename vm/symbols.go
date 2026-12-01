@@ -16,7 +16,8 @@ type Symbol struct {
 	Name          string
 	Scope         SymbolScope
 	Index         int
-	LocalAssigned bool // if the local symbol is assigned at least once
+	LocalAssigned bool   // if the local symbol is assigned at least once
+	DeclType      string // declared type from `var x Type`; "" when untyped
 }
 
 // SymbolTable represents a symbol table.
@@ -181,9 +182,10 @@ func (t *SymbolTable) defineFree(original *Symbol) *Symbol {
 	}
 	t.freeSymbols = append(t.freeSymbols, original)
 	symbol := &Symbol{
-		Name:  original.Name,
-		Index: len(t.freeSymbols) - 1,
-		Scope: ScopeFree,
+		Name:     original.Name,
+		Index:    len(t.freeSymbols) - 1,
+		Scope:    ScopeFree,
+		DeclType: original.DeclType,
 	}
 	t.store[original.Name] = symbol
 	return symbol

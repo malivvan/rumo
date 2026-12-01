@@ -18,7 +18,7 @@
 | 1. Named functions | ✅ landed |
 | 2. Go-style `range` | ✅ landed |
 | 3. Struct literals | ✅ landed |
-| 4. `var` / typed signatures | ⏳ pending |
+| 4. `var` / typed signatures | ✅ landed |
 | 5. Channel operators | ⏳ pending |
 | 6. Go-style imports | ⏳ pending |
 | 7. Documentation | ⏳ pending |
@@ -52,6 +52,22 @@ Notes / deviations found while implementing:
   `if p := Point{1}; ...` without parentheses, so this is a deliberate
   additive extension. A struct literal as a bare condition (`if Point{x:1} {`)
   and as a range/for-in iterable still requires parentheses.
+- **`var` implementation notes.**
+  - Grouped `var ( ... )` is not supported (clear parse error), as allowed by
+    the plan; every variable is declared separately.
+  - Typed function variables are lowered by pushing the compile-time
+    `*UserType` for the signature and calling it with the function value, so
+    `UserType.callFunc`'s arity/argument/result validation is reused verbatim.
+  - Value-type checks use a new hidden `__coerce` builtin (appended at the end
+    of the deterministic builtin table). `Symbol.DeclType` drives re-validation
+    on `=`/compound assignment and is copied into free symbols so closures keep
+    the annotation.
+  - `var b bool` zero values are emitted with `OpFalse` (bool singletons are
+    not encodable as bytecode constants); arrays/maps get fresh empty objects,
+    everything else uses `zeroForType`.
+  - Expression-position `func(int) int` type literals were not added: the only
+    needed position is the annotation after `var`/`type`, which
+    `parseTypeExpr` now accepts.
 
 
 ---
