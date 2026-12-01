@@ -228,6 +228,35 @@ func (s *ExprStmt) String() string {
 	return s.Expr.String()
 }
 
+// FuncDeclStmt represents a named function declaration.
+//
+//	func add(a, b) { return a + b }
+//
+// It is lowered by the compiler to the same code as
+// `add := func(a, b) { ... }`, so recursion and closures behave identically.
+type FuncDeclStmt struct {
+	FuncPos Pos
+	Name    *Ident
+	Type    *FuncType // shares FuncType with FuncLit (params + varargs)
+	Body    *BlockStmt
+}
+
+func (s *FuncDeclStmt) stmtNode() {}
+
+// Pos returns the position of first character belonging to the node.
+func (s *FuncDeclStmt) Pos() Pos {
+	return s.FuncPos
+}
+
+// End returns the position of first character immediately after the node.
+func (s *FuncDeclStmt) End() Pos {
+	return s.Body.End()
+}
+
+func (s *FuncDeclStmt) String() string {
+	return "func " + s.Name.Name + s.Type.Params.String() + " " + s.Body.String()
+}
+
 // ForInStmt represents a for-in statement.
 type ForInStmt struct {
 	ForPos   Pos

@@ -96,6 +96,13 @@ func (p ErrorList) Err() error {
 	return p
 }
 
+// tokenInfo is one scanned-but-not-yet-consumed token, used by peekAt.
+type tokenInfo struct {
+	tok token.Token
+	lit string
+	pos Pos
+}
+
 // Parser parses the rumo source files. It's based on Go's parser
 // implementation.
 type Parser struct {
@@ -112,6 +119,11 @@ type Parser struct {
 	indent       int
 	traceOut     io.Writer
 	pendingEmbed []string // patterns from the most recent //embed directive
+
+	// look-ahead buffer: tokens scanned by peekAt but not yet consumed.
+	// peekIdx is the index of the next buffered token to consume.
+	peekBuf []tokenInfo
+	peekIdx int
 }
 
 // NewParser creates a Parser.
@@ -697,7 +709,7 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 
 	switch p.token {
 	case // simple statements
-		token.Func, token.Error, token.Ident, token.Int,
+		token.Error, token.Ident, token.Int,
 		token.Float, token.Char, token.String, token.True, token.False,
 		token.Undefined, token.Import, token.Go, token.LParen, token.LBrace,
 		token.LBrack, token.Add, token.Sub, token.Mul, token.And, token.Xor,
@@ -707,6 +719,16 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 			// labeled statement already consumed its own terminator
 			return s
 		}
+		p.expectSemi()
+		return s
+	case token.Func:
+		// `func NAME(params) { ... }` is a named declaration;
+		// `func(params) { ... }` (and a func value in other expression
+		// positions) keeps going through the expression path.
+		if p.peekAt(0).tok == token.Ident {
+			return p.parseFuncDecl()
+		}
+		s := p.parseSimpleStmt(false)
 		p.expectSemi()
 		return s
 	case token.Return:
@@ -742,6 +764,39 @@ func (p *Parser) parseStmt() (stmt Stmt) {
 		p.errorExpected(pos, "statement")
 		p.advance(stmtStart)
 		return &BadStmt{From: pos, To: p.pos}
+	}
+}
+
+// parseFuncDecl parses a named function declaration:
+//
+//	func add(a, b) { return a + b }
+//
+// The parser only reaches here after seeing `func` followed by an identifier
+// (see parseStmt); the anonymous `func(params) { ... }` expression form is
+// still parsed by parseFuncLit.
+func (p *Parser) parseFuncDecl() Stmt {
+	if p.trace {
+		defer untracep(tracep(p, "FuncDeclStmt"))
+	}
+
+	pos := p.expect(token.Func)
+	name := p.parseIdent()
+	params := p.parseIdentList()
+
+	prevLevel := p.exprLevel
+	p.exprLevel = 0
+	body := p.parseBody()
+	p.exprLevel = prevLevel
+	p.expectSemi()
+
+	return &FuncDeclStmt{
+		FuncPos: pos,
+		Name:    name,
+		Type: &FuncType{
+			FuncPos: pos,
+			Params:  params,
+		},
+		Body: body,
 	}
 }
 
@@ -1408,16 +1463,44 @@ func (p *Parser) next() {
 			p.printTrace(s)
 		}
 	}
+	if p.peekIdx < len(p.peekBuf) {
+		info := p.peekBuf[p.peekIdx]
+		p.peekIdx++
+		if p.peekIdx == len(p.peekBuf) {
+			// Drop the consumed buffer so peekAt starts from scratch.
+			p.peekBuf = p.peekBuf[:0]
+			p.peekIdx = 0
+		}
+		p.token, p.tokenLit, p.pos = info.tok, info.lit, info.pos
+		return
+	}
+	p.token, p.tokenLit, p.pos = p.scanRaw()
+}
+
+// scanRaw returns the next non-comment token, recording //embed directives.
+func (p *Parser) scanRaw() (token.Token, string, Pos) {
 	for {
-		p.token, p.tokenLit, p.pos = p.scanner.Scan()
-		if p.token != token.Comment {
-			break
+		tok, lit, pos := p.scanner.Scan()
+		if tok != token.Comment {
+			return tok, lit, pos
 		}
 		// Capture //embed directives; discard all other comments.
-		if strings.HasPrefix(p.tokenLit, "//embed ") {
-			p.pendingEmbed = strings.Fields(p.tokenLit[len("//embed "):])
+		if strings.HasPrefix(lit, "//embed ") {
+			p.pendingEmbed = strings.Fields(lit[len("//embed "):])
 		}
 	}
+}
+
+// peekAt returns the look-ahead token n positions after the current token
+// (peekAt(0) is the token that next() would install). It never consumes the
+// current token, so callers can branch on what follows before committing to a
+// parse path.
+func (p *Parser) peekAt(n int) tokenInfo {
+	for len(p.peekBuf)-p.peekIdx <= n {
+		tok, lit, pos := p.scanRaw()
+		p.peekBuf = append(p.peekBuf, tokenInfo{tok: tok, lit: lit, pos: pos})
+	}
+	return p.peekBuf[p.peekIdx+n]
 }
 
 func (p *Parser) printTrace(a ...interface{}) {

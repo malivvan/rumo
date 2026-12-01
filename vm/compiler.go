@@ -110,6 +110,8 @@ type Compiler struct {
 	tempCounter      int
 	pendingLoopLabel string
 	knownTypes       map[string]bool
+	knownStructs     map[string]bool
+	predeclaredFuncs map[string]*Symbol // symbols defined by the file-level func pre-pass
 	maxStringLen     int
 	maxBytesLen      int
 }
@@ -184,16 +186,18 @@ func NewCompiler(file *parser.SourceFile, symbolTable *SymbolTable, constants []
 	}
 
 	return &Compiler{
-		file:            file,
-		symbolTable:     symbolTable,
-		constants:       constants,
-		scopes:          []compilationScope{mainScope},
-		scopeIndex:      0,
-		loopIndex:       -1,
-		trace:           trace,
-		modules:         modules,
-		compiledModules: make(map[string]*CompiledFunction),
-		knownTypes:      make(map[string]bool),
+		file:             file,
+		symbolTable:      symbolTable,
+		constants:        constants,
+		scopes:           []compilationScope{mainScope},
+		scopeIndex:       0,
+		loopIndex:        -1,
+		trace:            trace,
+		modules:          modules,
+		compiledModules:  make(map[string]*CompiledFunction),
+		knownTypes:       make(map[string]bool),
+		knownStructs:     make(map[string]bool),
+		predeclaredFuncs: make(map[string]*Symbol),
 	}
 }
 
@@ -224,6 +228,7 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 	switch node := node.(type) {
 	case *parser.File:
 		c.collectTypeNames(node)
+		c.collectFuncNames(node)
 		for _, stmt := range node.Stmts {
 			if err := c.Compile(stmt); err != nil {
 				return err
@@ -381,6 +386,8 @@ func (c *Compiler) Compile(node parser.Node) (err error) {
 		}
 	case *parser.ForStmt:
 		return c.compileForStmt(node)
+	case *parser.FuncDeclStmt:
+		return c.compileFuncDecl(node)
 	case *parser.ForInStmt:
 		return c.compileForInStmt(node)
 	case *parser.SwitchStmt:
@@ -1401,7 +1408,30 @@ func (c *Compiler) collectTypeNames(file *parser.File) {
 	for _, stmt := range file.Stmts {
 		if ts, ok := stmt.(*parser.TypeStmt); ok && ts.Name != nil {
 			c.knownTypes[ts.Name.Name] = true
+			if _, isStruct := ts.Type.(*parser.StructType); isStruct {
+				c.knownStructs[ts.Name.Name] = true
+			}
 		}
+	}
+}
+
+// collectFuncNames pre-declares every top-level named function so that a body
+// may reference a function declared later in the file (mutual recursion).
+// compileFuncDecl consumes the pre-declared symbol instead of defining a new
+// one; a second declaration of the same name still reports a redeclaration.
+func (c *Compiler) collectFuncNames(file *parser.File) {
+	for _, stmt := range file.Stmts {
+		fd, ok := stmt.(*parser.FuncDeclStmt)
+		if !ok || fd.Name == nil || fd.Name.Name == "" {
+			continue
+		}
+		name := fd.Name.Name
+		if _, depth, exists := c.symbolTable.Resolve(name, false); depth == 0 && exists {
+			// Already a variable/builtin/type with this name; the declaration
+			// itself will report the redeclaration.
+			continue
+		}
+		c.predeclaredFuncs[name] = c.symbolTable.Define(name)
 	}
 }
 
@@ -1425,6 +1455,55 @@ func (c *Compiler) compileLogical(node *parser.BinaryExpr) error {
 	}
 
 	c.changeOperand(jumpPos, len(c.currentInstructions()))
+	return nil
+}
+
+// compileFuncDecl lowers `func NAME(params) { body }` to the same instruction
+// sequence as `NAME := func(params) { body }`: define the symbol before
+// compiling the literal, then store the resulting closure. The FuncLit
+// compiler's free-symbol machinery makes recursion and mutual recursion work
+// for nested declarations just like the `:=` form.
+func (c *Compiler) compileFuncDecl(node *parser.FuncDeclStmt) error {
+	name := node.Name.Name
+
+	var symbol *Symbol
+	if pre, ok := c.predeclaredFuncs[name]; ok {
+		delete(c.predeclaredFuncs, name)
+		symbol = pre
+	} else {
+		if _, depth, exists := c.symbolTable.Resolve(name, false); depth == 0 && exists {
+			return c.errorf(node, "'%s' redeclared in this block", name)
+		}
+		symbol = c.symbolTable.Define(name)
+	}
+	if symbol == nil {
+		return c.errorf(node, "internal: missing pre-declared function '%s'", name)
+	}
+	c.scopes[c.scopeIndex].decls = append(c.scopes[c.scopeIndex].decls,
+		len(c.currentInstructions()))
+
+	// Drive self-recursion detection and the defer/TCO warning exactly as the
+	// `name := func` assignment path does.
+	c.pendingFnName = name
+	err := c.Compile(&parser.FuncLit{Type: node.Type, Body: node.Body})
+	c.pendingFnName = ""
+	if err != nil {
+		return err
+	}
+
+	switch symbol.Scope {
+	case ScopeGlobal:
+		c.emit(node, parser.OpSetGlobal, symbol.Index)
+	case ScopeLocal:
+		if symbol.LocalAssigned {
+			c.emit(node, parser.OpSetLocal, symbol.Index)
+		} else {
+			c.emit(node, parser.OpDefineLocal, symbol.Index)
+		}
+		symbol.LocalAssigned = true
+	default:
+		return c.errorf(node, "unexpected symbol scope: %s", symbol.Scope)
+	}
 	return nil
 }
 

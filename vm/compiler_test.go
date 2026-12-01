@@ -1058,6 +1058,14 @@ func TestCompilerDeferTailCallWarning(t *testing.T) {
 	expectNoCompileWarning(t,
 		`f := func(n) { return f(n-1) }; f(0)`,
 		"tail-call optimisation")
+
+	// The named-declaration form drives the same detection.
+	expectCompileWarning(t,
+		`func f(n) { defer func(){}(); return f(n-1) }; f(0)`,
+		"tail-call optimisation")
+	expectNoCompileWarning(t,
+		`func f(n) { return f(n-1) }; f(0)`,
+		"tail-call optimisation")
 }
 
 // expectCompileWarning compiles input and asserts that at least one compiler

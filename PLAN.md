@@ -11,6 +11,33 @@
 > its own parser, compiler, runtime, serialization, verifier, and test changes.
 > Implement and verify one section fully before starting the next.
 
+## Implementation status (kept up to date while landing the plan)
+
+| Section | Status |
+|---------|--------|
+| 1. Named functions | ✅ landed |
+| 2. Go-style `range` | ⏳ pending |
+| 3. Struct literals | ⏳ pending |
+| 4. `var` / typed signatures | ⏳ pending |
+| 5. Channel operators | ⏳ pending |
+| 6. Go-style imports | ⏳ pending |
+| 7. Documentation | ⏳ pending |
+
+Notes / deviations found while implementing:
+
+- **No AST binary codec exists.** `vm/parser/encoding.go` only encodes
+  `SourceFile`/`SourceFileSet`/`Pos` (used for source-map metadata); statements
+  and expressions are never serialised. Every "register the node in
+  `vm/parser/encoding.go`" instruction below is therefore a no-op, and the
+  "AST encoding round-trip" test items are satisfied by `String()` coverage
+  plus the usual bytecode round-trip tests. Adding an AST codec is out of scope.
+- **Top-level mutual recursion needs a pre-pass.** Identifiers are resolved at
+  compile time, so `func f(){g()}` before `func g(){...}` would be an
+  "unresolved reference" without help. `Compiler.collectFuncNames` pre-defines
+  every top-level `FuncDeclStmt` symbol before the statement loop;
+  `compileFuncDecl` consumes that symbol (and still reports redeclarations).
+
+
 ---
 
 ## 0. Global execution rules (read first)
